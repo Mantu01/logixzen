@@ -12,6 +12,29 @@ export function slugify(value: string): string {
   );
 }
 
+export function normalizeDbKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+export function datasetMatchesEngineDb(
+  dataset: Dataset,
+  engineDbName: string,
+  optionId?: EngineOptionId,
+): boolean {
+  const target = normalizeDbKey(engineDbName);
+  if (!target) return false;
+  if (normalizeDbKey(dataset.name) === target) return true;
+  if (normalizeDbKey(dataset.id) === target) return true;
+  if (optionId && normalizeDbKey(dataset.id) === normalizeDbKey(`${optionId}_${target}`)) {
+    return true;
+  }
+  return false;
+}
+
 export function isDatasetForEngine(
   dataset: Dataset,
   optionId: EngineOptionId,
@@ -63,9 +86,7 @@ export function tablesToDatasetTables(tables: TableInfo[]): Dataset["tables"] {
   }));
 }
 
-export function tablesFromDataset(
-  dataset: Dataset,
-): TableInfo[] {
+export function tablesFromDataset(dataset: Dataset): TableInfo[] {
   return dataset.tables.map((table) => ({
     name: table.name,
     columns: table.columns.map((column, index) => ({
@@ -101,8 +122,9 @@ export async function buildDatasetFromSql(
   },
 ): Promise<Dataset> {
   const bridge = window.logixzen?.database;
-  if (bridge === undefined)
+  if (bridge === undefined) {
     throw new Error("Desktop bridge unavailable. Run the Electron app.");
+  }
   const trimmed = name.trim() || "imported-db";
   const sourceDialect = engine?.sourceDialect ?? "sqlite";
   const activeDialect = engine?.dialect ?? sourceDialect;

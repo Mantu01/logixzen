@@ -5,7 +5,6 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Database,
-  ExternalLink,
   Info,
   Monitor,
   Moon,
@@ -49,8 +48,8 @@ import {
   ToggleGroupItem,
 } from "@logixzen/ui/components/ui/toggle-group";
 import { AddonSlot } from "@/components/addons/addon-slot";
-import { useAddonSlot } from "@/lib/addons/use-addon-slot";
 import { AddonsTab } from "@/app/settings/addons-tab";
+import { OptionalAddonsSection } from "@/components/addons/optional-addons-section";
 import { useDesktopBridge } from "@/hooks/use-desktop-bridge";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePackStore } from "@/stores/usePackStore";
@@ -92,7 +91,6 @@ function SettingsContent(): React.ReactElement {
   const router = useRouter();
   const searchParams = useSearchParams();
   const activeTab = normalizeTabParam(searchParams.get("tab"));
-  const settingsSlotEntries = useAddonSlot("settings.sections");
 
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
@@ -132,20 +130,11 @@ function SettingsContent(): React.ReactElement {
   return (
     <PageShell
       title="Settings"
-      subtitle="Appearance, editor typography, add-ons, and local database engines"
-      showBack
+      subtitle="Appearance, editor typography, AI assistant, and local database engines"
       breadcrumbs={[
-        { label: "Editor", href: "/playground" },
+        { label: "Workspace", href: "/playground" },
         { label: "Settings" },
       ]}
-      actions={
-        <Button asChild variant="outline" size="xs">
-          <Link href="/playground">
-            <ExternalLink data-icon="inline-start" />
-            SQL Editor
-          </Link>
-        </Button>
-      }
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-3 py-4 sm:px-5">
         <Tabs
@@ -163,16 +152,14 @@ function SettingsContent(): React.ReactElement {
               <Palette data-icon="inline-start" />
               Appearance
             </TabsTrigger>
+            <TabsTrigger value="assistant">
+              <Sparkles data-icon="inline-start" />
+              AI Assistant
+            </TabsTrigger>
             <TabsTrigger value="addons">
               <Package data-icon="inline-start" />
               Add-ons
             </TabsTrigger>
-            {settingsSlotEntries.length > 0 || activeTab === "assistant" ? (
-              <TabsTrigger value="assistant">
-                <Sparkles data-icon="inline-start" />
-                Assistant
-              </TabsTrigger>
-            ) : null}
             <TabsTrigger value="engines">
               <Database data-icon="inline-start" />
               Engines & Storage
@@ -308,25 +295,10 @@ function SettingsContent(): React.ReactElement {
             <AddonsTab />
           </TabsContent>
 
-          <TabsContent value="assistant">
+          <TabsContent value="assistant" className="flex flex-col gap-4">
             <AddonSlot
               name="settings.sections"
-              fallback={
-                <Card>
-                  <CardHeader className="border-b border-border">
-                    <CardTitle>Assistant Add-on Not Installed</CardTitle>
-                    <CardDescription>
-                      Install or enable the optional Assistant add-on in Data
-                      Hub to configure its settings here.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-4">
-                    <Button asChild size="sm">
-                      <Link href="/import#addons">Open Data Hub</Link>
-                    </Button>
-                  </CardContent>
-                </Card>
-              }
+              fallback={<OptionalAddonsSection />}
             />
           </TabsContent>
 

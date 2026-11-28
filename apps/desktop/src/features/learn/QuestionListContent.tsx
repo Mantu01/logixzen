@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Check, ChevronLeft, Plus, Search, Trash2 } from "lucide-react";
+import { Check, Plus, Search, Trash2 } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { WorkspaceSwitcher } from "@/components/learn/WorkspaceSwitcher";
 import { Button } from "@logixzen/ui/components/ui/button";
@@ -168,12 +168,6 @@ export function QuestionListContent({
               )
             }
           />
-          <Button asChild variant="outline" size="sm" className="h-7 border-border text-[11px]">
-            <Link href="/learn">
-              <ChevronLeft data-icon="inline-start" />
-              {source.kind === "topic" ? "All topics" : "All categories"}
-            </Link>
-          </Button>
         </div>
       }
     >

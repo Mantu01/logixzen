@@ -49,7 +49,7 @@ import type {
   AddonRecord,
 } from "./types";
 import { verifyAndExtractAddon } from "./extract";
-import { verifyFileHashes, verifyManifestSignature } from "./verify";
+import { sha256Hex, verifyFileHashes, verifyManifestSignature } from "./verify";
 import {
   deleteStoredPrefix,
   deleteStoredValue,
@@ -69,9 +69,33 @@ const IPC_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
 
+const OFFICIAL_GITHUB_PREFIX =
+  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/";
+
 export const OFFICIAL_ADDONS_CATALOG_URL =
   process.env.LOGIXZEN_ADDONS_CATALOG_URL ||
-  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/catalog.json";
+  `${OFFICIAL_GITHUB_PREFIX}catalog.json`;
+
+function resolveLocalOfficialAsset(rawUrl: string): string | null {
+  if (isPackagedApp() || !rawUrl.startsWith(OFFICIAL_GITHUB_PREFIX)) {
+    return null;
+  }
+  const fileName = rawUrl.slice(OFFICIAL_GITHUB_PREFIX.length).split("?")[0] ?? "";
+  if (!/^[a-z0-9._-]+$/i.test(fileName)) return null;
+  const repoRoot = resolve(__dirname, "../../../../../..");
+  const candidates = [
+    join(repoRoot, "packages/ai-addon/build", fileName),
+    join(repoRoot, "packages/driver-packs/dist", fileName),
+    join(repoRoot, "docs/desktop/addons", fileName),
+    join(process.cwd(), "packages/ai-addon/build", fileName),
+    join(process.cwd(), "packages/driver-packs/dist", fileName),
+    join(process.cwd(), "docs/desktop/addons", fileName),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
 
 const nodeRequire = createRequire(__filename);
 
@@ -724,6 +748,21 @@ export class AddonManager {
     onProgress?: (progress: AddonInstallProgress) => void,
     addonIdHint?: string,
   ): Promise<AddonInstallResult> {
+    const localAsset = resolveLocalOfficialAsset(url);
+    if (localAsset !== null) {
+      const archiveBytes = readFileSync(localAsset);
+      const actualSha256 = sha256Hex(archiveBytes);
+      if (
+        expectedSha256 !== undefined &&
+        actualSha256.toLowerCase() !== expectedSha256.toLowerCase()
+      ) {
+        throw new Error(
+          `Local add-on SHA-256 mismatch (expected ${expectedSha256}, got ${actualSha256}).`,
+        );
+      }
+      return this.installFromBuffer(archiveBytes, addonIdHint, url);
+    }
+
     const tempFile = join(
       addonsStagingDir(),
       `download-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}${ADDON_ARCHIVE_EXTENSION}`,
@@ -918,11 +957,17 @@ export class AddonManager {
     catalogUrl = OFFICIAL_ADDONS_CATALOG_URL,
   ): Promise<AddonCatalogEntry[]> {
     const validated = validateRemoteUrl(catalogUrl);
-    const response = await fetch(validated.toString(), { cache: "no-store" });
-    if (!response.ok) {
-      throw new Error(`Catalog request failed with HTTP ${response.status}.`);
+    let parsed: unknown;
+    const localCatalog = resolveLocalOfficialAsset(catalogUrl);
+    if (localCatalog !== null && catalogUrl.endsWith("/catalog.json")) {
+      parsed = JSON.parse(readFileSync(localCatalog, "utf8")) as unknown;
+    } else {
+      const response = await fetch(validated.toString(), { cache: "no-store" });
+      if (!response.ok) {
+        throw new Error(`Catalog request failed with HTTP ${response.status}.`);
+      }
+      parsed = (await response.json()) as unknown;
     }
-    const parsed: unknown = await response.json();
     if (!Array.isArray(parsed)) {
       throw new Error("Invalid add-on catalog format.");
     }

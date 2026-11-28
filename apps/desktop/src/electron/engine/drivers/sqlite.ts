@@ -204,7 +204,12 @@ class SqliteEngine {
       setupSql.trim().length > 0 &&
       (reset || this.getSchema().length === 0)
     ) {
-      db.exec(setupSql);
+      const results = this.execute(setupSql, Number.MAX_SAFE_INTEGER);
+      const failed = results.find((item) => item.error !== undefined);
+      if (failed?.error) {
+        throw new Error(failed.error);
+      }
+      this.currentName = key;
     }
   }
 

@@ -72,7 +72,7 @@ function navigate(path: string): void {
   }
   window.show();
   window.focus();
-  if (app.isPackaged) {
+  if (app.isPackaged || window.webContents.getURL().startsWith(DEV_SERVER_URL)) {
     window.webContents.send("navigate", path);
   } else {
     void window.loadURL(`${DEV_SERVER_URL}${path}`);

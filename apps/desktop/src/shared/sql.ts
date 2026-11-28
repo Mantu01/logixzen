@@ -165,6 +165,14 @@ export function parseUseStatement(sql: string): string | null {
   return name.length > 0 ? name : null;
 }
 
+export function parseConnectStatement(sql: string): string | null {
+  const cleaned = stripLeadingComments(sql).trim().replace(/;+\s*$/, "");
+  const match = /^\\c(?:onnect)?\s+(.+)$/i.exec(cleaned);
+  if (match === null) return null;
+  const name = unquoteIdentifier(match[1] ?? "");
+  return name.length > 0 ? name : null;
+}
+
 export interface DatabaseTarget {
   name: string;
   ifClause: boolean;

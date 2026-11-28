@@ -21,6 +21,10 @@
   fill: var(--foreground) !important;
 }
 
+.react-flow__controls-button:last-child {
+  border-bottom: 0 !important;
+}
+
 .react-flow__controls-button:hover {
   background: var(--surface-hover) !important;
 }
@@ -36,7 +40,7 @@
 }
 
 .react-flow__minimap-mask {
-  fill: color-mix(in oklab, var(--background) 78%, transparent);
+  fill: color-mix(in oklab, var(--background) 80%, transparent);
 }
 
 .react-flow__node {
@@ -49,4 +53,13 @@
 
 .react-flow__handle {
   z-index: 1;
+}
+
+.react-flow__edge-path {
+  transition: stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease;
+}
+
+.er-edge-active {
+  stroke-dasharray: 6 6;
+  animation: edge-flow 0.9s linear infinite;
 }

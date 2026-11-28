@@ -1,0 +1,310 @@
+[
+  {
+    "id": "orderby-001",
+    "topicId": "order-by",
+    "type": "query",
+    "difficulty": "easy",
+    "title": "Order by Name",
+    "description": "Write a query to get all students sorted by name alphabetically.",
+    "datasetId": "school",
+    "hints": [
+      "Use ORDER BY clause",
+      "Default sort is ascending (A-Z)"
+    ],
+    "solutionSql": "SELECT * FROM students ORDER BY name;",
+    "explanation": "`ORDER BY column` sorts output rows in ascending (`ASC`) order by default — alphabetically (`A` to `Z`) for text and numerically smallest-to-largest for numbers. Remember `ORDER BY` runs near the very end of query execution.\n\n**Example 1: Default ascending alphabetical sort:**\n\n```sql\nSELECT * FROM students ORDER BY name;\n```\n\n**Example 2: Explicit ASC on projected columns:**\n\n```sql\nSELECT id, name, grade FROM students ORDER BY name ASC;\n```\n\n**Preview (`ORDER BY name`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 1 | Alice | 20 | Freshman |\n| 2 | Bob | 21 | Sophomore |\n| 3 | Charlie | 19 | Freshman |\n| 4 | Diana | 22 | Senior |\n| 5 | Eve | 20 | Sophomore |",
+    "tags": [
+      "order-by",
+      "basics"
+    ],
+    "points": 10,
+    "validation": {
+      "mode": "result-match",
+      "orderMatters": true,
+      "columnNamesMatter": false
+    },
+    "testCases": [
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "fromSolution"
+        }
+      }
+    ]
+  },
+  {
+    "id": "orderby-002",
+    "topicId": "order-by",
+    "type": "query",
+    "difficulty": "easy",
+    "title": "Order by Age Descending",
+    "description": "Write a query to get all students sorted by age from oldest to youngest.",
+    "datasetId": "school",
+    "hints": [
+      "Use ORDER BY with DESC",
+      "DESC means descending order"
+    ],
+    "solutionSql": "SELECT * FROM students ORDER BY age DESC;",
+    "explanation": "Append `DESC` after a sort key to sort from highest to lowest. Each column in an `ORDER BY` list has its own `ASC`/`DESC` modifier; omitting one defaults only that column to `ASC`.\n\n**Example 1: Sort ages from oldest to youngest:**\n\n```sql\nSELECT * FROM students ORDER BY age DESC;\n```\n\n**Example 2: Sort by age DESC with alphabetical tiebreaker:**\n\n```sql\nSELECT id, name, age FROM students ORDER BY age DESC, name ASC;\n```\n\n**Preview (`ORDER BY age DESC`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 4 | Diana | 22 | Senior |\n| 2 | Bob | 21 | Sophomore |\n| 1 | Alice | 20 | Freshman |\n| 5 | Eve | 20 | Sophomore |\n| 3 | Charlie | 19 | Freshman |",
+    "tags": [
+      "order-by",
+      "descending"
+    ],
+    "points": 10,
+    "validation": {
+      "mode": "result-match",
+      "orderMatters": true,
+      "columnNamesMatter": false
+    },
+    "testCases": [
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "fromSolution"
+        }
+      }
+    ]
+  },
+  {
+    "id": "orderby-003",
+    "topicId": "order-by",
+    "type": "query",
+    "difficulty": "easy",
+    "title": "Limit Results",
+    "description": "Write a query to get the first 2 students from the students table.",
+    "datasetId": "school",
+    "hints": [
+      "Use LIMIT to restrict rows",
+      "LIMIT 2 returns only 2 rows"
+    ],
+    "solutionSql": "SELECT * FROM students LIMIT 2;",
+    "explanation": "`LIMIT N` caps returned rows at `N`. Use `LIMIT N OFFSET M` when implementing paginated APIs or UI tables, and always pair `LIMIT` with a deterministic `ORDER BY` in production.\n\n**Example 1: Return first 2 rows:**\n\n```sql\nSELECT * FROM students LIMIT 2;\n```\n\n**Example 2: Pagination page 2 (rows 3-4) ordered by id:**\n\n```sql\nSELECT id, name, grade FROM students ORDER BY id LIMIT 2 OFFSET 2;\n```\n\n**Preview (`LIMIT 2`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 1 | Alice | 20 | Freshman |\n| 2 | Bob | 21 | Sophomore |",
+    "tags": [
+      "order-by",
+      "limit"
+    ],
+    "points": 10,
+    "validation": {
+      "mode": "result-match",
+      "orderMatters": true,
+      "columnNamesMatter": false
+    },
+    "testCases": [
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "fromSolution"
+        }
+      }
+    ]
+  },
+  {
+    "id": "orderby-004",
+    "topicId": "order-by",
+    "type": "mcq-single",
+    "difficulty": "easy",
+    "title": "ORDER BY Syntax",
+    "description": "Which clause is used to sort query results?",
+    "datasetId": "school",
+    "hints": [
+      "Think about sorting order",
+      "It comes after FROM and WHERE"
+    ],
+    "solutionSql": "",
+    "explanation": "In SQL, sorting is exclusively performed by `ORDER BY`. `GROUP BY` creates summary groups (without guaranteeing row order across dialects), and `SORT BY` / `FILTER BY` are invalid standard SQL clauses.\n\n**Example 1: Sort teachers alphabetically by name:**\n\n```sql\nSELECT id, name, department FROM teachers ORDER BY name ASC;\n```\n\n**Example 2: Sort courses by credits descending then title ascending:**\n\n```sql\nSELECT title, credits FROM courses ORDER BY credits DESC, title ASC;\n```\n\n**Preview (`ORDER BY credits DESC, title ASC`):**\n\n| title | credits |\n| --- | --- |\n| Algebra | 4 |\n| Calculus | 4 |\n| Physics | 4 |\n| English Literature | 3 |\n| World History | 3 |",
+    "tags": [
+      "order-by",
+      "theory"
+    ],
+    "points": 10,
+    "options": [
+      {
+        "id": "a",
+        "text": "ORDER BY"
+      },
+      {
+        "id": "b",
+        "text": "SORT BY"
+      },
+      {
+        "id": "c",
+        "text": "GROUP BY"
+      },
+      {
+        "id": "d",
+        "text": "FILTER BY"
+      }
+    ],
+    "correctOptionId": "a",
+    "validation": {
+      "mode": "mcq"
+    },
+    "testCases": [
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "literal",
+          "columns": [
+            "result"
+          ],
+          "rows": [
+            [
+              "correct"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "orderby-005",
+    "topicId": "order-by",
+    "type": "query",
+    "difficulty": "medium",
+    "title": "Sort by Multiple Columns",
+    "description": "Write a query to get students sorted by grade first, then by age descending within each grade.",
+    "datasetId": "school",
+    "hints": [
+      "List multiple columns in ORDER BY",
+      "Apply DESC to the last column"
+    ],
+    "solutionSql": "SELECT * FROM students ORDER BY grade, age DESC;",
+    "explanation": "Multi-column `ORDER BY col1, col2 DESC` sorts primarily by `col1` ascending, then uses `col2 DESC` only to break ties where `col1` values are equal (`Freshman` ascending first, oldest age within each grade first).\n\n**Example 1: Grade ascending, age descending:**\n\n```sql\nSELECT * FROM students ORDER BY grade, age DESC;\n```\n\n**Example 2: Grade ascending, name ascending:**\n\n```sql\nSELECT id, name, age, grade FROM students ORDER BY grade ASC, name ASC;\n```\n\n**Preview (`ORDER BY grade, age DESC`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 1 | Alice | 20 | Freshman |\n| 3 | Charlie | 19 | Freshman |\n| 4 | Diana | 22 | Senior |\n| 2 | Bob | 21 | Sophomore |\n| 5 | Eve | 20 | Sophomore |",
+    "tags": [
+      "order-by",
+      "multiple"
+    ],
+    "points": 15,
+    "validation": {
+      "mode": "result-match",
+      "orderMatters": true,
+      "columnNamesMatter": false
+    },
+    "testCases": [
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "fromSolution"
+        }
+      }
+    ]
+  },
+  {
+    "id": "orderby-006",
+    "topicId": "order-by",
+    "type": "query",
+    "difficulty": "medium",
+    "title": "Top 3 Courses",
+    "description": "Write a query to get the 3 courses with the highest credit hours.",
+    "datasetId": "school",
+    "hints": [
+      "ORDER BY credits DESC",
+      "LIMIT 3"
+    ],
+    "solutionSql": "SELECT * FROM courses ORDER BY credits DESC LIMIT 3;",
+    "explanation": "Combining `ORDER BY column DESC` with `LIMIT N` is the standard Top-N pattern in SQL. Note that when tied values exist at position `N`, `LIMIT` arbitrarily keeps `N` rows unless a tiebreaker column is specified.\n\n**Example 1: Top 3 highest-credit courses:**\n\n```sql\nSELECT * FROM courses ORDER BY credits DESC LIMIT 3;\n```\n\n**Example 2: Deterministic Top 3 with title tiebreaker:**\n\n```sql\nSELECT id, title, credits FROM courses ORDER BY credits DESC, title ASC LIMIT 3;\n```\n\n**Preview (Top 3 courses by credits):**\n\n| id | title | teacher_id | credits |\n| --- | --- | --- | --- |\n| 1 | Algebra | 1 | 4 |\n| 3 | Physics | 3 | 4 |\n| 5 | Calculus | 1 | 4 |",
+    "tags": [
+      "order-by",
+      "limit"
+    ],
+    "points": 15,
+    "validation": {
+      "mode": "result-match",
+      "orderMatters": true,
+      "columnNamesMatter": false
+    },
+    "testCases": [
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "fromSolution"
+        }
+      }
+    ]
+  },
+  {
+    "id": "orderby-007",
+    "topicId": "order-by",
+    "type": "debug-query",
+    "difficulty": "medium",
+    "title": "Fix Sort Order",
+    "description": "This query should return students sorted by age ascending, but it's wrong. Fix it: SELECT * FROM students ORDER BY age DESC;",
+    "datasetId": "school",
+    "hints": [
+      "ASC is ascending (default)",
+      "Remove DESC for ascending order"
+    ],
+    "solutionSql": "SELECT * FROM students ORDER BY age ASC;",
+    "explanation": "`DESC` reverses sort order from highest to lowest. Switching to `ASC` (or removing `DESC`) sorts ages from youngest (`19`) to oldest (`22`).\n\n**Example 1: Corrected ascending age sort:**\n\n```sql\nSELECT * FROM students ORDER BY age ASC;\n```\n\n**Example 2: Ascending age with youngest 3 only:**\n\n```sql\nSELECT id, name, age FROM students ORDER BY age ASC, id ASC LIMIT 3;\n```\n\n**Preview (`ORDER BY age ASC`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 3 | Charlie | 19 | Freshman |\n| 1 | Alice | 20 | Freshman |\n| 5 | Eve | 20 | Sophomore |\n| 2 | Bob | 21 | Sophomore |\n| 4 | Diana | 22 | Senior |",
+    "tags": [
+      "debug",
+      "order-by"
+    ],
+    "points": 15,
+    "brokenQuery": "SELECT * FROM students ORDER BY age DESC;",
+    "validation": {
+      "mode": "result-match",
+      "orderMatters": true,
+      "columnNamesMatter": false
+    },
+    "testCases": [
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "fromSolution"
+        }
+      }
+    ]
+  },
+  {
+    "id": "orderby-008",
+    "topicId": "order-by",
+    "type": "predict-output",
+    "difficulty": "medium",
+    "title": "Predict Sorted Output",
+    "description": "What will this query return? SELECT name FROM students ORDER BY name LIMIT 2;",
+    "datasetId": "school",
+    "hints": [
+      "Sort names alphabetically",
+      "Take the first 2"
+    ],
+    "solutionSql": "",
+    "explanation": "Alphabetically sorting all five student names produces `Alice`, `Bob`, `Charlie`, `Diana`, `Eve`. `LIMIT 2` stops immediately after returning the first two sorted rows: `Alice` and `Bob`.\n\n**Example 1: Exact query executed:**\n\n```sql\nSELECT name FROM students ORDER BY name LIMIT 2;\n```\n\n**Example 2: Next 2 sorted names using OFFSET 2:**\n\n```sql\nSELECT name FROM students ORDER BY name LIMIT 2 OFFSET 2;\n```\n\n**Preview (`ORDER BY name LIMIT 2`):**\n\n| name |\n| --- |\n| Alice |\n| Bob |",
+    "tags": [
+      "order-by",
+      "predict"
+    ],
+    "points": 15,
+    "expectedOutput": [
+      {
+        "name": "Alice"
+      },
+      {
+        "name": "Bob"
+      }
+    ],
+    "validation": {
+      "mode": "predict-output",
+      "orderMatters": true
+    },
+    "testCases": [
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "literal",
+          "columns": [
+            "name"
+          ],
+          "rows": [
+            [
+              "Alice"
+            ],
+            [
+              "Bob"
+            ]
+          ]
+        }
+      }
+    ]
+  }
+]

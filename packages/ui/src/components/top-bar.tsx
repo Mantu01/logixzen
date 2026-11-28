@@ -21,6 +21,7 @@ export function openDonateUrl(): void {
 interface AppTopBarProps {
   homeHref: string;
   settingsHref?: string;
+  showSettings?: boolean;
   environmentLabel?: string;
   environmentTone?: "success" | "warning" | "primary";
   leftSlot?: React.ReactNode;
@@ -34,6 +35,7 @@ interface AppTopBarProps {
 export function AppTopBar({
   homeHref,
   settingsHref = "/settings",
+  showSettings = true,
   environmentLabel,
   environmentTone = "warning",
   leftSlot,
@@ -98,18 +100,20 @@ export function AppTopBar({
           </TooltipContent>
         </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Link
-              href={settingsHref}
-              aria-label="Settings"
-              className="flex h-full w-9 items-center justify-center text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-            >
-              <Settings className="size-3.5" />
-            </Link>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Settings</TooltipContent>
-        </Tooltip>
+        {showSettings ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Link
+                href={settingsHref}
+                aria-label="Settings"
+                className="flex h-full w-9 items-center justify-center text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+              >
+                <Settings className="size-3.5" />
+              </Link>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Settings</TooltipContent>
+          </Tooltip>
+        ) : null}
 
         {windowSlot ?? <div className="h-full w-1.5" />}
       </div>

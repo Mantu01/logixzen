@@ -12,8 +12,11 @@
       "Combine with COUNT(*)"
     ],
     "solutionSql": "SELECT grade, COUNT(*) as count FROM students GROUP BY grade;",
-    "explanation": "GROUP BY groups rows with the same grade, and COUNT(*) counts each group.",
-    "tags": ["group-by", "count"],
+    "explanation": "`GROUP BY grade` partitions `students` into buckets sharing each unique `grade`, and `COUNT(*)` counts rows inside each bucket instead of across the whole table.\n\n**Example 1: Student count per grade:**\n\n```sql\nSELECT grade, COUNT(*) as count FROM students GROUP BY grade;\n```\n\n**Example 2: Sort most populated grades first:**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM students GROUP BY grade ORDER BY count DESC, grade ASC;\n```\n\n**Preview (`GROUP BY grade`):**\n\n| grade | count |\n| --- | --- |\n| Freshman | 2 |\n| Senior | 1 |\n| Sophomore | 2 |",
+    "tags": [
+      "group-by",
+      "count"
+    ],
     "points": 15,
     "validation": {
       "mode": "result-match",
@@ -23,7 +26,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -40,8 +45,11 @@
       "Group by grade column"
     ],
     "solutionSql": "SELECT grade, AVG(age) as avg_age FROM students GROUP BY grade;",
-    "explanation": "GROUP BY creates groups, and AVG() calculates the mean for each group.",
-    "tags": ["group-by", "average"],
+    "explanation": "Combining `GROUP BY grade` with `AVG(age)` computes an independent mean per grade bucket: Freshmen `(20 + 19) / 2 = 19.5`, Sophomores `(21 + 20) / 2 = 20.5`, and Senior `22`.\n\n**Example 1: Average age per grade:**\n\n```sql\nSELECT grade, AVG(age) as avg_age FROM students GROUP BY grade;\n```\n\n**Example 2: Multiple group statistics together:**\n\n```sql\nSELECT grade, COUNT(*) AS students, AVG(age) AS avg_age FROM students GROUP BY grade ORDER BY avg_age DESC;\n```\n\n**Preview (`AVG(age)` per grade):**\n\n| grade | avg_age |\n| --- | --- |\n| Freshman | 19.5 |\n| Senior | 22 |\n| Sophomore | 20.5 |",
+    "tags": [
+      "group-by",
+      "average"
+    ],
     "points": 15,
     "validation": {
       "mode": "result-match",
@@ -51,7 +59,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -68,8 +78,11 @@
       "Use COUNT(*)"
     ],
     "solutionSql": "SELECT department, COUNT(*) as count FROM teachers GROUP BY department;",
-    "explanation": "Each department forms a group, and COUNT(*) tallies teachers per department.",
-    "tags": ["group-by", "departments"],
+    "explanation": "`GROUP BY department` collapses individual teacher rows into one summary row per department and evaluates `COUNT(*)` for each bucket (`Humanities: 2`, `Science: 2`).\n\n**Example 1: Teacher count per department:**\n\n```sql\nSELECT department, COUNT(*) as count FROM teachers GROUP BY department;\n```\n\n**Example 2: Teacher count filtered with WHERE before grouping:**\n\n```sql\nSELECT department, COUNT(*) AS count FROM teachers WHERE subject <> 'History' GROUP BY department;\n```\n\n**Preview (`GROUP BY department`):**\n\n| department | count |\n| --- | --- |\n| Humanities | 2 |\n| Science | 2 |",
+    "tags": [
+      "group-by",
+      "departments"
+    ],
     "points": 15,
     "validation": {
       "mode": "result-match",
@@ -79,7 +92,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -96,19 +111,49 @@
       "It works with aggregates"
     ],
     "solutionSql": "",
-    "explanation": "GROUP BY groups rows that have the same values into summary rows.",
-    "tags": ["group-by", "theory"],
+    "explanation": "`GROUP BY` aggregates rows with identical grouping key values into summary rows so functions like `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX` compute per group rather than over the whole table.\n\n**Example 1: Enrollments grouped by semester:**\n\n```sql\nSELECT semester, COUNT(*) AS enrollments FROM enrollments GROUP BY semester;\n```\n\n**Example 2: Enrollments grouped by letter grade:**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM enrollments GROUP BY grade ORDER BY count DESC;\n```\n\n**Preview (`GROUP BY grade` on `enrollments`):**\n\n| grade | count |\n| --- | --- |\n| A | 4 |\n| B+ | 2 |\n| B | 2 |\n| A- | 2 |",
+    "tags": [
+      "group-by",
+      "theory"
+    ],
     "points": 10,
     "options": [
-      { "id": "a", "text": "Groups rows with same values" },
-      { "id": "b", "text": "Sorts results alphabetically" },
-      { "id": "c", "text": "Filters rows before grouping" },
-      { "id": "d", "text": "Joins tables together" }
+      {
+        "id": "a",
+        "text": "Groups rows with same values"
+      },
+      {
+        "id": "b",
+        "text": "Sorts results alphabetically"
+      },
+      {
+        "id": "c",
+        "text": "Filters rows before grouping"
+      },
+      {
+        "id": "d",
+        "text": "Joins tables together"
+      }
     ],
     "correctOptionId": "a",
-    "validation": { "mode": "mcq" },
+    "validation": {
+      "mode": "mcq"
+    },
     "testCases": [
-      { "id": "tc-1", "expected": { "type": "literal", "columns": ["result"], "rows": [["correct"]] } }
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "literal",
+          "columns": [
+            "result"
+          ],
+          "rows": [
+            [
+              "correct"
+            ]
+          ]
+        }
+      }
     ]
   },
   {
@@ -125,8 +170,11 @@
       "HAVING comes after GROUP BY"
     ],
     "solutionSql": "SELECT grade, COUNT(*) as count FROM students GROUP BY grade HAVING COUNT(*) > 1;",
-    "explanation": "HAVING filters groups after aggregation, unlike WHERE which filters rows before grouping.",
-    "tags": ["group-by", "having"],
+    "explanation": "`WHERE` filters raw rows BEFORE grouping, whereas `HAVING` filters grouped buckets AFTER aggregates like `COUNT(*)` are computed. Thus aggregate conditions belong in `HAVING`, never `WHERE`.\n\n**Example 1: Keep only grades with > 1 student:**\n\n```sql\nSELECT grade, COUNT(*) as count FROM students GROUP BY grade HAVING COUNT(*) > 1;\n```\n\n**Example 2: Combine WHERE (before grouping) + HAVING (after grouping):**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM students WHERE age >= 20 GROUP BY grade HAVING COUNT(*) >= 1;\n```\n\n**Preview (`HAVING COUNT(*) > 1`):**\n\n| grade | count |\n| --- | --- |\n| Freshman | 2 |\n| Sophomore | 2 |",
+    "tags": [
+      "group-by",
+      "having"
+    ],
     "points": 20,
     "validation": {
       "mode": "result-match",
@@ -136,7 +184,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -146,17 +196,33 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict Group Result",
-    "description": "What will this query return? SELECT grade, COUNT(*) FROM students GROUP BY grade;",
+    "description": "What will this query return? SELECT grade, COUNT(*) AS count FROM students GROUP BY grade;",
     "datasetId": "school",
     "hints": [
       "How many students per grade?",
       "Freshman: 2, Sophomore: 2, Senior: 1"
     ],
     "solutionSql": "",
-    "explanation": "The query groups students by grade and counts each group.",
-    "tags": ["group-by", "predict"],
+    "explanation": "Grouping all 5 students by `grade` produces 3 groups: `Freshman` (Alice, Charlie -> 2), `Senior` (Diana -> 1), and `Sophomore` (Bob, Eve -> 2). Notice without `ORDER BY`, group order is not guaranteed.\n\n**Example 1: Exact grouped query:**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM students GROUP BY grade;\n```\n\n**Example 2: Deterministic ordering by count DESC, grade ASC:**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM students GROUP BY grade ORDER BY count DESC, grade ASC;\n```\n\n**Preview (`GROUP BY grade` counts):**\n\n| grade | count |\n| --- | --- |\n| Freshman | 2 |\n| Senior | 1 |\n| Sophomore | 2 |",
+    "tags": [
+      "group-by",
+      "predict"
+    ],
     "points": 15,
-    "expectedOutput": [{ "grade": "Freshman", "count": 2 }, { "grade": "Sophomore", "count": 2 }, { "grade": "Senior", "count": 1 }],
+    "expectedOutput": [
+      {
+        "grade": "Freshman",
+        "count": 2
+      },
+      {
+        "grade": "Sophomore",
+        "count": 2
+      },
+      {
+        "grade": "Senior",
+        "count": 1
+      }
+    ],
     "validation": {
       "mode": "predict-output",
       "orderMatters": false
@@ -166,8 +232,24 @@
         "id": "tc-1",
         "expected": {
           "type": "literal",
-          "columns": ["grade", "count"],
-          "rows": [["Freshman", 2], ["Sophomore", 2], ["Senior", 1]]
+          "columns": [
+            "grade",
+            "count"
+          ],
+          "rows": [
+            [
+              "Freshman",
+              2
+            ],
+            [
+              "Sophomore",
+              2
+            ],
+            [
+              "Senior",
+              1
+            ]
+          ]
         }
       }
     ]
@@ -185,8 +267,11 @@
       "Remove non-aggregated columns from SELECT"
     ],
     "solutionSql": "SELECT grade, COUNT(*) as count FROM students GROUP BY grade;",
-    "explanation": "When using GROUP BY, all selected columns must either be in the GROUP BY clause or used in an aggregate function.",
-    "tags": ["debug", "group-by"],
+    "explanation": "When `GROUP BY grade` collapses multiple students into one row per grade, `name` has multiple possible values per group (`Alice` vs `Charlie`). Every un-aggregated `SELECT` column must appear in `GROUP BY` or be aggregated (such as `COUNT(*)`).\n\n**Example 1: Valid aggregate replacement using COUNT(*):**\n\n```sql\nSELECT grade, COUNT(*) as count FROM students GROUP BY grade;\n```\n\n**Example 2: Concatenate grouped names with GROUP_CONCAT:**\n\n```sql\nSELECT grade, GROUP_CONCAT(name) AS student_names FROM students GROUP BY grade;\n```\n\n**Preview (Fixed grouped query):**\n\n| grade | count |\n| --- | --- |\n| Freshman | 2 |\n| Senior | 1 |\n| Sophomore | 2 |",
+    "tags": [
+      "debug",
+      "group-by"
+    ],
     "points": 20,
     "brokenQuery": "SELECT grade, name FROM students GROUP BY grade;",
     "validation": {
@@ -197,7 +282,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -215,8 +302,12 @@
       "Use SUM(credits)"
     ],
     "solutionSql": "SELECT t.department, SUM(c.credits) as total_credits FROM courses c JOIN teachers t ON c.teacher_id = t.id GROUP BY t.department;",
-    "explanation": "JOIN connects courses with teachers, then GROUP BY department sums credits per department.",
-    "tags": ["group-by", "join", "sum"],
+    "explanation": "Multi-table aggregation joins `courses` to `teachers` first (`FROM` + `JOIN`), then groups by `t.department` so `SUM(c.credits)` totals credit hours per academic department (`Science: 12`, `Humanities: 6`).\n\n**Example 1: Total course credits per department:**\n\n```sql\nSELECT t.department, SUM(c.credits) as total_credits FROM courses c JOIN teachers t ON c.teacher_id = t.id GROUP BY t.department;\n```\n\n**Example 2: Include course count alongside credit sum:**\n\n```sql\nSELECT t.department, COUNT(c.id) AS course_count, SUM(c.credits) AS total_credits FROM courses c JOIN teachers t ON c.teacher_id = t.id GROUP BY t.department;\n```\n\n**Preview (Credits per department):**\n\n| department | total_credits |\n| --- | --- |\n| Humanities | 6 |\n| Science | 12 |",
+    "tags": [
+      "group-by",
+      "join",
+      "sum"
+    ],
     "points": 25,
     "validation": {
       "mode": "result-match",
@@ -226,7 +317,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   }

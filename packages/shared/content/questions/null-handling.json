@@ -12,8 +12,11 @@
       "Cannot use = NULL"
     ],
     "solutionSql": "SELECT * FROM students WHERE phone IS NULL;",
-    "explanation": "NULL represents missing or unknown values. Use IS NULL to check for them.",
-    "tags": ["null", "is-null"],
+    "explanation": "In SQL three-valued logic (`TRUE`, `FALSE`, `UNKNOWN`), `NULL` represents an unknown or missing value. Standard equality `phone = NULL` evaluates to `UNKNOWN` (filtered out), so you must always use `IS NULL`.\n\n**Example 1: Find students missing a phone number:**\n\n```sql\nSELECT * FROM students WHERE phone IS NULL;\n```\n\n**Example 2: Count how many students have missing phone vs email:**\n\n```sql\nSELECT SUM(CASE WHEN phone IS NULL THEN 1 ELSE 0 END) AS missing_phone, SUM(CASE WHEN email IS NULL THEN 1 ELSE 0 END) AS missing_email FROM students;\n```\n\n**Preview (`WHERE phone IS NULL`):**\n\n| id | name | grade | phone | email |\n| --- | --- | --- | --- | --- |\n| 3 | Charlie | Freshman | `NULL` | charlie@school.edu |\n| 5 | Eve | Sophomore | `NULL` | `NULL` |",
+    "tags": [
+      "null",
+      "is-null"
+    ],
     "points": 10,
     "validation": {
       "mode": "result-match",
@@ -23,7 +26,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -40,8 +45,11 @@
       "Opposite of IS NULL"
     ],
     "solutionSql": "SELECT * FROM students WHERE phone IS NOT NULL;",
-    "explanation": "IS NOT NULL checks for values that are present (not missing).",
-    "tags": ["null", "is-not-null"],
+    "explanation": "`IS NOT NULL` selects only rows where a column holds an actual non-missing value. Like `IS NULL`, never replace it with `!= NULL` or `<> NULL`, which always evaluates to `UNKNOWN`.\n\n**Example 1: Students with recorded phone numbers:**\n\n```sql\nSELECT * FROM students WHERE phone IS NOT NULL;\n```\n\n**Example 2: Students with both phone and email present:**\n\n```sql\nSELECT id, name, phone, email FROM students WHERE phone IS NOT NULL AND email IS NOT NULL;\n```\n\n**Preview (`WHERE phone IS NOT NULL`):**\n\n| id | name | grade | phone |\n| --- | --- | --- | --- |\n| 1 | Alice | Freshman | 555-0101 |\n| 2 | Bob | Sophomore | 555-0102 |\n| 4 | Diana | Senior | 555-0104 |",
+    "tags": [
+      "null",
+      "is-not-null"
+    ],
     "points": 10,
     "validation": {
       "mode": "result-match",
@@ -51,7 +59,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -68,19 +78,49 @@
       "Special syntax required"
     ],
     "solutionSql": "",
-    "explanation": "NULL cannot be compared with = or !=. Must use IS NULL or IS NOT NULL.",
-    "tags": ["null", "theory"],
+    "explanation": "Because `NULL` means \"unknown\", comparing `NULL = NULL` asks \"is one unknown equal to another unknown?\" — the SQL answer is `UNKNOWN`, not `TRUE`. Only `IS NULL` and `IS NOT NULL` explicitly inspect nullability.\n\n**Example 1: Filter students missing an email:**\n\n```sql\nSELECT id, name, email FROM students WHERE email IS NULL;\n```\n\n**Example 2: Contrast valid vs broken comparison in practice:**\n\n```sql\nSELECT COUNT(*) AS matched_with_is_null FROM students WHERE email IS NULL;\n```\n\n**Preview (`WHERE email IS NULL`):**\n\n| id | name | email |\n| --- | --- | --- |\n| 4 | Diana | `NULL` |\n| 5 | Eve | `NULL` |",
+    "tags": [
+      "null",
+      "theory"
+    ],
     "points": 10,
     "options": [
-      { "id": "a", "text": "WHERE column IS NULL" },
-      { "id": "b", "text": "WHERE column = NULL" },
-      { "id": "c", "text": "WHERE column == NULL" },
-      { "id": "d", "text": "WHERE NULL(column)" }
+      {
+        "id": "a",
+        "text": "WHERE column IS NULL"
+      },
+      {
+        "id": "b",
+        "text": "WHERE column = NULL"
+      },
+      {
+        "id": "c",
+        "text": "WHERE column == NULL"
+      },
+      {
+        "id": "d",
+        "text": "WHERE NULL(column)"
+      }
     ],
     "correctOptionId": "a",
-    "validation": { "mode": "mcq" },
+    "validation": {
+      "mode": "mcq"
+    },
     "testCases": [
-      { "id": "tc-1", "expected": { "type": "literal", "columns": ["result"], "rows": [["correct"]] } }
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "literal",
+          "columns": [
+            "result"
+          ],
+          "rows": [
+            [
+              "correct"
+            ]
+          ]
+        }
+      }
     ]
   },
   {
@@ -96,8 +136,11 @@
       "Returns first non-NULL value"
     ],
     "solutionSql": "SELECT name, COALESCE(phone, 'N/A') as phone FROM students;",
-    "explanation": "COALESCE() returns the first non-NULL value from its arguments.",
-    "tags": ["null", "coalesce"],
+    "explanation": "`COALESCE(val1, val2, ...)` returns the first non-`NULL` argument from left to right. It is ANSI standard across SQLite, PostgreSQL, MySQL, and SQL Server (unlike SQLite-only `IFNULL` which only takes two arguments).\n\n**Example 1: Fallback missing phones to N/A:**\n\n```sql\nSELECT name, COALESCE(phone, 'N/A') as phone FROM students;\n```\n\n**Example 2: Chain multiple fallbacks (phone, then email, then literal):**\n\n```sql\nSELECT name, COALESCE(phone, email, 'No contact') AS best_contact FROM students;\n```\n\n**Preview (`COALESCE(phone, 'N/A')`):**\n\n| name | phone |\n| --- | --- |\n| Alice | 555-0101 |\n| Bob | 555-0102 |\n| Charlie | N/A |\n| Diana | 555-0104 |\n| Eve | N/A |",
+    "tags": [
+      "null",
+      "coalesce"
+    ],
     "points": 15,
     "validation": {
       "mode": "result-match",
@@ -107,7 +150,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -124,8 +169,11 @@
       "Use IS NULL instead"
     ],
     "solutionSql": "SELECT * FROM students WHERE phone IS NULL;",
-    "explanation": "NULL comparisons must use IS NULL, not = NULL, because NULL represents unknown.",
-    "tags": ["debug", "null"],
+    "explanation": "`WHERE phone = NULL` compares against unknown and silently returns zero rows instead of raising an error. Switching `= NULL` to `IS NULL` properly finds `Charlie` and `Eve`.\n\n**Example 1: Fixed NULL check using IS NULL:**\n\n```sql\nSELECT * FROM students WHERE phone IS NULL;\n```\n\n**Example 2: Label contact availability across all students:**\n\n```sql\nSELECT name, CASE WHEN phone IS NULL THEN 'Missing' ELSE 'Present' END AS phone_status FROM students;\n```\n\n**Preview (Fixed `WHERE phone IS NULL`):**\n\n| id | name | grade | phone |\n| --- | --- | --- | --- |\n| 3 | Charlie | Freshman | `NULL` |\n| 5 | Eve | Sophomore | `NULL` |",
+    "tags": [
+      "debug",
+      "null"
+    ],
     "points": 15,
     "brokenQuery": "SELECT * FROM students WHERE phone = NULL;",
     "validation": {
@@ -136,7 +184,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -153,12 +203,21 @@
       "Not = operator"
     ],
     "solutionSql": "SELECT * FROM students WHERE email IS NULL;",
-    "explanation": "IS NULL is the correct syntax for checking NULL values.",
-    "tags": ["null", "fill-blank"],
+    "explanation": "`IS` must pair with `NULL` to test for missing values (`email IS NULL`). In `students`, `Diana` and `Eve` have `NULL` emails while `Alice`, `Bob`, and `Charlie` have school addresses.\n\n**Example 1: Find students with missing email:**\n\n```sql\nSELECT * FROM students WHERE email IS NULL;\n```\n\n**Example 2: Display students with email replaced by default text:**\n\n```sql\nSELECT name, COALESCE(email, 'pending@school.edu') AS contact_email FROM students;\n```\n\n**Preview (`WHERE email IS NULL`):**\n\n| id | name | email |\n| --- | --- | --- |\n| 4 | Diana | `NULL` |\n| 5 | Eve | `NULL` |",
+    "tags": [
+      "null",
+      "fill-blank"
+    ],
     "points": 10,
     "blankTemplate": "SELECT * FROM students WHERE email ___ NULL;",
-    "acceptedAnswers": { "0": ["IS"] },
-    "validation": { "mode": "fill-blank" }
+    "acceptedAnswers": {
+      "0": [
+        "IS"
+      ]
+    },
+    "validation": {
+      "mode": "fill-blank"
+    }
   },
   {
     "id": "null-007",
@@ -166,17 +225,24 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict NULL Behavior",
-    "description": "What will this query return? SELECT COUNT(phone) FROM students;",
+    "description": "What will this query return? SELECT COUNT(phone) AS count FROM students;",
     "datasetId": "school",
     "hints": [
       "COUNT() ignores NULL values",
       "How many non-NULL phones?"
     ],
     "solutionSql": "",
-    "explanation": "COUNT(column) counts non-NULL values only. It excludes NULL entries.",
-    "tags": ["null", "count"],
+    "explanation": "While `COUNT(*)` counts every row (`5`), `COUNT(column)` skips `NULL` entries. In `students`, `Alice` (`555-0101`), `Bob` (`555-0102`), and `Diana` (`555-0104`) have phone numbers while `Charlie` and `Eve` have `NULL`, so `COUNT(phone)` evaluates to `3`.\n\n**Example 1: Count non-NULL phone entries:**\n\n```sql\nSELECT COUNT(phone) AS count FROM students;\n```\n\n**Example 2: Compare total students, non-NULL phones, and NULL phones:**\n\n```sql\nSELECT COUNT(*) AS total_students, COUNT(phone) AS non_null_phones, COUNT(*) - COUNT(phone) AS null_phones FROM students;\n```\n\n**Preview (`COUNT(*)` vs `COUNT(phone)`):**\n\n| total_students | non_null_phones | null_phones |\n| --- | --- | --- |\n| 5 | 3 | 2 |",
+    "tags": [
+      "null",
+      "count"
+    ],
     "points": 15,
-    "expectedOutput": [{ "count": 3 }],
+    "expectedOutput": [
+      {
+        "count": 3
+      }
+    ],
     "validation": {
       "mode": "predict-output",
       "orderMatters": false
@@ -186,8 +252,14 @@
         "id": "tc-1",
         "expected": {
           "type": "literal",
-          "columns": ["count"],
-          "rows": [[3]]
+          "columns": [
+            "count"
+          ],
+          "rows": [
+            [
+              3
+            ]
+          ]
         }
       }
     ]

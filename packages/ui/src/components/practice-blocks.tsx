@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { CheckCircle2, Eye, Lightbulb, XCircle } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
@@ -62,7 +63,7 @@ export function AnswerInputs({
                 className={cn(
                   "flex cursor-pointer items-start gap-2.5 border p-3 text-[12.5px] transition-colors",
                   checked
-                    ? "border-primary/50 bg-primary/5"
+                    ? "border-primary bg-primary/8"
                     : "border-border hover:bg-surface-hover",
                 )}
               >
@@ -87,7 +88,7 @@ export function AnswerInputs({
                 className={cn(
                   "flex cursor-pointer items-start gap-2.5 border p-3 text-[12.5px] transition-colors",
                   answer === option.id
-                    ? "border-primary/50 bg-primary/5"
+                    ? "border-primary bg-primary/8"
                     : "border-border hover:bg-surface-hover",
                 )}
               >
@@ -155,8 +156,8 @@ export function GradeReport({
       className={cn(
         "border",
         result.passed
-          ? "border-success/40 bg-success/5"
-          : "border-error/40 bg-error/5",
+          ? "border-success/50 bg-success/5"
+          : "border-error/50 bg-error/5",
       )}
     >
       <div className="flex items-center gap-2 border-b border-inherit px-3 py-2">
@@ -179,7 +180,7 @@ export function GradeReport({
           {result.totalTimeMs.toFixed(0)}ms · {points} pts
         </span>
       </div>
-      <div className="divide-y divide-border/60">
+      <div className="divide-y divide-border">
         {visible.map((testCase) => (
           <div key={testCase.id} className="flex items-start gap-2.5 px-3 py-2">
             {testCase.passed ? (
@@ -236,11 +237,11 @@ export function HintPanel({
         ) : null}
       </div>
       {revealed > 0 ? (
-        <div className="divide-y divide-border/60">
+        <div className="divide-y divide-border">
           {hints.slice(0, revealed).map((hint, hintIndex) => (
             <p
               key={hintIndex}
-              className="border-l-2 border-warning/60 bg-surface-alt/50 px-3 py-2 text-[12px] text-muted"
+              className="border-l-2 border-warning bg-surface-alt/50 px-3 py-2 text-[12px] text-muted"
             >
               {hint}
             </p>
@@ -255,10 +256,12 @@ export function SolutionPanel({
   question,
   open,
   onOpen,
+  renderExplanation,
 }: {
   question: { solutionSql?: string; explanation: string };
   open: boolean;
   onOpen: () => void;
+  renderExplanation?: (explanation: string) => React.ReactNode;
 }): React.ReactElement {
   const solution = question.solutionSql ?? "";
   return (
@@ -279,15 +282,21 @@ export function SolutionPanel({
         ) : null}
       </div>
       {open ? (
-        <div className="flex flex-col gap-2 p-3">
+        <div className="flex flex-col gap-3 p-3">
           {solution !== "" ? (
             <pre className="overflow-x-auto border border-border bg-editor p-3 font-mono text-[12px] text-foreground">
               {solution}
             </pre>
           ) : null}
-          <p className="text-[12px] leading-relaxed text-muted">
-            {question.explanation}
-          </p>
+          {renderExplanation ? (
+            <div className="flex flex-col gap-2">
+              {renderExplanation(question.explanation)}
+            </div>
+          ) : (
+            <p className="text-[12px] leading-relaxed text-muted">
+              {question.explanation}
+            </p>
+          )}
         </div>
       ) : null}
     </section>

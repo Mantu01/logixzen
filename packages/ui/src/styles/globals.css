@@ -7,42 +7,43 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: #f5f6f8;
-  --foreground: #12151c;
+  --background: #f1f3f6;
+  --foreground: #0f141c;
   --card: #ffffff;
-  --card-foreground: #12151c;
+  --card-foreground: #0f141c;
   --popover: #ffffff;
-  --popover-foreground: #12151c;
-  --primary: #0e7490;
+  --popover-foreground: #0f141c;
+  --primary: #0b6e8a;
   --primary-foreground: #ffffff;
-  --secondary: #eceef2;
-  --secondary-foreground: #1a1e27;
-  --muted: #eff1f4;
-  --muted-foreground: #505866;
-  --accent: #e8ebef;
-  --accent-foreground: #12151c;
+  --secondary: #e7ebf0;
+  --secondary-foreground: #141923;
+  --muted: #eceff4;
+  --muted-foreground: #465061;
+  --accent: #e3e8ef;
+  --accent-foreground: #0f141c;
   --destructive: #b42318;
   --destructive-foreground: #ffffff;
-  --border: #d0d5dd;
-  --input: #bcc3cf;
-  --ring: #0e7490;
+  --border: #c5ccd8;
+  --border-strong: #9ca7b8;
+  --input: #b2bccb;
+  --ring: #0b6e8a;
 
   --surface: #ffffff;
-  --surface-alt: #f5f6f8;
-  --surface-hover: #e9ecf0;
-  --editor: #fbfcfd;
-  --success: #157a3c;
-  --warning: #9a6700;
+  --surface-alt: #e9edf3;
+  --surface-hover: #dfe5ee;
+  --editor: #fafbfd;
+  --success: #137338;
+  --warning: #925f00;
   --info: #1d4ed8;
   --error: #b42318;
 
-  --chart-1: #0e7490;
-  --chart-2: #157a3c;
-  --chart-3: #9a6700;
+  --chart-1: #0b6e8a;
+  --chart-2: #137338;
+  --chart-3: #925f00;
   --chart-4: #1d4ed8;
   --chart-5: #6d28d9;
 
-  --er-1: #0e7490;
+  --er-1: #0b6e8a;
   --er-2: #1d4ed8;
   --er-3: #15803d;
   --er-4: #b45309;
@@ -51,10 +52,10 @@
   --er-7: #0f766e;
   --er-8: #c2410c;
 
-  --sidebar: #fafbfc;
-  --sidebar-foreground: #3d4450;
-  --sidebar-border: #dfe2e8;
-  --titlebar: #eceef2;
+  --sidebar: #f7f9fb;
+  --sidebar-foreground: #2f3744;
+  --sidebar-border: #c5ccd8;
+  --titlebar: #e5e9f0;
 
   --radius: 0px;
 }
@@ -66,34 +67,35 @@
 .dark,
 .dark [data-theme="light"],
 [data-theme="dark"] {
-  --background: #0a0c10;
-  --foreground: #e7eaef;
-  --card: #0e1116;
-  --card-foreground: #e7eaef;
-  --popover: #10141a;
-  --popover-foreground: #e7eaef;
+  --background: #080a0d;
+  --foreground: #eef1f6;
+  --card: #0f1218;
+  --card-foreground: #eef1f6;
+  --popover: #13171f;
+  --popover-foreground: #eef1f6;
   --primary: #2dd4bf;
   --primary-foreground: #04211d;
-  --secondary: #161b22;
-  --secondary-foreground: #dfe3e9;
-  --muted: #12161d;
-  --muted-foreground: #96a0b0;
-  --accent: #171d26;
-  --accent-foreground: #e7eaef;
-  --destructive: #f2777a;
-  --destructive-foreground: #1a0a0b;
-  --border: #252c38;
-  --input: #2c3543;
+  --secondary: #171c25;
+  --secondary-foreground: #e2e6ee;
+  --muted: #141922;
+  --muted-foreground: #9ba6b8;
+  --accent: #1a212d;
+  --accent-foreground: #eef1f6;
+  --destructive: #f47a7d;
+  --destructive-foreground: #1c080a;
+  --border: #28313f;
+  --border-strong: #3d495d;
+  --input: #343f51;
   --ring: #2dd4bf;
 
-  --surface: #0d1015;
-  --surface-alt: #12161d;
-  --surface-hover: #191f28;
-  --editor: #0b0e13;
+  --surface: #0f1218;
+  --surface-alt: #161b24;
+  --surface-hover: #1e2531;
+  --editor: #0a0c10;
   --success: #4ade80;
   --warning: #f5b83d;
   --info: #6ea8fe;
-  --error: #f2777a;
+  --error: #f47a7d;
 
   --chart-1: #2dd4bf;
   --chart-2: #4ade80;
@@ -111,16 +113,16 @@
   --er-8: #fb923c;
 
   --sidebar: #0c0f14;
-  --sidebar-foreground: #8d95a3;
-  --sidebar-border: #181d25;
+  --sidebar-foreground: #adb6c6;
+  --sidebar-border: #28313f;
   --titlebar: #0c0f14;
 
   color-scheme: dark;
 }
 
 @theme inline {
-  --font-sans: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
-  --font-heading: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+  --font-sans: var(--font-sans, "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  --font-heading: var(--font-sans, "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
   --font-mono: var(--font-mono, "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace);
 
   --color-background: var(--background);
@@ -140,6 +142,7 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
 
@@ -223,6 +226,13 @@
     text-wrap: balance;
   }
 
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
   code, pre, kbd, samp {
     font-family: var(--font-mono);
     font-variant-ligatures: none;
@@ -234,8 +244,8 @@
   }
 
   :focus-visible {
-    outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
-    outline-offset: 1px;
+    outline: 2px solid color-mix(in oklab, var(--ring) 80%, transparent);
+    outline-offset: -1px;
   }
 
   ::-webkit-scrollbar {
@@ -248,18 +258,18 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: color-mix(in oklab, var(--muted-foreground) 22%, transparent);
+    background: color-mix(in oklab, var(--muted-foreground) 28%, transparent);
     border: 2px solid transparent;
     background-clip: padding-box;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in oklab, var(--muted-foreground) 38%, transparent);
+    background: color-mix(in oklab, var(--muted-foreground) 48%, transparent);
     background-clip: padding-box;
   }
 
   ::-webkit-scrollbar-corner {
-    background: transparent;
+    background: var(--surface-alt);
   }
 }
 
@@ -269,7 +279,7 @@
   }
 
   .text-muted-dim {
-    color: color-mix(in oklab, var(--muted-foreground) 84%, transparent);
+    color: color-mix(in oklab, var(--muted-foreground) 90%, var(--background));
   }
 
   .app-drag {
@@ -299,7 +309,7 @@
     font-weight: 600;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
+    color: color-mix(in oklab, var(--muted-foreground) 88%, var(--background));
   }
 
   .scroll-fade {
@@ -324,8 +334,8 @@
   }
 
   .scrollbar-thin::-webkit-scrollbar {
-    width: 2px;
-    height: 2px;
+    width: 4px;
+    height: 4px;
   }
 
   .scrollbar-thin::-webkit-scrollbar-track {
@@ -362,16 +372,16 @@
 .cm-logixzen .cm-gutters {
   background: var(--editor);
   border-right: 1px solid var(--border);
-  color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+  color: color-mix(in oklab, var(--muted-foreground) 72%, transparent);
 }
 
 .cm-logixzen .cm-activeLineGutter {
-  background: transparent;
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
   color: var(--primary);
 }
 
 .cm-logixzen .cm-activeLine {
-  background: color-mix(in oklab, var(--primary) 5%, transparent);
+  background: color-mix(in oklab, var(--primary) 6%, transparent);
 }
 
 .cm-logixzen .cm-cursor {
@@ -381,7 +391,7 @@
 
 .cm-logixzen .cm-selectionBackground,
 .cm-logixzen .cm-content ::selection {
-  background: color-mix(in oklab, var(--primary) 22%, transparent) !important;
+  background: color-mix(in oklab, var(--primary) 24%, transparent) !important;
 }
 
 .cm-logixzen .cm-tooltip {

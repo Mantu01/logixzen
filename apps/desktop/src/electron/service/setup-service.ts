@@ -437,6 +437,7 @@ class SetupService {
     }
 
     const checkedAt = new Date().toISOString();
+    const previousOptionId = engineService.activeEngineId();
 
     try {
       await engineService.select(optionId);
@@ -455,10 +456,18 @@ class SetupService {
         ok ? "ready" : "needs-repair",
         verification,
       );
-      if (ok) {
+      if (ok && previousOptionId === null) {
         await mutateInstallState((state) => {
           state.activeOptionId = optionId;
         });
+      }
+      if (previousOptionId !== null && previousOptionId !== optionId) {
+        try {
+          await engineService.select(previousOptionId);
+          if (catalogEntry(optionId).capabilities.startStop) {
+            await updateInstallationStatus(optionId, "stopped");
+          }
+        } catch {}
       }
       return { ok: true, data: verification };
     } catch (error) {
@@ -468,6 +477,11 @@ class SetupService {
         detail: stringify(error),
       };
       await updateInstallationStatus(optionId, "needs-repair", verification);
+      if (previousOptionId !== null && previousOptionId !== optionId) {
+        try {
+          await engineService.select(previousOptionId);
+        } catch {}
+      }
       return { ok: true, data: verification };
     }
   }
@@ -518,6 +532,15 @@ class SetupService {
       await updateInstallationStatus(optionId, "ready");
       await mutateInstallState((state) => {
         state.activeOptionId = optionId;
+        for (const inst of state.installations) {
+          if (
+            inst.optionId !== optionId &&
+            inst.status === "ready" &&
+            catalogEntry(inst.optionId).capabilities.startStop
+          ) {
+            inst.status = "stopped";
+          }
+        }
       });
       return;
     }

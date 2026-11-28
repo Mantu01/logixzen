@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@logixzen/ui/components/ui/button";
-import { StatusDot } from "@logixzen/ui/components/ui/status-chip";
 import type { PlatformSnapshot } from "@/shared/engines";
 import { formatBytes } from "@/shared/format";
 import { cn } from "@logixzen/ui/lib/utils";
@@ -62,11 +61,6 @@ export function EnvironmentSummary({
               : "Unknown"
           }
         />
-        <div className="flex items-center gap-1.5 px-2.5">
-          <StatusDot tone="neutral" />
-          <span className="text-muted-dim">Docker</span>
-          <span className="font-mono text-foreground">Coming Soon</span>
-        </div>
       </dl>
 
       <Button

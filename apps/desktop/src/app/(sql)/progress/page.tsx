@@ -125,8 +125,8 @@ export default function ProgressPage(): React.ReactElement {
             value={`${completion}%`}
             hint={
               questionTotal > 0
-                ? `of ${questionTotal} questions`
-                : "no pack installed"
+                ? `${solved} of ${questionTotal} questions`
+                : "No pack installed"
             }
             icon={<Target className="size-3.5" />}
             accent
@@ -149,21 +149,6 @@ export default function ProgressPage(): React.ReactElement {
             hint="fastest solve"
             icon={<Trophy className="size-3.5" />}
           />
-        </div>
-
-        <div className="border border-border bg-surface px-3 py-2.5">
-          <div className="flex items-center justify-between text-[10px] text-muted-dim">
-            <span className="section-label">Completion</span>
-            <span className="numeric">
-              {solved}/{questionTotal > 0 ? questionTotal : "—"}
-            </span>
-          </div>
-          <div className="mt-1.5 h-1 w-full bg-surface-alt">
-            <div
-              className="h-full bg-primary transition-[width] duration-300"
-              style={{ width: `${completion}%` }}
-            />
-          </div>
         </div>
 
         <section className="border border-border bg-surface">

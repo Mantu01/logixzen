@@ -23,23 +23,19 @@ import {
   getPacksDir,
 } from "../paths";
 import { getPackage, memoryProfile } from "../catalog";
-import { findFreePort, supervisor } from "../supervisor";
-import { retrieveSecret, storeSecret } from "../../secrets";
+import { splitScript } from "../script-splitter";
+import { formatSqlRow } from "../value-formatter";
+import { findExecutable, generateSecret, packRoot, waitFor } from "../util";
+import { emptyResult, type EngineDriver, type SqlOptions } from "./base";
 import {
+  parseConnectStatement,
   parseCreateDatabase,
   parseDropDatabase,
   parseUseStatement,
   stripLeadingComments,
 } from "../../../shared/sql";
-import { splitScript } from "../script-splitter";
-import { formatSqlRow } from "../value-formatter";
-import {
-  findExecutable,
-  generateSecret,
-  packRoot,
-  waitFor,
-} from "../util";
-import { emptyResult, type EngineDriver, type SqlOptions } from "./base";
+import { findFreePort, supervisor } from "../supervisor";
+import { retrieveSecret, storeSecret } from "../../secrets";
 
 const ADMIN_USER = "postgres";
 const ADMIN_SECRET = "engine:postgres:admin";
@@ -425,7 +421,8 @@ export class PostgresDriver implements EngineDriver {
       for (const statement of statements) {
         const stmtStart = performance.now();
         if (allowControl) {
-          const useTarget = parseUseStatement(statement);
+          const useTarget =
+            parseConnectStatement(statement) ?? parseUseStatement(statement);
           if (useTarget !== null) {
             try {
               await this.useDatabase(useTarget);
@@ -474,6 +471,12 @@ export class PostgresDriver implements EngineDriver {
                 );
               } else {
                 await this.admin.query(`CREATE DATABASE "${dbName}"`);
+                if (this.session === null) {
+                  await this.useDatabase(dbName);
+                  if (this.session !== null) {
+                    currentClient = this.session;
+                  }
+                }
                 results.push(
                   emptyResult(
                     results.length,
@@ -795,7 +798,13 @@ export class PostgresDriver implements EngineDriver {
     if (setupSql !== undefined && setupSql.trim().length > 0) {
       const current = await this.getSchema();
       if (reset || current.length === 0) {
-        await this.execute(setupSql);
+        const initResults = await this.execute(setupSql, {
+          maxRows: Number.MAX_SAFE_INTEGER,
+        });
+        const failed = initResults.find((item) => item.error !== undefined);
+        if (failed?.error) {
+          throw new Error(failed.error);
+        }
       }
     }
   }

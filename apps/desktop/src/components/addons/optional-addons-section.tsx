@@ -36,7 +36,7 @@ import {
 } from "@/shared/addons";
 import { errorMessage } from "@logixzen/ui/lib/utils";
 
-const OFFICIAL_ASSISTANT_URL =
+export const OFFICIAL_ASSISTANT_URL =
   "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/com.logixzen.ai-assistant.lzxaddon";
 
 function formatBytes(bytes: number): string {
@@ -185,16 +185,16 @@ export function OptionalAddonsSection(): React.ReactElement {
           <div className="flex items-center gap-2">
             <Sparkles className="size-3.5 text-primary" />
             <h2 className="text-[13px] font-semibold text-foreground">
-              Optional Add-ons
+              AI Assistant
             </h2>
           </div>
           <p className="mt-0.5 text-[11.5px] text-muted">
-            Install signed `.lzxaddon` extensions on demand without adding weight
-            to the base installer.
+            Lightweight (~45 KB) OpenAI-compatible SQL assistant installed on
+            demand without bloating the base app.
           </p>
         </div>
         <Button asChild variant="outline" size="xs">
-          <Link href="/settings?tab=addons">Manage all add-ons</Link>
+          <Link href="/settings?tab=assistant">AI Settings</Link>
         </Button>
       </div>
 
@@ -203,7 +203,7 @@ export function OptionalAddonsSection(): React.ReactElement {
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[13px] font-semibold text-foreground">
-                Assistant Add-on
+                AI Assistant
               </span>
               <Badge variant="outline" className="font-mono text-[10px]">
                 {ASSISTANT_ADDON_ID}
@@ -222,9 +222,8 @@ export function OptionalAddonsSection(): React.ReactElement {
               </Badge>
             </div>
             <p className="text-[11.5px] leading-relaxed text-muted">
-              Contextual SQL drafting, query explanation, schema review, and
-              study assistance inside a right-hand drawer on Editor, Schema,
-              Practice, and Notes.
+              OpenAI, OpenRouter, Anthropic, and custom OpenAI Base URLs with
+              contextual drawer across Editor, Schema, Practice, and Notes.
             </p>
             {assistantAddon !== undefined ? (
               <p className="font-mono text-[10.5px] text-muted-dim">

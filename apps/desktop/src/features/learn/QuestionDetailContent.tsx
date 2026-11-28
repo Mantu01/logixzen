@@ -48,6 +48,9 @@ import { Button } from "@logixzen/ui/components/ui/button";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
+import { exportToCsv, exportToJson } from "@/lib/exportUtils";
+import { saveTextFile } from "@/lib/save-file";
+import { MarkdownContent } from "@/components/notes/note-markdown";
 import { tableMapFrom } from "@/lib/sql-editor";
 import { cn } from "@logixzen/ui/lib/utils";
 
@@ -368,9 +371,10 @@ function QuestionWorkspace({
                   </span>
                 </div>
 
-                <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/90">
-                  {question.description}
-                </p>
+                <MarkdownContent
+                  content={question.description}
+                  activeDialect={dialect}
+                />
 
                 {question.type === "debug-query" ? (
                   <div className="border border-error/30 bg-error/5 p-3">
@@ -420,6 +424,9 @@ function QuestionWorkspace({
                     question={question}
                     open={showSolution}
                     onOpen={() => setShowSolution(true)}
+                    renderExplanation={(text) => (
+                      <MarkdownContent content={text} activeDialect={dialect} />
+                    )}
                   />
                 ) : null}
               </div>
@@ -613,9 +620,19 @@ function QuestionWorkspace({
                         result={lastRun}
                         error={lastRun?.error}
                         fontSize={resultFontSize}
-                        onCopy={() => undefined}
-                        onExportCsv={() => undefined}
-                        onExportJson={() => undefined}
+                        onCopy={(item) => {
+                          void navigator.clipboard.writeText(exportToCsv(item));
+                        }}
+                        onExportCsv={(item) => {
+                          void saveTextFile("practice-result.csv", exportToCsv(item), [
+                            { name: "CSV", extensions: ["csv"] },
+                          ]);
+                        }}
+                        onExportJson={(item) => {
+                          void saveTextFile("practice-result.json", exportToJson(item), [
+                            { name: "JSON", extensions: ["json"] },
+                          ]);
+                        }}
                       />
                     )}
                   </div>

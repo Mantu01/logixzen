@@ -423,6 +423,41 @@ export async function executeChatStep(
   if (!response.ok) {
     const errText = await response.text();
     const message = parseErrorMessage(errText, response.status);
+    if (response.status === 400 && /max_completion_tokens/i.test(message)) {
+      const retryBody = { ...body };
+      delete retryBody.max_tokens;
+      retryBody.max_completion_tokens = maxTokens;
+      const retryRes = await host.net.fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(retryBody),
+      });
+      if (retryRes.ok) {
+        const retryData = (await retryRes.json()) as {
+          output_text?: string;
+          choices?: Array<{
+            message?: {
+              content?: string | null;
+              tool_calls?: Array<{
+                id?: string;
+                function?: { name?: string; arguments?: string };
+              }>;
+            };
+          }>;
+        };
+        const msg = retryData.choices?.[0]?.message;
+        const text = (retryData.output_text ?? msg?.content ?? "").trim();
+        const calls: AgentToolCall[] = (msg?.tool_calls ?? [])
+          .filter((call) => typeof call.function?.name === "string")
+          .map((call, idx) => ({
+            id: call.id ?? `call_${idx}`,
+            name: call.function!.name!,
+            argumentsJson: call.function?.arguments ?? "{}",
+          }));
+        if (calls.length > 0) return { type: "tool_calls", text, calls };
+        return { type: "final", text: text || "(Empty response)" };
+      }
+    }
     if (
       response.status === 400 &&
       request.useTools &&

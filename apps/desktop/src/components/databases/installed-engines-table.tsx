@@ -313,16 +313,16 @@ export function InstalledEnginesTable({
       <div className="hidden w-full overflow-x-auto md:block">
         <table className="w-full table-auto border-collapse text-left text-[11.5px]">
           <thead>
-            <tr className="border-b border-border bg-surface-alt/70 font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
-              <th className="px-3 py-2 font-medium">Engine</th>
-              <th className="px-3 py-2 font-medium">Runtime</th>
-              <th className="px-3 py-2 font-medium">Target</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium">Storage</th>
-              <th className="px-3 py-2 text-right font-medium">Actions</th>
+            <tr className="border-b border-border bg-surface-alt font-mono text-[9.5px] uppercase tracking-wider text-muted">
+              <th className="border-r border-border px-3 py-2 font-semibold">Engine</th>
+              <th className="border-r border-border px-3 py-2 font-semibold">Runtime</th>
+              <th className="border-r border-border px-3 py-2 font-semibold">Target</th>
+              <th className="border-r border-border px-3 py-2 font-semibold">Status</th>
+              <th className="border-r border-border px-3 py-2 font-semibold">Storage</th>
+              <th className="px-3 py-2 text-right font-semibold">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody>
             {records.map((record) => {
               const entry = catalog.find((item) => item.id === record.optionId);
               const displayName = entry?.displayName ?? record.optionId;
@@ -338,11 +338,11 @@ export function InstalledEnginesTable({
                 <tr
                   key={record.optionId}
                   className={cn(
-                    "transition-colors hover:bg-surface-alt/40",
-                    isActive && "bg-primary/[0.03]",
+                    "border-b border-border last:border-b-0 odd:bg-surface even:bg-surface-alt/35 transition-colors hover:bg-surface-hover/60",
+                    isActive && "bg-primary/[0.04]",
                   )}
                 >
-                  <td className="px-3 py-2.5 align-middle">
+                  <td className="border-r border-border px-3 py-2.5 align-middle">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-foreground">
                         {displayName}
@@ -356,7 +356,7 @@ export function InstalledEnginesTable({
                     </div>
                   </td>
 
-                  <td className="whitespace-nowrap px-3 py-2.5 align-middle">
+                  <td className="whitespace-nowrap border-r border-border px-3 py-2.5 align-middle">
                     <div className="text-foreground/90">
                       {methodLabel(record.method)}
                     </div>
@@ -365,7 +365,7 @@ export function InstalledEnginesTable({
                     </div>
                   </td>
 
-                  <td className="max-w-[180px] px-3 py-2.5 align-middle font-mono text-[11px] text-muted-dim">
+                  <td className="max-w-[180px] border-r border-border px-3 py-2.5 align-middle font-mono text-[11px] text-muted-dim">
                     {targetText !== "—" ? (
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -382,13 +382,13 @@ export function InstalledEnginesTable({
                     )}
                   </td>
 
-                  <td className="whitespace-nowrap px-3 py-2.5 align-middle">
+                  <td className="whitespace-nowrap border-r border-border px-3 py-2.5 align-middle">
                     <StatusChip tone={statusTone(record.status)}>
                       {statusLabel(record.status)}
                     </StatusChip>
                   </td>
 
-                  <td className="numeric whitespace-nowrap px-3 py-2.5 align-middle font-mono">
+                  <td className="numeric whitespace-nowrap border-r border-border px-3 py-2.5 align-middle font-mono">
                     <div className="flex items-baseline gap-1.5 text-[11px] text-foreground">
                       <span className="text-[9.5px] uppercase text-muted-dim">
                         DB

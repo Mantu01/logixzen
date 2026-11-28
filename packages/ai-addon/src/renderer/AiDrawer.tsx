@@ -7,6 +7,7 @@ import {
 import type {
   AgentMessage,
   AiConfigView,
+  AiProvider,
   ChatTurnRequest,
   ChatTurnResponse,
 } from "../shared/types";
@@ -23,6 +24,13 @@ interface QuickChip {
   label: string;
   prompt: string;
 }
+
+const PROVIDER_DEFAULTS: Record<AiProvider, string> = {
+  openai: "gpt-4o-mini",
+  anthropic: "claude-3-5-sonnet-latest",
+  openrouter: "openai/gpt-4o-mini",
+  custom: "llama3.2",
+};
 
 function chipsForPage(context: AssistantPageContext): QuickChip[] {
   switch (context.page) {
@@ -115,7 +123,18 @@ export function AiDrawer({
 }: {
   context: AssistantPageContext;
 }): React.ReactElement {
-  const { Badge, Button, Textarea } = getAddonHost().ui;
+  const {
+    Badge,
+    Button,
+    Input,
+    Label,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+    Textarea,
+  } = getAddonHost().ui;
 
   const [config, setConfig] = useState<AiConfigView | null>(null);
   const [input, setInput] = useState("");
@@ -125,13 +144,25 @@ export function AiDrawer({
   const [running, setRunning] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const [setupProvider, setSetupProvider] = useState<AiProvider>("openai");
+  const [setupModel, setSetupModel] = useState(PROVIDER_DEFAULTS.openai);
+  const [setupBaseUrl, setSetupBaseUrl] = useState("");
+  const [setupKey, setSetupKey] = useState("");
+  const [savingSetup, setSavingSetup] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
+
   const cancelledRef = useRef(false);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   const onClose = context.onClose;
   useEffect(() => {
     void invokeAi<AiConfigView>("config.get")
-      .then(setConfig)
+      .then((res) => {
+        setConfig(res);
+        setSetupProvider(res.provider);
+        setSetupModel(res.model || PROVIDER_DEFAULTS[res.provider]);
+        setSetupBaseUrl(res.baseUrl ?? "");
+      })
       .catch(() => undefined);
   }, []);
 
@@ -157,6 +188,35 @@ export function AiDrawer({
       : context.page === "practice"
         ? context.practice?.onInsertSql
         : undefined;
+
+  const saveQuickSetup = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    setSavingSetup(true);
+    setSetupError(null);
+    try {
+      if (setupKey.trim().length > 0) {
+        await invokeAi<{ hasKey: boolean }>("key.set", {
+          apiKey: setupKey.trim(),
+        });
+      }
+      const saved = await invokeAi<AiConfigView>("config.set", {
+        provider: setupProvider,
+        model: setupModel.trim() || PROVIDER_DEFAULTS[setupProvider],
+        baseUrl: setupBaseUrl.trim() || null,
+        privacySettings: config?.privacySettings ?? {
+          sendSchemaOnly: true,
+          sendHistory: true,
+          sendProgress: true,
+        },
+      });
+      setConfig(saved);
+      setSetupKey("");
+    } catch (error) {
+      setSetupError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSavingSetup(false);
+    }
+  };
 
   const sendPrompt = async (promptText: string): Promise<void> => {
     const trimmed = promptText.trim();
@@ -225,18 +285,31 @@ export function AiDrawer({
     /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(config.baseUrl);
   const readyToChat = config === null || config.hasKey || isLocalCustom;
 
+  const openAssistantSettings = (): void => {
+    window.dispatchEvent(
+      new CustomEvent("logixzen:navigate", { detail: "/settings?tab=assistant" }),
+    );
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface text-foreground">
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-alt px-3">
         <div className="flex min-w-0 items-center gap-2">
           <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-primary">
-            Assistant
+            AI Assistant
           </span>
           <Badge variant="outline" className="truncate font-mono text-[9.5px]">
             {contextTag}
           </Badge>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={openAssistantSettings}
+          >
+            Settings
+          </Button>
           {thread.length > 0 ? (
             <Button
               variant="ghost"
@@ -262,23 +335,121 @@ export function AiDrawer({
       </div>
 
       {!readyToChat ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center">
-          <p className="text-[12.5px] font-medium text-foreground">
-            API Key Not Configured
-          </p>
-          <p className="text-[11.5px] leading-relaxed text-muted">
-            Configure your API key and Base URL in Assistant Settings before
-            starting a conversation.
-          </p>
-          <Button
-            size="sm"
-            onClick={() => {
-              window.location.assign("/settings?tab=assistant");
-            }}
-          >
-            Open Assistant Settings
-          </Button>
-        </div>
+        <form
+          onSubmit={(e) => void saveQuickSetup(e)}
+          className="flex flex-1 flex-col gap-3 overflow-y-auto p-4"
+        >
+          <div className="space-y-1">
+            <p className="text-[12.5px] font-semibold text-foreground">
+              Connect an OpenAI-compatible model
+            </p>
+            <p className="text-[11px] leading-relaxed text-muted">
+              Enter your API key and optional Base URL to start right away. Keys
+              stay in your OS keychain.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="drawer-provider">Provider</Label>
+            <Select
+              value={setupProvider}
+              onValueChange={(next: string) => {
+                const provider = next as AiProvider;
+                setSetupProvider(provider);
+                if (
+                  setupModel.trim() === "" ||
+                  Object.values(PROVIDER_DEFAULTS).includes(setupModel)
+                ) {
+                  setSetupModel(PROVIDER_DEFAULTS[provider]);
+                }
+              }}
+            >
+              <SelectTrigger id="drawer-provider" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="openai">OpenAI</SelectItem>
+                <SelectItem value="custom">OpenAI-compatible Base URL</SelectItem>
+                <SelectItem value="openrouter">OpenRouter</SelectItem>
+                <SelectItem value="anthropic">Anthropic</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="drawer-model">Model</Label>
+            <Input
+              id="drawer-model"
+              value={setupModel}
+              placeholder={PROVIDER_DEFAULTS[setupProvider]}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setSetupModel(e.target.value)
+              }
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="drawer-base-url">Base URL (optional)</Label>
+            <Input
+              id="drawer-base-url"
+              value={setupBaseUrl}
+              placeholder={
+                setupProvider === "custom"
+                  ? "http://localhost:11434/v1"
+                  : "https://api.openai.com/v1"
+              }
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setSetupBaseUrl(e.target.value)
+              }
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="drawer-api-key">API Key</Label>
+            <Input
+              id="drawer-api-key"
+              type="password"
+              autoComplete="off"
+              value={setupKey}
+              placeholder={
+                /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(setupBaseUrl)
+                  ? "Optional for localhost"
+                  : "sk-..."
+              }
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setSetupKey(e.target.value)
+              }
+            />
+          </div>
+
+          {setupError !== null ? (
+            <p className="border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 font-mono text-[10.5px] text-destructive">
+              {setupError}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button
+              type="submit"
+              size="sm"
+              disabled={
+                savingSetup ||
+                (setupKey.trim().length === 0 &&
+                  !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(setupBaseUrl))
+              }
+            >
+              {savingSetup ? "Saving…" : "Save & Connect"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={openAssistantSettings}
+            >
+              Full settings
+            </Button>
+          </div>
+        </form>
       ) : (
         <>
           <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-border bg-surface px-3 py-2">

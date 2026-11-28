@@ -547,20 +547,6 @@ function SetupContent(): React.ReactElement {
                         </button>
                       );
                     })}
-                    <div className="flex items-start justify-between gap-3 px-3 py-2.5 opacity-75">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-medium text-foreground">
-                            Docker Container Engines
-                          </span>
-                          <StatusChip tone="info">Coming Soon</StatusChip>
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-muted">
-                          Run or connect any database engine image you choose
-                          inside isolated local Docker containers.
-                        </p>
-                      </div>
-                    </div>
                   </div>
                 )}
               </section>

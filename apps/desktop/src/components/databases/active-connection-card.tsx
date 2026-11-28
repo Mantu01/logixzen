@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRightLeft, RefreshCw, ShieldCheck, Terminal } from "lucide-react";
+import { RefreshCw, ShieldCheck, Terminal } from "lucide-react";
 import type {
   EngineCatalogEntry,
   EngineOptionId,
@@ -12,14 +12,6 @@ import { dialectLabel } from "@/shared/dialect-sql";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Panel } from "@logixzen/ui/components/panel";
 import { StatusChip, type StatusTone } from "@logixzen/ui/components/ui/status-chip";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@logixzen/ui/components/ui/select";
 import { statusLabel } from "@/lib/engine-status";
 import {
   Tooltip,
@@ -33,11 +25,8 @@ interface ActiveConnectionCardProps {
   activeDatabase: string | null;
   activeEntry: EngineCatalogEntry | null;
   activeRecord: InstallationRecord | null;
-  installedRecords: InstallationRecord[];
-  catalog: EngineCatalogEntry[];
-  onSwitch: (optionId: EngineOptionId) => Promise<void>;
   onVerify: (optionId: EngineOptionId) => Promise<void>;
-  isSwitching?: boolean;
+  isBusy?: boolean;
 }
 
 function statusTone(status: InstallationRecord["status"]): StatusTone {
@@ -51,27 +40,12 @@ export function ActiveConnectionCard({
   activeDatabase,
   activeEntry,
   activeRecord,
-  installedRecords,
-  catalog,
-  onSwitch,
   onVerify,
-  isSwitching = false,
+  isBusy = false,
 }: ActiveConnectionCardProps): React.ReactElement {
-  const [selectedSwitchOption, setSelectedSwitchOption] = useState<
-    EngineOptionId | ""
-  >("");
   const [testing, setTesting] = useState(false);
 
   const status = activeRecord?.status ?? "not-installed";
-  const readyAlternates = installedRecords.filter(
-    (record) => record.optionId !== activeOptionId && record.status === "ready",
-  );
-  const switchOption: EngineOptionId | "" =
-    readyAlternates.find((record) => record.optionId === selectedSwitchOption)
-      ?.optionId ??
-    readyAlternates[0]?.optionId ??
-    "";
-
   const targetValue =
     activeRecord?.port !== undefined
       ? `127.0.0.1:${activeRecord.port}`
@@ -90,7 +64,7 @@ export function ActiveConnectionCard({
   return (
     <Panel
       title="Active connection"
-      description="Queries in the editor run on this engine and database."
+      description="SQL Editor, Schema, and Practice grade queries against this connection."
       actions={
         <>
           <StatusChip tone={statusTone(status)}>
@@ -101,7 +75,7 @@ export function ActiveConnectionCard({
             variant="outline"
             size="sm"
             onClick={() => void handleTest()}
-            disabled={testing || !activeOptionId}
+            disabled={testing || isBusy || !activeOptionId}
             className="h-7 border-border px-2 text-[11px]"
           >
             <RefreshCw
@@ -156,52 +130,6 @@ export function ActiveConnectionCard({
             Connection has not been verified yet.
           </span>
         )}
-
-        {readyAlternates.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <ArrowRightLeft className="size-3.5 shrink-0 text-muted-dim" />
-            <Select
-              value={switchOption}
-              onValueChange={(value) =>
-                setSelectedSwitchOption(value as EngineOptionId)
-              }
-            >
-              <SelectTrigger
-                size="sm"
-                className="h-7 w-40 border-border text-[11px] sm:w-44"
-                aria-label="Engine to switch to"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {readyAlternates.map((alternate) => (
-                    <SelectItem
-                      key={alternate.optionId}
-                      value={alternate.optionId}
-                      className="text-[11.5px]"
-                    >
-                      {catalog.find((entry) => entry.id === alternate.optionId)
-                        ?.displayName ?? alternate.optionId}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                if (switchOption) void onSwitch(switchOption);
-              }}
-              disabled={!switchOption || isSwitching}
-              className="h-7 border-border px-2 text-[11px]"
-            >
-              Switch
-            </Button>
-          </div>
-        ) : null}
       </div>
     </Panel>
   );

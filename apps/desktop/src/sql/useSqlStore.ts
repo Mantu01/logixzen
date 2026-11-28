@@ -4,6 +4,7 @@ import type { Dataset } from "@logixzen/shared/content";
 import type { EngineDialect, EngineOptionId } from "@/shared/engines";
 import { ENGINE_CATALOG } from "@/shared/engine-catalog";
 import {
+  parseConnectStatement,
   parseCreateDatabase,
   parseDropDatabase,
   parseUseStatement,
@@ -16,7 +17,9 @@ import {
   looksLikeSqliteSchema,
 } from "@/shared/dialect-sql";
 import {
+  datasetMatchesEngineDb,
   isDatasetForEngine,
+  normalizeDbKey,
   slugify,
   tablesToDatasetTables,
 } from "@/lib/dataset-from-sql";
@@ -59,6 +62,8 @@ interface SqlStoreActions {
 const BRIDGE_ERROR = "Desktop bridge unavailable. Run the Electron app.";
 const NO_ENGINE_ERROR =
   "No SQL engine installed — open Databases or Engine Setup to install SQLite, PostgreSQL, MySQL, or SQL Server.";
+const ACTIVE_DATASET_BY_ENGINE_KEY = "logixzen.activeDatasetByEngine";
+
 const SYSTEM_DATABASES = new Set([
   "postgres",
   "template0",
@@ -72,6 +77,69 @@ const SYSTEM_DATABASES = new Set([
   "performance_schema",
   "sys",
 ]);
+
+function readSavedDatasets(): Partial<Record<EngineOptionId, string>> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_DATASET_BY_ENGINE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Partial<Record<EngineOptionId, string>>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistSavedDataset(
+  optionId: EngineOptionId,
+  datasetId: string | null,
+): void {
+  if (typeof window === "undefined") return;
+  const current = readSavedDatasets();
+  if (datasetId === null) {
+    delete current[optionId];
+  } else {
+    current[optionId] = datasetId;
+  }
+  try {
+    window.localStorage.setItem(
+      ACTIVE_DATASET_BY_ENGINE_KEY,
+      JSON.stringify(current),
+    );
+  } catch {}
+}
+
+function datasetSqlTargetName(dataset: Dataset): string {
+  const fromId = normalizeDbKey(dataset.id);
+  const fromName = normalizeDbKey(dataset.name);
+  if (
+    !dataset.engineId &&
+    fromId.length > 0 &&
+    fromName.length > 0 &&
+    fromName !== fromId &&
+    fromName.startsWith(`${fromId}_`)
+  ) {
+    return fromId;
+  }
+  return normalizeDbKey(dataset.name) || fromId || "db";
+}
+
+function resolveAdaptedSetupSql(
+  dataset: Dataset,
+  targetDialect: EngineDialect,
+): string {
+  const sourceDialect = dataset.dialect ?? "sqlite";
+  if (
+    dataset.setupSql &&
+    targetDialect !== sourceDialect &&
+    (sourceDialect === "sqlite" || looksLikeSqliteSchema(dataset.setupSql))
+  ) {
+    return adaptSchemaSqlToDialect(dataset.setupSql, targetDialect);
+  }
+  return dataset.setupSql;
+}
 
 export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
   (set, get) => ({
@@ -134,33 +202,61 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
       const dialect = entry?.dialect ?? "sqlite";
 
       const prevDatasetId = get().activeDatasetId;
+      const allDatabases = usePackStore.getState().databases;
       const prevDataset = prevDatasetId
-        ? usePackStore.getState().databases.find((d) => d.id === prevDatasetId)
+        ? allDatabases.find((d) => d.id === prevDatasetId)
         : undefined;
-      const nextDatasetId =
-        prevDataset && isDatasetForEngine(prevDataset, optionId)
-          ? prevDataset.id
-          : null;
 
       set({
         activeOptionId: optionId,
         activeEngineName: engineName,
         activeDialect: dialect,
         engineInstalled: true,
-        activeDatasetId: nextDatasetId,
       });
 
       try {
+        await reconcileDatabases();
+        let activeName = await bridge.active();
+        const refreshedDatabases = usePackStore.getState().databases;
+
+        if (activeName === null) {
+          const savedMap = readSavedDatasets();
+          const savedId = savedMap[optionId];
+          const savedDataset = savedId
+            ? refreshedDatabases.find(
+                (item) =>
+                  item.id === savedId && isDatasetForEngine(item, optionId),
+              )
+            : undefined;
+          const fallbackShared =
+            savedDataset ??
+            (prevDataset && !prevDataset.engineId && isDatasetForEngine(prevDataset, optionId)
+              ? prevDataset
+              : undefined) ??
+            refreshedDatabases.find(
+              (item) =>
+                item.engineId === optionId ||
+                (!item.engineId && isDatasetForEngine(item, optionId)),
+            );
+
+          if (fallbackShared !== undefined) {
+            const initSql = resolveAdaptedSetupSql(fallbackShared, dialect);
+            await bridge.initialize(
+              initSql,
+              datasetSqlTargetName(fallbackShared),
+              false,
+            );
+            activeName = await bridge.active();
+          }
+        }
+
         const tables = await bridge.getSchema();
-        const activeName = await bridge.active();
         set({
           schema: tables,
           isInitialized: true,
           connectionStatus: "ready",
-          activeDatasetId: activeName === null ? null : nextDatasetId,
           error: null,
         });
-        await reconcileDatabases();
         syncActiveDataset(activeName, optionId);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -201,22 +297,18 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
       });
       try {
         if (dataset === null) {
+          persistSavedDataset(activeOptionId, null);
           set({ schema: [], isInitialized: true, isLoading: false });
           return;
         }
         const activeDialect = get().activeDialect;
-        const initSql =
-          dataset.setupSql &&
-          activeDialect !== (dataset.dialect ?? "sqlite") &&
-          ((dataset.dialect ?? "sqlite") === "sqlite" ||
-            looksLikeSqliteSchema(dataset.setupSql))
-            ? adaptSchemaSqlToDialect(dataset.setupSql, activeDialect)
-            : dataset.setupSql;
+        const initSql = resolveAdaptedSetupSql(dataset, activeDialect);
         await bridge.initialize(
           initSql,
-          dataset.name,
+          datasetSqlTargetName(dataset),
           options?.reset === true,
         );
+        persistSavedDataset(activeOptionId, dataset.id);
         set({ isInitialized: true, isLoading: false });
         await get().refreshSchema();
       } catch (error: unknown) {
@@ -309,7 +401,7 @@ function collectDatabaseTargets(sql: string): string[] {
   const names: string[] = [];
   for (const batch of splitBatches(sql)) {
     for (const statement of splitSqlStatements(batch.join("\n"))) {
-      const use = parseUseStatement(statement.sql);
+      const use = parseUseStatement(statement.sql) ?? parseConnectStatement(statement.sql);
       if (use !== null) {
         names.push(use);
         continue;
@@ -337,30 +429,25 @@ async function prepareDatabases(sql: string): Promise<boolean> {
   if (targets.length === 0) return true;
 
   const loaded = new Set(
-    (await bridge.list()).map((name) => name.toLowerCase()),
+    (await bridge.list()).map((name) => normalizeDbKey(name)),
   );
   const active = await bridge.active();
   const store = usePackStore.getState();
   let loadedAny = false;
 
   for (const name of targets) {
-    const key = name.toLowerCase();
-    if (loaded.has(key)) continue;
+    const key = normalizeDbKey(name);
+    if (!key || loaded.has(key)) continue;
     const dataset = store.databases.find(
       (item) =>
         isDatasetForEngine(item, activeOptionId) &&
-        item.name.toLowerCase() === key &&
+        datasetMatchesEngineDb(item, name, activeOptionId) &&
         item.setupSql.trim().length > 0,
     );
     if (dataset === undefined) continue;
     const activeDialect = useSqlStore.getState().activeDialect;
-    const initSql =
-      activeDialect !== (dataset.dialect ?? "sqlite") &&
-      ((dataset.dialect ?? "sqlite") === "sqlite" ||
-        looksLikeSqliteSchema(dataset.setupSql))
-        ? adaptSchemaSqlToDialect(dataset.setupSql, activeDialect)
-        : dataset.setupSql;
-    await bridge.initialize(initSql, dataset.name);
+    const initSql = resolveAdaptedSetupSql(dataset, activeDialect);
+    await bridge.initialize(initSql, datasetSqlTargetName(dataset));
     loaded.add(key);
     loadedAny = true;
   }
@@ -374,7 +461,7 @@ async function prepareDatabases(sql: string): Promise<boolean> {
         .databases.find(
           (item) =>
             isDatasetForEngine(item, activeOptionId) &&
-            item.name.toLowerCase() === active.toLowerCase(),
+            datasetMatchesEngineDb(item, active, activeOptionId),
         );
       if (dataset !== undefined) {
         useSqlStore.setState({ activeDatasetId: dataset.id });
@@ -390,22 +477,21 @@ async function reconcileDatabases(): Promise<void> {
   const { activeOptionId, activeEngineName, activeDialect } =
     useSqlStore.getState();
   const loadedNames = await bridge.list();
-  const loaded = new Set(loadedNames.map((name) => name.toLowerCase()));
+  const loaded = new Set(loadedNames.map((name) => normalizeDbKey(name)));
   const store = usePackStore.getState();
 
   for (const rawName of loadedNames) {
-    const lower = rawName.toLowerCase();
-    if (SYSTEM_DATABASES.has(lower)) continue;
+    const lower = normalizeDbKey(rawName);
+    if (!lower || SYSTEM_DATABASES.has(lower)) continue;
     const existsForEngine = store.databases.some(
       (item) =>
-        item.name.toLowerCase() === lower &&
-        (item.engineId === activeOptionId || !item.engineId),
+        isDatasetForEngine(item, activeOptionId) &&
+        datasetMatchesEngineDb(item, rawName, activeOptionId),
     );
     if (existsForEngine) continue;
-    const label = rawName.charAt(0).toUpperCase() + rawName.slice(1);
     store.addDataset({
       id: `${activeOptionId}-${slugify(rawName)}`,
-      name: label,
+      name: rawName,
       description: `Database on ${activeEngineName}.`,
       setupSql: "",
       tables: [],
@@ -417,7 +503,7 @@ async function reconcileDatabases(): Promise<void> {
   for (const dataset of store.databases) {
     if (dataset.engineId !== activeOptionId) continue;
     if (dataset.setupSql.trim().length > 0) continue;
-    if (!loaded.has(dataset.name.toLowerCase())) {
+    if (!loaded.has(normalizeDbKey(dataset.name))) {
       store.removeDataset(dataset.id);
     }
   }
@@ -442,20 +528,18 @@ function syncActiveDataset(
     databases.find(
       (item) =>
         item.engineId === activeOptionId &&
-        item.name.toLowerCase() === activeName.toLowerCase(),
+        datasetMatchesEngineDb(item, activeName, activeOptionId),
     ) ??
     databases.find(
       (item) =>
         !item.engineId &&
-        item.name.toLowerCase() === activeName.toLowerCase(),
+        datasetMatchesEngineDb(item, activeName, activeOptionId),
     );
-  if (
-    dataset === undefined ||
-    dataset.id === useSqlStore.getState().activeDatasetId
-  ) {
-    return;
+  if (dataset === undefined) return;
+  persistSavedDataset(activeOptionId, dataset.id);
+  if (dataset.id !== useSqlStore.getState().activeDatasetId) {
+    useSqlStore.setState({ activeDatasetId: dataset.id });
   }
-  useSqlStore.setState({ activeDatasetId: dataset.id });
 }
 
 function syncDatasetTables(datasetId: string, tables: TableInfo[]): void {

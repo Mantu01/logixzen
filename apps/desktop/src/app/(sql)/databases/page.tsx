@@ -22,7 +22,6 @@ import { MaintenanceProgress } from "@/components/databases/maintenance-progress
 import { ActiveConnectionCard } from "@/components/databases/active-connection-card";
 import { InstalledEnginesTable } from "@/components/databases/installed-engines-table";
 import { AvailableEnginesSection } from "@/components/databases/available-engines-section";
-import { ContainerEnvironmentsSection } from "@/components/databases/container-environments-section";
 import { ConfirmActionDialog } from "@/components/databases/confirm-action-dialog";
 import { DeleteDataDialog } from "@/components/databases/delete-data-dialog";
 import { EngineDetailsDialog } from "@/components/databases/engine-details-dialog";
@@ -506,11 +505,8 @@ export default function DatabasesPage(): React.ReactElement {
               activeDatabase={activeDatabase}
               activeEntry={activeEntry}
               activeRecord={activeRecord}
-              installedRecords={installations}
-              catalog={catalog}
-              onSwitch={handleSwitch}
               onVerify={handleVerify}
-              isSwitching={isActionExecuting}
+              isBusy={isActionExecuting}
             />
 
             <InstalledEnginesTable
@@ -541,8 +537,6 @@ export default function DatabasesPage(): React.ReactElement {
               availableOffers={availableOffers}
               snapshot={snapshot}
             />
-
-            <ContainerEnvironmentsSection />
           </div>
         )}
       </div>

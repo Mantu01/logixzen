@@ -821,7 +821,13 @@ class MysqlFamilyDriver implements EngineDriver {
     if (setupSql !== undefined && setupSql.trim().length > 0) {
       const current = await this.getSchema();
       if (reset || current.length === 0) {
-        await this.execute(setupSql);
+        const initResults = await this.execute(setupSql, {
+          maxRows: Number.MAX_SAFE_INTEGER,
+        });
+        const failed = initResults.find((item) => item.error !== undefined);
+        if (failed?.error) {
+          throw new Error(failed.error);
+        }
       }
     }
   }

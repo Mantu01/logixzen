@@ -12,8 +12,11 @@
       "Apply to name column"
     ],
     "solutionSql": "SELECT UPPER(name) FROM students;",
-    "explanation": "UPPER() converts text to uppercase letters.",
-    "tags": ["string", "upper"],
+    "explanation": "`UPPER(text)` converts ASCII letters in strings to uppercase while leaving non-letter characters untouched. Useful for display formatting or standardizing string comparisons.\n\n**Example 1: Convert all student names to uppercase:**\n\n```sql\nSELECT UPPER(name) FROM students;\n```\n\n**Example 2: Show original and uppercase names side by side:**\n\n```sql\nSELECT name, UPPER(name) AS upper_name FROM students;\n```\n\n**Preview (`UPPER(name)`):**\n\n| name | upper_name |\n| --- | --- |\n| Alice | ALICE |\n| Bob | BOB |\n| Charlie | CHARLIE |\n| Diana | DIANA |\n| Eve | EVE |",
+    "tags": [
+      "string",
+      "upper"
+    ],
     "points": 10,
     "validation": {
       "mode": "result-match",
@@ -23,7 +26,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -40,8 +45,11 @@
       "Apply to name column"
     ],
     "solutionSql": "SELECT LOWER(name) FROM students;",
-    "explanation": "LOWER() converts text to lowercase letters.",
-    "tags": ["string", "lower"],
+    "explanation": "`LOWER(text)` converts uppercase characters to lowercase. Pairing `LOWER(col)` in queries helps perform predictable case-insensitive matching across SQLite, PostgreSQL, MySQL, and T-SQL.\n\n**Example 1: Lowercase student names:**\n\n```sql\nSELECT LOWER(name) FROM students;\n```\n\n**Example 2: Build lowercase student tags:**\n\n```sql\nSELECT LOWER(name) || '-' || LOWER(grade) AS slug FROM students;\n```\n\n**Preview (`LOWER(name)`):**\n\n| name | lower_name |\n| --- | --- |\n| Alice | alice |\n| Bob | bob |\n| Charlie | charlie |\n| Diana | diana |\n| Eve | eve |",
+    "tags": [
+      "string",
+      "lower"
+    ],
     "points": 10,
     "validation": {
       "mode": "result-match",
@@ -51,7 +59,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -68,8 +78,11 @@
       "Select both name and length"
     ],
     "solutionSql": "SELECT name, LENGTH(name) as name_length FROM students;",
-    "explanation": "LENGTH() returns the number of characters in a string.",
-    "tags": ["string", "length"],
+    "explanation": "`LENGTH(text)` (named `LEN()` in SQL Server and `CHAR_LENGTH()`/`LENGTH()` in PostgreSQL/MySQL) counts characters in a string. For `NULL` input, `LENGTH(NULL)` returns `NULL`.\n\n**Example 1: Student name and character count:**\n\n```sql\nSELECT name, LENGTH(name) as name_length FROM students;\n```\n\n**Example 2: Find the longest student name first:**\n\n```sql\nSELECT name, LENGTH(name) AS name_length FROM students ORDER BY name_length DESC, name ASC;\n```\n\n**Preview (`LENGTH(name)`):**\n\n| name | name_length |\n| --- | --- |\n| Alice | 5 |\n| Bob | 3 |\n| Charlie | 7 |\n| Diana | 5 |\n| Eve | 3 |",
+    "tags": [
+      "string",
+      "length"
+    ],
     "points": 15,
     "validation": {
       "mode": "result-match",
@@ -79,7 +92,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -96,19 +111,49 @@
       "Common string function"
     ],
     "solutionSql": "",
-    "explanation": "CONCAT() joins multiple strings together.",
-    "tags": ["string", "theory"],
+    "explanation": "`CONCAT(str1, str2, ...)` concatenates strings in MySQL, PostgreSQL, SQL Server, and SQLite 3.44+. In SQLite and PostgreSQL, you can also concatenate using the standard `||` operator (`str1 || str2`). Note that `JOIN()` combines tables, not scalar strings.\n\n**Example 1: Join name and grade using CONCAT():**\n\n```sql\nSELECT CONCAT(name, ' - ', grade) AS summary FROM students;\n```\n\n**Example 2: Equivalent portable SQLite/PostgreSQL syntax with ||:**\n\n```sql\nSELECT name || ' - ' || grade AS summary FROM students;\n```\n\n**Preview (`CONCAT()` output):**\n\n| summary |\n| --- |\n| Alice - Freshman |\n| Bob - Sophomore |\n| Charlie - Freshman |\n| Diana - Senior |\n| Eve - Sophomore |",
+    "tags": [
+      "string",
+      "theory"
+    ],
     "points": 10,
     "options": [
-      { "id": "a", "text": "CONCAT()" },
-      { "id": "b", "text": "MERGE()" },
-      { "id": "c", "text": "JOIN()" },
-      { "id": "d", "text": "COMBINE()" }
+      {
+        "id": "a",
+        "text": "CONCAT()"
+      },
+      {
+        "id": "b",
+        "text": "MERGE()"
+      },
+      {
+        "id": "c",
+        "text": "JOIN()"
+      },
+      {
+        "id": "d",
+        "text": "COMBINE()"
+      }
     ],
     "correctOptionId": "a",
-    "validation": { "mode": "mcq" },
+    "validation": {
+      "mode": "mcq"
+    },
     "testCases": [
-      { "id": "tc-1", "expected": { "type": "literal", "columns": ["result"], "rows": [["correct"]] } }
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "literal",
+          "columns": [
+            "result"
+          ],
+          "rows": [
+            [
+              "correct"
+            ]
+          ]
+        }
+      }
     ]
   },
   {
@@ -124,8 +169,11 @@
       "Syntax: SUBSTR(column, start, length)"
     ],
     "solutionSql": "SELECT SUBSTR(name, 1, 3) as short_name FROM students;",
-    "explanation": "SUBSTR() extracts a portion of a string starting at position 1 with length 3.",
-    "tags": ["string", "substring"],
+    "explanation": "`SUBSTR(text, start, length)` uses **1-based** indexing in SQL (unlike 0-based JavaScript/Python slices). Passing `1, 3` extracts 3 characters beginning at position 1.\n\n**Example 1: Extract first 3 characters of student names:**\n\n```sql\nSELECT SUBSTR(name, 1, 3) as short_name FROM students;\n```\n\n**Example 2: Show full name alongside 3-letter prefix:**\n\n```sql\nSELECT name, SUBSTR(name, 1, 3) AS short_name FROM students;\n```\n\n**Preview (`SUBSTR(name, 1, 3)`):**\n\n| name | short_name |\n| --- | --- |\n| Alice | Ali |\n| Bob | Bob |\n| Charlie | Cha |\n| Diana | Dia |\n| Eve | Eve |",
+    "tags": [
+      "string",
+      "substring"
+    ],
     "points": 15,
     "validation": {
       "mode": "result-match",
@@ -135,7 +183,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -152,12 +202,22 @@
       "Starts with L"
     ],
     "solutionSql": "SELECT name, LENGTH(name) as len FROM students;",
-    "explanation": "LENGTH() returns the number of characters in a string.",
-    "tags": ["string", "fill-blank"],
+    "explanation": "`LENGTH(name)` computes string character counts across SQLite, PostgreSQL, and Oracle (while SQL Server uses `LEN()`). Calling it alongside `name` displays both the original label and its length.\n\n**Example 1: Student names with length:**\n\n```sql\nSELECT name, LENGTH(name) as len FROM students;\n```\n\n**Example 2: Course titles shorter than 10 characters:**\n\n```sql\nSELECT title, LENGTH(title) AS len FROM courses WHERE LENGTH(title) < 10;\n```\n\n**Preview (`LENGTH(name)`):**\n\n| name | len |\n| --- | --- |\n| Alice | 5 |\n| Bob | 3 |\n| Charlie | 7 |\n| Diana | 5 |\n| Eve | 3 |",
+    "tags": [
+      "string",
+      "fill-blank"
+    ],
     "points": 10,
     "blankTemplate": "SELECT name, ___(name) as len FROM students;",
-    "acceptedAnswers": { "0": ["LENGTH", "LEN"] },
-    "validation": { "mode": "fill-blank" }
+    "acceptedAnswers": {
+      "0": [
+        "LENGTH",
+        "LEN"
+      ]
+    },
+    "validation": {
+      "mode": "fill-blank"
+    }
   },
   {
     "id": "string-007",
@@ -172,8 +232,11 @@
       "Include parentheses in output"
     ],
     "solutionSql": "SELECT CONCAT(name, ' (', grade, ')') as student_info FROM students;",
-    "explanation": "CONCAT() joins multiple strings together with the format specified.",
-    "tags": ["string", "concat"],
+    "explanation": "`CONCAT(a, b, ...)` joins string literals and column values sequentially and safely treats `NULL` arguments as empty strings in PostgreSQL/SQLite/SQL Server, whereas `||` propagates `NULL` if any operand is `NULL`.\n\n**Example 1: Format Name (Grade) using CONCAT:**\n\n```sql\nSELECT CONCAT(name, ' (', grade, ')') as student_info FROM students;\n```\n\n**Example 2: Equivalent formatting using || in SQLite/PostgreSQL:**\n\n```sql\nSELECT name || ' (' || grade || ')' AS student_info FROM students;\n```\n\n**Preview (`CONCAT(name, ' (', grade, ')')`):**\n\n| student_info |\n| --- |\n| Alice (Freshman) |\n| Bob (Sophomore) |\n| Charlie (Freshman) |\n| Diana (Senior) |\n| Eve (Sophomore) |",
+    "tags": [
+      "string",
+      "concat"
+    ],
     "points": 20,
     "validation": {
       "mode": "result-match",
@@ -183,7 +246,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -200,10 +265,17 @@
       "L-o-g-i-x-Z-e-n"
     ],
     "solutionSql": "",
-    "explanation": "'LogixZen' has 8 characters.",
-    "tags": ["string", "length"],
+    "explanation": "Evaluating `LENGTH('LogixZen')` counts every character in `L-o-g-i-x-Z-e-n` (`1` through `8`), returning `8`. Scalar string functions can run without any `FROM` table when applied to literals.\n\n**Example 1: Measure literal string length:**\n\n```sql\nSELECT LENGTH('LogixZen') AS char_count;\n```\n\n**Example 2: Compare lengths across multiple literals:**\n\n```sql\nSELECT LENGTH('SQL') AS sql_len, LENGTH('LogixZen') AS app_len;\n```\n\n**Preview (`SELECT LENGTH('LogixZen')`):**\n\n| char_count |\n| --- |\n| 8 |",
+    "tags": [
+      "string",
+      "length"
+    ],
     "points": 15,
-    "expectedOutput": [{ "LENGTH('LogixZen')": 8 }],
+    "expectedOutput": [
+      {
+        "LENGTH('LogixZen')": 8
+      }
+    ],
     "validation": {
       "mode": "predict-output",
       "orderMatters": false
@@ -213,8 +285,14 @@
         "id": "tc-1",
         "expected": {
           "type": "literal",
-          "columns": ["LENGTH('LogixZen')"],
-          "rows": [[8]]
+          "columns": [
+            "LENGTH('LogixZen')"
+          ],
+          "rows": [
+            [
+              8
+            ]
+          ]
         }
       }
     ]

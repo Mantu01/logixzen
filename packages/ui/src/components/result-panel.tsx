@@ -10,6 +10,7 @@ import {
   Loader2,
   Search,
   TableProperties,
+  X,
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Alert, AlertDescription } from "./ui/alert";
@@ -205,13 +206,13 @@ export function PlaygroundResultPanel({
       Running
     </span>
   ) : error !== undefined ? (
-    <span className="border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] text-destructive">
+    <span className="border border-destructive/50 bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] text-destructive">
       Error
     </span>
   ) : result === null ? (
     <span className="font-mono text-[10px] text-muted-dim">Idle</span>
   ) : result.rows.length === 0 && !result.isSelect ? (
-    <span className="numeric border border-success/40 bg-success/10 px-1.5 py-0.5 font-mono text-[10px] text-success">
+    <span className="numeric border border-success/50 bg-success/10 px-1.5 py-0.5 font-mono text-[10px] text-success">
       {result.rowsAffected ?? 0} affected
     </span>
   ) : (
@@ -222,7 +223,7 @@ export function PlaygroundResultPanel({
       </span>
       {useVirtual ? (
         <span className="text-muted-dim">
-          showing {startIndex + 1}–{endIndex}
+          {startIndex + 1}–{endIndex}
         </span>
       ) : null}
     </div>
@@ -275,8 +276,8 @@ export function PlaygroundResultPanel({
 
           {!collapsed && hasGrid && result ? (
             <>
-              <div className="relative ml-auto">
-                <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-dim" />
+              <div className="relative ml-auto flex items-center">
+                <Search className="pointer-events-none absolute left-2 size-3 text-muted-dim" />
                 <Input
                   value={searchTerm}
                   onChange={(event) => {
@@ -286,8 +287,18 @@ export function PlaygroundResultPanel({
                   }}
                   placeholder="Filter rows"
                   aria-label="Filter result rows"
-                  className="h-6 w-32 bg-surface-alt/40 pl-7 text-[11px] sm:w-44"
+                  className="h-6 w-32 bg-surface-alt/50 pr-6 pl-7 text-[11px] sm:w-44"
                 />
+                {searchTerm !== "" ? (
+                  <button
+                    type="button"
+                    aria-label="Clear filter"
+                    onClick={() => setSearchTerm("")}
+                    className="absolute right-1.5 flex size-4 items-center justify-center text-muted-dim transition-colors hover:text-foreground"
+                  >
+                    <X className="size-3" />
+                  </button>
+                ) : null}
               </div>
 
               <div className="flex items-center gap-0.5">
@@ -346,7 +357,7 @@ export function PlaygroundResultPanel({
         </div>
       ) : error !== undefined ? (
         <div className="min-h-0 flex-1 overflow-auto p-4">
-          <Alert variant="destructive" className="border-error/30 bg-error/8">
+          <Alert variant="destructive" className="border-error/40 bg-error/8">
             <AlertDescription className="font-mono text-[12px] leading-relaxed">
               {error}
             </AlertDescription>
@@ -383,11 +394,11 @@ export function PlaygroundResultPanel({
               setViewportHeight(el.clientHeight);
             }
           }}
-          className="min-h-0 flex-1 overflow-auto bg-surface"
+          className="min-h-0 flex-1 overflow-auto bg-editor"
         >
           <Table
             noWrapper
-            className="min-w-full table-fixed border-collapse font-mono"
+            className="min-w-full table-fixed border-separate border-spacing-0 bg-surface font-mono"
             style={{ width: totalTableWidth, fontSize }}
           >
             <colgroup>
@@ -396,15 +407,15 @@ export function PlaygroundResultPanel({
                 <col key={column} style={{ width: getColumnWidth(column) }} />
               ))}
             </colgroup>
-            <TableHeader className="sticky top-0 z-10 bg-surface-alt">
-              <TableRow className="border-b border-border hover:bg-transparent">
-                <TableHead className="h-8 border-r border-border px-2 text-right font-mono text-[10px] font-medium text-muted-dim">
+            <TableHeader className="sticky top-0 z-20 [&_tr]:border-0">
+              <TableRow className="border-0 hover:bg-transparent">
+                <TableHead className="sticky left-0 z-30 h-8 border-r border-b border-border bg-surface-alt px-2 text-right font-mono text-[10px] font-semibold text-muted-dim">
                   #
                 </TableHead>
                 {columns.map((column) => (
                   <TableHead
                     key={column}
-                    className="group relative h-8 select-none border-r border-border px-2.5 text-left font-medium text-foreground last:border-r-0"
+                    className="group relative h-8 select-none border-r border-b border-border bg-surface-alt px-2.5 text-left font-semibold text-foreground"
                     style={{ fontSize: Math.max(10, fontSize - 1) }}
                   >
                     <span className="block truncate pr-2">{column}</span>
@@ -414,7 +425,7 @@ export function PlaygroundResultPanel({
                       aria-label={`Resize ${column} column`}
                       onPointerDown={(event) => startResize(event, column)}
                       onDoubleClick={() => resetColumnWidth(column)}
-                      className="absolute bottom-0 right-0 top-0 w-1.5 cursor-col-resize transition-colors hover:bg-primary/60"
+                      className="absolute bottom-0 right-0 top-0 w-1.5 cursor-col-resize transition-colors hover:bg-primary/70"
                     />
                   </TableHead>
                 ))}
@@ -425,7 +436,8 @@ export function PlaygroundResultPanel({
                 <TableRow className="border-0 hover:bg-transparent">
                   <TableCell
                     colSpan={columns.length + 1}
-                    style={{ height: topSpacer, padding: 0 }}
+                    className="border-0 p-0"
+                    style={{ height: topSpacer }}
                   />
                 </TableRow>
               ) : null}
@@ -434,12 +446,12 @@ export function PlaygroundResultPanel({
                 return (
                   <TableRow
                     key={rowNumber}
-                    className="border-b border-border/70 odd:bg-surface even:bg-surface-alt/25 hover:bg-surface-hover/70"
+                    className="group border-0 odd:bg-surface even:bg-surface-alt/40 hover:bg-surface-hover/80"
                     style={
                       useVirtual ? { height: VIRTUAL_ROW_HEIGHT } : undefined
                     }
                   >
-                    <TableCell className="numeric border-r border-border/70 px-2 py-1 text-right text-[10px] text-muted-dim">
+                    <TableCell className="numeric sticky left-0 z-10 border-r border-b border-border bg-surface-alt/90 px-2 py-1 text-right text-[10px] text-muted-dim group-hover:bg-surface-hover">
                       {rowNumber}
                     </TableCell>
                     {columns.map((column) => {
@@ -450,15 +462,15 @@ export function PlaygroundResultPanel({
                         <TableCell
                           key={column}
                           className={cn(
-                            "truncate border-r border-border/70 px-2.5 py-1 last:border-r-0",
-                            typeof value === "number" && "numeric",
+                            "truncate border-r border-b border-border px-2.5 py-1",
+                            typeof value === "number" && "numeric text-right",
                           )}
                         >
                           {isNull ? (
                             <span className="border border-border bg-surface-alt px-1 py-px text-[9.5px] uppercase tracking-wider text-muted-dim">
                               NULL
                             </span>
-                          ) : display.length > 32 ? (
+                          ) : display.length > 36 ? (
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <span className="block truncate">{display}</span>
@@ -480,15 +492,16 @@ export function PlaygroundResultPanel({
                 <TableRow className="border-0 hover:bg-transparent">
                   <TableCell
                     colSpan={columns.length + 1}
-                    style={{ height: bottomSpacer, padding: 0 }}
+                    className="border-0 p-0"
+                    style={{ height: bottomSpacer }}
                   />
                 </TableRow>
               ) : null}
               {rows.length === 0 ? (
-                <TableRow>
+                <TableRow className="border-0 hover:bg-transparent">
                   <TableCell
                     colSpan={columns.length + 1}
-                    className="py-8 text-center text-muted"
+                    className="border-r border-b border-border py-8 text-center text-muted"
                   >
                     {result.rows.length === 0
                       ? "Query returned no rows"

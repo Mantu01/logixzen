@@ -47,10 +47,10 @@ const BaseQuestionSchema = z.object({
   topicId: z.string().min(1).max(100),
   difficulty: z.enum(['easy', 'medium', 'hard']),
   title: z.string().min(1).max(200),
-  description: z.string().min(1).max(2000),
+  description: z.string().min(1).max(8000),
   datasetId: z.string().min(1).max(100),
   hints: z.array(z.string()).min(1).max(10),
-  explanation: z.string().max(5000).optional().default(''),
+  explanation: z.string().max(12000).optional().default(''),
   tags: z.array(z.string()).max(10),
   points: z.number().min(1).max(100),
 })

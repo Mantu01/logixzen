@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft, Check, Download, Loader2 } from "lucide-react";
+import { Check, Download, Loader2 } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { InstallReport } from "@/components/packs/install-report";
@@ -35,14 +35,6 @@ export default function ResourcesPage(): React.ReactElement {
         { label: "Data Hub", href: "/import" },
         { label: "Our Resources" },
       ]}
-      actions={
-        <Link
-          href="/import"
-          className="flex items-center gap-1 text-[11.5px] text-muted transition-colors hover:text-foreground"
-        >
-          <ArrowLeft className="size-3.5" /> Data Hub
-        </Link>
-      }
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4">
         <p className="mb-5 max-w-2xl text-[12.5px] leading-relaxed text-muted">

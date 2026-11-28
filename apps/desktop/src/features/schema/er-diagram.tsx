@@ -9,7 +9,6 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
-  getSmoothStepPath,
   useNodesState,
   useReactFlow,
   type Edge,
@@ -38,9 +37,11 @@ import { cn } from "@logixzen/ui/lib/utils";
 const NODE_WIDTH = 276;
 const HEADER_HEIGHT = 38;
 const ROW_HEIGHT = 22;
-const X_GAP = 132;
-const Y_GAP = 64;
+const X_GAP = 168;
+const Y_GAP = 72;
 const HANDLE_SIZE = 8;
+const OBSTACLE_PAD = 18;
+const STUB_LENGTH = 26;
 
 const TABLE_ACCENTS = [
   "var(--er-1)",
@@ -83,6 +84,19 @@ interface TableData extends Record<string, unknown> {
 
 type TableNode = Node<TableData, "erTable">;
 
+interface BoxRect {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
 interface RelationData extends Record<string, unknown> {
   childTable: string;
   childColumn: string;
@@ -94,6 +108,8 @@ interface RelationData extends Record<string, unknown> {
   active: boolean;
   showInfo: boolean;
   dimmed: boolean;
+  laneOffset: number;
+  obstacles: BoxRect[];
   onHoverChange?: (hovering: boolean) => void;
 }
 
@@ -168,6 +184,18 @@ function ErCanvas({
     setNodes(initialNodes);
   }, [initialNodes, setNodes]);
 
+  const obstacleBoxes = useMemo<BoxRect[]>(
+    () =>
+      nodes.map((node) => ({
+        id: node.id,
+        x: node.position.x,
+        y: node.position.y,
+        width: NODE_WIDTH,
+        height: HEADER_HEIGHT + ROW_HEIGHT * node.data.columns.length + 1,
+      })),
+    [nodes],
+  );
+
   const matchingColumnEdgeIds = useMemo(() => {
     if (hoveredColumn === null) return null;
     const matched = new Set<string>();
@@ -217,7 +245,7 @@ function ErCanvas({
 
   const fit = useCallback(
     (duration = 200) => {
-      void fitView({ padding: 0.14, maxZoom: 1, duration });
+      void fitView({ padding: 0.18, maxZoom: 1, duration });
     },
     [fitView],
   );
@@ -239,7 +267,9 @@ function ErCanvas({
           hoveredColumn:
             hoveredColumn?.table === node.id ? hoveredColumn.column : null,
           onColumnHover: (col: string | null) =>
-            setHoveredColumn(col === null ? null : { table: node.id, column: col }),
+            setHoveredColumn(
+              col === null ? null : { table: node.id, column: col },
+            ),
         },
       })),
     [nodes, neighbors, focus, hoveredColumn],
@@ -247,7 +277,7 @@ function ErCanvas({
 
   const styledEdges = useMemo<RelationEdgeType[]>(
     () =>
-      initialEdges.map((edge) => {
+      initialEdges.map((edge, idx) => {
         const hitColumn = matchingColumnEdgeIds?.has(edge.id) ?? false;
         const edgeMatchesHover =
           hovered !== null &&
@@ -267,6 +297,9 @@ function ErCanvas({
             focus === null &&
             hoveredEdge !== null &&
             hoveredEdge !== edge.id);
+
+        const laneSpread = ((idx % 7) - 3) * 10;
+
         return {
           ...edge,
           data: {
@@ -280,6 +313,8 @@ function ErCanvas({
             active,
             showInfo,
             dimmed,
+            laneOffset: laneSpread,
+            obstacles: obstacleBoxes,
             onHoverChange: (hovering: boolean) =>
               setHoveredEdge((current) =>
                 hovering ? edge.id : current === edge.id ? null : current,
@@ -288,7 +323,14 @@ function ErCanvas({
           zIndex: showInfo ? 20 : active ? 10 : dimmed ? 0 : 1,
         };
       }),
-    [initialEdges, focus, hovered, hoveredEdge, matchingColumnEdgeIds],
+    [
+      initialEdges,
+      focus,
+      hovered,
+      hoveredEdge,
+      matchingColumnEdgeIds,
+      obstacleBoxes,
+    ],
   );
 
   return (
@@ -308,7 +350,7 @@ function ErCanvas({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         fitView
-        fitViewOptions={{ padding: 0.14, maxZoom: 1 }}
+        fitViewOptions={{ padding: 0.18, maxZoom: 1 }}
         minZoom={0.1}
         maxZoom={2.5}
         proOptions={{ hideAttribution: true }}
@@ -321,7 +363,7 @@ function ErCanvas({
           variant={BackgroundVariant.Dots}
           gap={24}
           size={1.1}
-          color="color-mix(in oklab, var(--muted-foreground) 22%, transparent)"
+          color="color-mix(in oklab, var(--muted-foreground) 24%, transparent)"
         />
         <MiniMap
           pannable
@@ -487,15 +529,15 @@ function TableCard({
   return (
     <div
       className={cn(
-        "animate-rise-in bg-surface transition-[opacity,transform,outline-color] duration-200",
-        data.dimmed ? "opacity-25" : "hover:-translate-y-0.5",
+        "animate-rise-in bg-surface transition-[opacity,outline-color] duration-200",
+        data.dimmed && "opacity-25",
       )}
       style={{
         width: NODE_WIDTH,
-        animationDelay: `${Math.min(data.order * 35, 280)}ms`,
+        animationDelay: `${Math.min(data.order * 30, 240)}ms`,
         outline: activeBorder
           ? `1.5px solid ${accent}`
-          : `1px solid color-mix(in oklab, ${accent} 34%, var(--border))`,
+          : `1px solid color-mix(in oklab, ${accent} 38%, var(--border))`,
       }}
     >
       <div
@@ -506,7 +548,7 @@ function TableCard({
       <div
         className="flex h-[34px] items-center gap-2 border-b border-border px-2.5"
         style={{
-          background: `color-mix(in oklab, ${accent} 10%, var(--surface-alt))`,
+          background: `color-mix(in oklab, ${accent} 12%, var(--surface-alt))`,
         }}
       >
         <span
@@ -537,7 +579,7 @@ function TableCard({
               onMouseEnter={() => data.onColumnHover?.(column.name)}
               onMouseLeave={() => data.onColumnHover?.(null)}
               className={cn(
-                "relative flex h-[22px] items-center gap-1.5 border-b border-border/40 px-2.5 transition-colors last:border-b-0",
+                "relative flex h-[22px] items-center gap-1.5 border-b border-border/50 px-2.5 transition-colors last:border-b-0",
                 isHoveredCol ? "bg-surface-hover" : "hover:bg-surface-hover/70",
               )}
               style={
@@ -610,13 +652,261 @@ function TableCard({
   );
 }
 
+function segmentIntersectsRect(
+  a: Point,
+  b: Point,
+  rect: { left: number; top: number; right: number; bottom: number },
+): boolean {
+  const minX = Math.min(a.x, b.x);
+  const maxX = Math.max(a.x, b.x);
+  const minY = Math.min(a.y, b.y);
+  const maxY = Math.max(a.y, b.y);
+  if (Math.abs(a.x - b.x) < 0.01) {
+    return (
+      a.x > rect.left &&
+      a.x < rect.right &&
+      maxY > rect.top &&
+      minY < rect.bottom
+    );
+  }
+  return (
+    a.y > rect.top &&
+    a.y < rect.bottom &&
+    maxX > rect.left &&
+    minX < rect.right
+  );
+}
+
+function segmentClear(
+  a: Point,
+  b: Point,
+  paddedObstacles: Array<{ left: number; top: number; right: number; bottom: number }>,
+): boolean {
+  for (const rect of paddedObstacles) {
+    if (segmentIntersectsRect(a, b, rect)) return false;
+  }
+  return true;
+}
+
+function compressOrthogonal(points: Point[]): Point[] {
+  const result: Point[] = [];
+  for (const pt of points) {
+    const prev = result[result.length - 1];
+    if (prev && Math.abs(prev.x - pt.x) < 0.5 && Math.abs(prev.y - pt.y) < 0.5) {
+      continue;
+    }
+    const prev2 = result[result.length - 2];
+    if (
+      prev2 &&
+      prev &&
+      ((Math.abs(prev2.x - prev.x) < 0.5 && Math.abs(prev.x - pt.x) < 0.5) ||
+        (Math.abs(prev2.y - prev.y) < 0.5 && Math.abs(prev.y - pt.y) < 0.5))
+    ) {
+      result.pop();
+    }
+    result.push(pt);
+  }
+  return result;
+}
+
+function bestLabelPoint(points: Point[]): Point {
+  let maxLen = -1;
+  let mid: Point = points[0] ?? { x: 0, y: 0 };
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+    if (len > maxLen) {
+      maxLen = len;
+      mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+  }
+  return mid;
+}
+
+function routeObstacleAvoiding(
+  sourceX: number,
+  sourceY: number,
+  targetX: number,
+  targetY: number,
+  sourcePosition: Position,
+  targetPosition: Position,
+  childTable: string,
+  parentTable: string,
+  laneOffset: number,
+  obstacles: BoxRect[],
+): [string, number, number] {
+  const sourceOut = sourcePosition === Position.Right ? 1 : -1;
+  const targetOut = targetPosition === Position.Left ? -1 : 1;
+  const startPort: Point = {
+    x: sourceX + sourceOut * (STUB_LENGTH + Math.abs(laneOffset) * 0.4),
+    y: sourceY,
+  };
+  const endPort: Point = {
+    x: targetX + targetOut * (STUB_LENGTH + Math.abs(laneOffset) * 0.4),
+    y: targetY,
+  };
+
+  const blocking = obstacles
+    .filter((box) => box.id !== childTable && box.id !== parentTable)
+    .map((box) => ({
+      left: box.x - OBSTACLE_PAD,
+      top: box.y - OBSTACLE_PAD,
+      right: box.x + box.width + OBSTACLE_PAD,
+      bottom: box.y + box.height + OBSTACLE_PAD,
+    }));
+
+  const midX = (startPort.x + endPort.x) / 2 + laneOffset * 0.6;
+  const zPath = compressOrthogonal([
+    { x: sourceX, y: sourceY },
+    startPort,
+    { x: midX, y: startPort.y },
+    { x: midX, y: endPort.y },
+    endPort,
+    { x: targetX, y: targetY },
+  ]);
+
+  let zClear = true;
+  for (let i = 1; i < zPath.length - 2; i += 1) {
+    if (!segmentClear(zPath[i]!, zPath[i + 1]!, blocking)) {
+      zClear = false;
+      break;
+    }
+  }
+
+  let finalPoints = zPath;
+
+  if (!zClear) {
+    const xs = new Set<number>([startPort.x, endPort.x, midX]);
+    const ys = new Set<number>([startPort.y, endPort.y]);
+
+    let minY = Math.min(startPort.y, endPort.y);
+    let maxY = Math.max(startPort.y, endPort.y);
+    let minX = Math.min(startPort.x, endPort.x);
+    let maxX = Math.max(startPort.x, endPort.x);
+
+    for (const box of obstacles) {
+      const top = box.y - OBSTACLE_PAD - 8;
+      const bottom = box.y + box.height + OBSTACLE_PAD + 8;
+      const left = box.x - OBSTACLE_PAD - 8;
+      const right = box.x + box.width + OBSTACLE_PAD + 8;
+      ys.add(top);
+      ys.add(bottom);
+      xs.add(left);
+      xs.add(right);
+      if (top < minY) minY = top;
+      if (bottom > maxY) maxY = bottom;
+      if (left < minX) minX = left;
+      if (right > maxX) maxX = right;
+    }
+
+    ys.add(minY - 26 - laneOffset);
+    ys.add(maxY + 26 + laneOffset);
+    xs.add(minX - 24);
+    xs.add(maxX + 24);
+
+    const sortedX = Array.from(xs).sort((a, b) => a - b);
+    const sortedY = Array.from(ys).sort((a, b) => a - b);
+
+    const sxIdx = sortedX.indexOf(startPort.x);
+    const syIdx = sortedY.indexOf(startPort.y);
+    const exIdx = sortedX.indexOf(endPort.x);
+    const eyIdx = sortedY.indexOf(endPort.y);
+
+    const totalX = sortedX.length;
+    const encode = (ix: number, iy: number, dir: number): number =>
+      (iy * totalX + ix) * 2 + dir;
+
+    const dist = new Map<number, number>();
+    const prev = new Map<number, number>();
+    const visited = new Set<number>();
+    const queue: Array<{ key: number; cost: number; ix: number; iy: number; dir: number }> = [];
+
+    for (const dir of [0, 1]) {
+      const k = encode(sxIdx, syIdx, dir);
+      dist.set(k, 0);
+      queue.push({ key: k, cost: 0, ix: sxIdx, iy: syIdx, dir });
+    }
+
+    let goalKey: number | null = null;
+    while (queue.length > 0) {
+      queue.sort((a, b) => a.cost - b.cost);
+      const curr = queue.shift()!;
+      if (visited.has(curr.key)) continue;
+      visited.add(curr.key);
+
+      if (curr.ix === exIdx && curr.iy === eyIdx) {
+        goalKey = curr.key;
+        break;
+      }
+
+      const p1: Point = { x: sortedX[curr.ix]!, y: sortedY[curr.iy]! };
+      const neighborsGrid: Array<{ ix: number; iy: number; dir: number }> = [
+        ...(curr.ix > 0 ? [{ ix: curr.ix - 1, iy: curr.iy, dir: 0 }] : []),
+        ...(curr.ix + 1 < sortedX.length
+          ? [{ ix: curr.ix + 1, iy: curr.iy, dir: 0 }]
+          : []),
+        ...(curr.iy > 0 ? [{ ix: curr.ix, iy: curr.iy - 1, dir: 1 }] : []),
+        ...(curr.iy + 1 < sortedY.length
+          ? [{ ix: curr.ix, iy: curr.iy + 1, dir: 1 }]
+          : []),
+      ];
+
+      for (const next of neighborsGrid) {
+        const nk = encode(next.ix, next.iy, next.dir);
+        if (visited.has(nk)) continue;
+        const p2: Point = { x: sortedX[next.ix]!, y: sortedY[next.iy]! };
+        if (!segmentClear(p1, p2, blocking)) continue;
+        const stepLen = Math.abs(p2.x - p1.x) + Math.abs(p2.y - p1.y);
+        const turnPenalty = next.dir === curr.dir ? 0 : 28;
+        const nextCost = curr.cost + stepLen + turnPenalty;
+        if (nextCost < (dist.get(nk) ?? Number.POSITIVE_INFINITY)) {
+          dist.set(nk, nextCost);
+          prev.set(nk, curr.key);
+          queue.push({
+            key: nk,
+            cost: nextCost,
+            ix: next.ix,
+            iy: next.iy,
+            dir: next.dir,
+          });
+        }
+      }
+    }
+
+    if (goalKey !== null) {
+      const inner: Point[] = [];
+      let cursor: number | undefined = goalKey;
+      while (cursor !== undefined) {
+        const nodeIdx = Math.floor(cursor / 2);
+        const iy = Math.floor(nodeIdx / totalX);
+        const ix = nodeIdx % totalX;
+        inner.push({ x: sortedX[ix]!, y: sortedY[iy]! });
+        cursor = prev.get(cursor);
+      }
+      inner.reverse();
+      finalPoints = compressOrthogonal([
+        { x: sourceX, y: sourceY },
+        ...inner,
+        { x: targetX, y: targetY },
+      ]);
+    }
+  }
+
+  const label = bestLabelPoint(finalPoints);
+  const path = finalPoints
+    .map((pt, index) => `${index === 0 ? "M" : "L"} ${pt.x} ${pt.y}`)
+    .join(" ");
+  return [path, label.x, label.y];
+}
+
 function edgeStrokeColor(
   cardinality: CardinalityKind,
   active: boolean,
   accentColor: string,
 ): string {
   if (!active) {
-    return `color-mix(in oklab, ${accentColor} 48%, var(--muted-foreground))`;
+    return `color-mix(in oklab, ${accentColor} 58%, var(--muted-foreground))`;
   }
   if (cardinality === "1:1") return "var(--success)";
   if (cardinality === "M:N") return "var(--warning)";
@@ -667,24 +957,28 @@ function RelationEdge({
     active: false,
     showInfo: false,
     dimmed: false,
+    laneOffset: 0,
+    obstacles: [],
   };
 
   const [path, labelX, labelY] = edgeData.isSelf
     ? selfLoopPath(sourceX, sourceY, targetX, targetY)
-    : getSmoothStepPath({
+    : routeObstacleAvoiding(
         sourceX,
         sourceY,
         targetX,
         targetY,
         sourcePosition,
         targetPosition,
-        borderRadius: 0,
-        offset: 26,
-      });
+        edgeData.childTable,
+        edgeData.parentTable,
+        edgeData.laneOffset,
+        edgeData.obstacles,
+      );
 
   const showInfo = edgeData.showInfo || selected === true;
   const active = edgeData.active || showInfo;
-  const opacity = edgeData.dimmed ? 0.14 : active ? 1 : 0.82;
+  const opacity = edgeData.dimmed ? 0.14 : active ? 1 : 0.85;
   const stroke = edgeStrokeColor(
     edgeData.cardinality,
     active,
@@ -708,7 +1002,7 @@ function RelationEdge({
           fill="none"
           stroke={stroke}
           strokeWidth={6}
-          opacity={0.2}
+          opacity={0.18}
           className="pointer-events-none"
         />
       ) : null}
@@ -722,8 +1016,8 @@ function RelationEdge({
           opacity,
           fill: "none",
           strokeDasharray: active ? "6 4" : undefined,
-          animation: active ? "edge-flow 1.1s linear infinite" : undefined,
-          transition: "opacity 180ms ease, stroke-width 180ms ease",
+          animation: active ? "edge-flow 1s linear infinite" : undefined,
+          transition: "opacity 160ms ease, stroke-width 160ms ease",
         }}
       />
       <path
@@ -976,8 +1270,9 @@ function buildGraph(tables: TableInfo[]): {
 
   const layerIndex = new Map<string, number>();
   for (const layer of layers) {
-    for (const name of layerBuckets.get(layer) ?? [])
+    for (const name of layerBuckets.get(layer) ?? []) {
       layerIndex.set(name, layer);
+    }
   }
 
   const positions = new Map<string, { x: number; y: number }>();
@@ -1098,6 +1393,8 @@ function buildGraph(tables: TableInfo[]): {
         active: false,
         showInfo: false,
         dimmed: false,
+        laneOffset: 0,
+        obstacles: [],
       },
     };
   });

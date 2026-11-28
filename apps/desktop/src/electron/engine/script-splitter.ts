@@ -15,14 +15,36 @@ export function checkMetaCommands(
     trimmed.startsWith("\\") &&
     !trimmed.startsWith("\\*")
   ) {
-    const cmd = trimmed.split(/\s+/)[0];
-    return `psql meta-command "${cmd}" is not valid SQL. Use standard PostgreSQL queries (e.g. SELECT * FROM information_schema.tables).`;
+    const cmd = (trimmed.split(/\s+/)[0] ?? "").toLowerCase();
+    if (cmd === "\\c" || cmd === "\\connect") {
+      return null;
+    }
+    return `psql meta-command "${cmd}" is not supported here. Use standard PostgreSQL queries (e.g. SELECT * FROM information_schema.tables) or \\c <database>.`;
   }
   if (dialect === "sqlite" && trimmed.startsWith(".")) {
     const cmd = trimmed.split(/\s+/)[0];
     return `SQLite dot-command "${cmd}" is not valid SQL. Use standard queries (e.g. SELECT name FROM sqlite_master WHERE type = 'table').`;
   }
   return null;
+}
+
+function peelLeadingControlStatements(batch: string): string[] {
+  const parts: string[] = [];
+  let remaining = batch.trim();
+  while (remaining.length > 0) {
+    const lineMatch =
+      /^(CREATE\s+DATABASE\b[^;\n]*(?:;|$)|DROP\s+DATABASE\b[^;\n]*(?:;|$)|USE\s+[^\s;\n]+(?:\s*;)?)/i.exec(
+        remaining,
+      );
+    if (lineMatch === null) {
+      parts.push(remaining);
+      break;
+    }
+    const matched = lineMatch[1]!.replace(/;$/, "").trim();
+    if (matched.length > 0) parts.push(matched);
+    remaining = remaining.slice(lineMatch[0].length).trim();
+  }
+  return parts;
 }
 
 function splitSqlServerBatches(sql: string): string[] {
@@ -34,8 +56,11 @@ function splitSqlServerBatches(sql: string): string[] {
     const text = current.join("\n").trim();
     current = [];
     if (text.length > 0) {
+      const expanded = peelLeadingControlStatements(text);
       for (let i = 0; i < count; i += 1) {
-        batches.push(text);
+        for (const chunk of expanded) {
+          batches.push(chunk);
+        }
       }
     }
   };

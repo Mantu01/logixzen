@@ -391,15 +391,14 @@ function NewDatabaseDialog({
     setBusy(true);
     setError(null);
     try {
-      const results = await bridge.execute(sql);
-      const failed = results.find((result) => result.error !== undefined);
-      if (failed !== undefined)
-        throw new Error(failed.error ?? "The script failed.");
       const schemaPart = splitSqlStatements(sql)
         .filter((statement) => {
           const upper = statement.sql.toUpperCase();
           return (
-            !upper.startsWith("CREATE DATABASE") && !upper.startsWith("USE ")
+            !upper.startsWith("CREATE DATABASE") &&
+            !upper.startsWith("USE ") &&
+            !upper.startsWith("\\C ") &&
+            !upper.startsWith("\\CONNECT ")
           );
         })
         .map((statement) => statement.sql)
@@ -439,15 +438,23 @@ function NewDatabaseDialog({
             New database ({activeEngineName})
           </DialogTitle>
           <DialogDescription className="mt-0.5 text-[11px]">
-            Start with CREATE DATABASE, then USE, then your schema statements.
-            This database stays isolated to {activeEngineName}.
+            {dialect === "postgres"
+              ? `Start with CREATE DATABASE followed by your PostgreSQL DDL. Isolated to ${activeEngineName}.`
+              : `Start with CREATE DATABASE, optionally USE, then your schema statements. Isolated to ${activeEngineName}.`}
           </DialogDescription>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="flex items-center justify-between gap-3 pb-2 text-[11px]">
             <span className="text-muted-dim">
-              Selected with{" "}
-              <code className="font-mono">USE {derivedName ?? "<name>"}</code>
+              {dialect === "postgres" ? (
+                <>
+                  Connect with <code className="font-mono">\c {derivedName ?? "<name>"}</code>
+                </>
+              ) : (
+                <>
+                  Switch with <code className="font-mono">USE {derivedName ?? "<name>"}</code>
+                </>
+              )}
             </span>
             <span
               className={cn(
@@ -471,7 +478,7 @@ function NewDatabaseDialog({
                 dialect === "tsql"
                   ? "CREATE DATABASE crm;\nGO\nUSE crm;\nCREATE TABLE customers (id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(100) NOT NULL);"
                   : dialect === "postgres"
-                    ? "CREATE DATABASE crm;\nUSE crm;\nCREATE TABLE customers (id SERIAL PRIMARY KEY, name TEXT NOT NULL);"
+                    ? "CREATE DATABASE crm;\nCREATE TABLE customers (id SERIAL PRIMARY KEY, name TEXT NOT NULL);"
                     : dialect === "mysql"
                       ? "CREATE DATABASE crm;\nUSE crm;\nCREATE TABLE customers (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL);"
                       : "CREATE DATABASE crm;\nUSE crm;\nCREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL);"

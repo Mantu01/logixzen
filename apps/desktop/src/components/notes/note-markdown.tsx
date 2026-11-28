@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import type { EngineDialect } from "@/shared/engines";
 import { dialectLabel } from "@/lib/sql-editor";
@@ -15,6 +16,7 @@ export type NoteMarkdownBlock =
   | { kind: "code"; lang: string; text: string }
   | { kind: "table"; header: string[]; rows: string[][] }
   | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "quote"; lines: string[] }
   | { kind: "rule" }
   | { kind: "text"; text: string };
 
@@ -22,8 +24,6 @@ interface Token {
   text: string;
   className: string;
 }
-
-const CODE_FENCE = /^```(\w*)\n?/;
 
 const KEYWORDS = new Set([
   "select",
@@ -69,6 +69,8 @@ const KEYWORDS = new Set([
   "view",
   "with",
   "union",
+  "intersect",
+  "except",
   "all",
   "distinct",
   "case",
@@ -95,86 +97,150 @@ const KEYWORDS = new Set([
   "returning",
   "over",
   "partition",
+  "rows",
+  "range",
+  "preceding",
+  "following",
+  "current",
+  "row",
+  "coalesce",
+  "nullif",
+  "count",
+  "sum",
+  "avg",
+  "min",
+  "max",
+  "cast",
 ]);
 
-export function splitNoteBlocks(content: string): NoteMarkdownBlock[] {
-  const paragraphs = content.split(/\n\n+/);
-  const blocks: NoteMarkdownBlock[] = [];
+function parseTableRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.replace(/\\\|/g, "|").trim());
+}
 
-  for (const paragraph of paragraphs) {
-    const trimmed = paragraph.trim();
-    if (trimmed.length === 0) continue;
+function isTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  return /^\|?[\s:|-]+\|?$/.test(trimmed) && trimmed.includes("-");
+}
+
+export function splitNoteBlocks(content: string): NoteMarkdownBlock[] {
+  const normalized = content.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  const blocks: NoteMarkdownBlock[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index] ?? "";
+    const trimmed = line.trim();
+
+    if (trimmed === "") {
+      index += 1;
+      continue;
+    }
 
     if (trimmed.startsWith("```")) {
-      const fence = CODE_FENCE.exec(trimmed);
-      const body = trimmed.replace(/^```\w*\n?/, "").replace(/```\s*$/, "");
-      blocks.push({ kind: "code", lang: fence?.[1] ?? "", text: body });
+      const lang = trimmed.slice(3).trim();
+      const bodyLines: string[] = [];
+      index += 1;
+      while (index < lines.length && !(lines[index] ?? "").trim().startsWith("```")) {
+        bodyLines.push(lines[index] ?? "");
+        index += 1;
+      }
+      if (index < lines.length) index += 1;
+      blocks.push({ kind: "code", lang, text: bodyLines.join("\n") });
       continue;
     }
 
-    if (/^#{1,3}\s/.test(trimmed)) {
-      const level = (trimmed.match(/^#+/)?.[0].length ?? 1) as 1 | 2 | 3;
+    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
       blocks.push({
         kind: "heading",
-        level,
-        text: trimmed.replace(/^#+\s*/, ""),
+        level: headingMatch[1]!.length as 1 | 2 | 3,
+        text: headingMatch[2]!.trim(),
       });
-      continue;
-    }
-
-    if (/^\|.*\|$/.test(trimmed)) {
-      const lines = trimmed
-        .split("\n")
-        .filter((line) => line.trim().length > 0);
-      const parseRow = (line: string): string[] =>
-        line
-          .trim()
-          .replace(/^\||\|$/g, "")
-          .split("|")
-          .map((cell) => cell.trim());
-      const header = parseRow(lines[0] ?? "");
-      const rows = lines
-        .slice(1)
-        .filter((line) => !/^\|[\s:|-]+\|?$/.test(line))
-        .map(parseRow);
-      blocks.push({ kind: "table", header, rows });
-      continue;
-    }
-
-    if (
-      /^[-*]\s/m.test(trimmed) &&
-      trimmed.split("\n").every((line) => /^[-*]\s/.test(line.trim()))
-    ) {
-      blocks.push({
-        kind: "list",
-        ordered: false,
-        items: trimmed
-          .split("\n")
-          .map((line) => line.trim().replace(/^[-*]\s*/, "")),
-      });
-      continue;
-    }
-
-    if (
-      /^\d+\.\s/m.test(trimmed) &&
-      trimmed.split("\n").every((line) => /^\d+\.\s/.test(line.trim()))
-    ) {
-      blocks.push({
-        kind: "list",
-        ordered: true,
-        items: trimmed
-          .split("\n")
-          .map((line) => line.trim().replace(/^\d+\.\s*/, "")),
-      });
+      index += 1;
       continue;
     }
 
     if (/^(-{3,}|_{3,})$/.test(trimmed)) {
       blocks.push({ kind: "rule" });
+      index += 1;
       continue;
     }
 
-    blocks.push({ kind: "text", text: trimmed });
+    if (
+      trimmed.startsWith("|") &&
+      trimmed.includes("|") &&
+      index + 1 < lines.length &&
+      isTableSeparator(lines[index + 1] ?? "")
+    ) {
+      const header = parseTableRow(trimmed);
+      index += 2;
+      const rows: string[][] = [];
+      while (index < lines.length) {
+        const nextLine = (lines[index] ?? "").trim();
+        if (!nextLine.startsWith("|") || !nextLine.includes("|")) break;
+        rows.push(parseTableRow(nextLine));
+        index += 1;
+      }
+      blocks.push({ kind: "table", header, rows });
+      continue;
+    }
+
+    if (trimmed.startsWith(">")) {
+      const quoteLines: string[] = [];
+      while (index < lines.length && (lines[index] ?? "").trim().startsWith(">")) {
+        quoteLines.push((lines[index] ?? "").trim().replace(/^>\s?/, ""));
+        index += 1;
+      }
+      blocks.push({ kind: "quote", lines: quoteLines });
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (index < lines.length && /^[-*]\s+/.test((lines[index] ?? "").trim())) {
+        items.push((lines[index] ?? "").trim().replace(/^[-*]\s+/, ""));
+        index += 1;
+      }
+      blocks.push({ kind: "list", ordered: false, items });
+      continue;
+    }
+
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (index < lines.length && /^\d+\.\s+/.test((lines[index] ?? "").trim())) {
+        items.push((lines[index] ?? "").trim().replace(/^\d+\.\s+/, ""));
+        index += 1;
+      }
+      blocks.push({ kind: "list", ordered: true, items });
+      continue;
+    }
+
+    const paraLines: string[] = [];
+    while (index < lines.length) {
+      const next = (lines[index] ?? "").trim();
+      if (
+        next === "" ||
+        next.startsWith("```") ||
+        /^#{1,3}\s+/.test(next) ||
+        /^(-{3,}|_{3,})$/.test(next) ||
+        next.startsWith(">") ||
+        /^[-*]\s+/.test(next) ||
+        /^\d+\.\s+/.test(next) ||
+        (next.startsWith("|") &&
+          index + 1 < lines.length &&
+          isTableSeparator(lines[index + 1] ?? ""))
+      ) {
+        break;
+      }
+      paraLines.push(next);
+      index += 1;
+    }
+    blocks.push({ kind: "text", text: paraLines.join(" ") });
   }
 
   return blocks;
@@ -183,11 +249,53 @@ export function splitNoteBlocks(content: string): NoteMarkdownBlock[] {
 export function noteSnippet(content: string): string {
   for (const paragraph of content.split(/\n\n+/)) {
     const line = paragraph.trim().split("\n")[0]?.trim() ?? "";
-    if (line.startsWith("#") || line.startsWith("```") || line.startsWith("|"))
+    if (
+      line === "" ||
+      line.startsWith("#") ||
+      line.startsWith("```") ||
+      line.startsWith("|") ||
+      line.startsWith(">")
+    ) {
       continue;
+    }
     return line.replace(/[*`]/g, "").slice(0, 160);
   }
   return "";
+}
+
+export function MarkdownContent({
+  content,
+  activeDialect,
+  className,
+}: {
+  content: string;
+  activeDialect: EngineDialect;
+  className?: string;
+}): React.ReactElement {
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const blocks = splitNoteBlocks(content);
+
+  return (
+    <div className={cn("flex flex-col gap-3", className)}>
+      {blocks.map((block, idx) => (
+        <NoteBlock
+          key={idx}
+          block={block}
+          activeDialect={activeDialect}
+          copied={copiedIndex === idx}
+          onCopy={() => {
+            if (block.kind !== "code") return;
+            void navigator.clipboard.writeText(block.text).catch(() => {});
+            setCopiedIndex(idx);
+            setTimeout(
+              () => setCopiedIndex((curr) => (curr === idx ? null : curr)),
+              1400,
+            );
+          }}
+        />
+      ))}
+    </div>
+  );
 }
 
 export function NoteBlock({
@@ -207,13 +315,13 @@ export function NoteBlock({
         <h2
           className={cn(
             "font-semibold tracking-[-0.01em] text-foreground",
-            block.level === 1 && "text-[17px]",
-            block.level === 2 && "pt-2 text-[15px]",
+            block.level === 1 && "border-b border-border pb-1.5 text-[16px]",
+            block.level === 2 && "pt-1.5 text-[14px]",
             block.level === 3 &&
-              "text-[13px] uppercase tracking-wider text-muted",
+              "text-[11.5px] uppercase tracking-wider text-muted",
           )}
         >
-          {block.text}
+          <InlineText text={block.text} />
         </h2>
       );
     case "code":
@@ -228,14 +336,14 @@ export function NoteBlock({
       );
     case "table":
       return (
-        <div className="overflow-x-auto border border-border">
-          <table className="w-full text-[12px]">
+        <div className="overflow-x-auto border border-border bg-surface">
+          <table className="w-full border-collapse font-mono text-[11.5px]">
             <thead>
               <tr className="border-b border-border bg-surface-alt">
                 {block.header.map((cell, index) => (
                   <th
                     key={index}
-                    className="px-3 py-1.5 text-left font-mono text-[11px] font-semibold text-foreground/90"
+                    className="border-r border-border px-3 py-1.5 text-left text-[11px] font-semibold text-foreground last:border-r-0"
                   >
                     <InlineText text={cell} />
                   </th>
@@ -246,14 +354,14 @@ export function NoteBlock({
               {block.rows.map((row, rowIndex) => (
                 <tr
                   key={rowIndex}
-                  className="border-b border-border/50 last:border-0"
+                  className="border-b border-border last:border-b-0 odd:bg-surface even:bg-surface-alt/35"
                 >
-                  {row.map((cell, cellIndex) => (
+                  {block.header.map((_, cellIndex) => (
                     <td
                       key={cellIndex}
-                      className="px-3 py-1.5 align-top text-muted"
+                      className="border-r border-border px-3 py-1.5 align-top text-foreground/90 last:border-r-0"
                     >
-                      <InlineText text={cell} />
+                      <InlineText text={row[cellIndex] ?? ""} />
                     </td>
                   ))}
                 </tr>
@@ -262,9 +370,19 @@ export function NoteBlock({
           </table>
         </div>
       );
+    case "quote":
+      return (
+        <blockquote className="border-l-2 border-primary bg-surface-alt/60 px-3 py-2 text-[12px] leading-relaxed text-muted">
+          {block.lines.map((line, i) => (
+            <p key={i}>
+              <InlineText text={line} />
+            </p>
+          ))}
+        </blockquote>
+      );
     case "list":
       return block.ordered ? (
-        <ol className="flex flex-col gap-1.5 pl-1 text-[12.5px] leading-relaxed text-muted">
+        <ol className="flex flex-col gap-1.5 pl-1 text-[12.5px] leading-relaxed text-foreground/85">
           {block.items.map((item, index) => (
             <li key={index} className="flex gap-2.5">
               <span className="numeric shrink-0 font-mono text-[11px] text-primary">
@@ -277,11 +395,11 @@ export function NoteBlock({
           ))}
         </ol>
       ) : (
-        <ul className="flex flex-col gap-1.5 pl-1 text-[12.5px] leading-relaxed text-muted">
+        <ul className="flex flex-col gap-1.5 pl-1 text-[12.5px] leading-relaxed text-foreground/85">
           {block.items.map((item, index) => (
             <li key={index} className="flex gap-2.5">
               <span
-                className="mt-[7px] size-1 shrink-0 bg-primary"
+                className="mt-[8px] size-1 shrink-0 bg-primary"
                 aria-hidden="true"
               />
               <span className="min-w-0">
@@ -295,7 +413,7 @@ export function NoteBlock({
       return <hr className="border-border" />;
     case "text":
       return (
-        <p className="text-[12.5px] leading-[1.75] text-muted">
+        <p className="text-[12.5px] leading-[1.7] text-foreground/85">
           <InlineText text={block.text} />
         </p>
       );
@@ -323,8 +441,8 @@ function CodeBlock({
     /^(sql|sqlite|postgres|postgresql|mysql|tsql|mssql)$/i.test(lang);
   return (
     <div className="overflow-hidden border border-border bg-editor">
-      <div className="flex h-7 items-center justify-between border-b border-border bg-surface px-2">
-        <span className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
+      <div className="flex h-7 items-center justify-between border-b border-border bg-surface-alt px-2.5">
+        <span className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider text-muted">
           <span className="size-1.5 bg-primary" aria-hidden="true" />
           {badge}
         </span>
@@ -334,7 +452,7 @@ function CodeBlock({
               type="button"
               aria-label={copied ? "Copied" : "Copy code"}
               onClick={onCopy}
-              className="flex items-center gap-1 px-1.5 text-[10px] text-muted-dim transition-colors hover:text-foreground"
+              className="flex items-center gap-1 px-1.5 text-[10px] text-muted transition-colors hover:text-foreground"
             >
               {copied ? (
                 <Check className="size-3 text-success" />
@@ -369,8 +487,9 @@ function highlightSql(code: string): Token[] {
   let last = 0;
   for (const match of code.matchAll(pattern)) {
     const index = match.index ?? 0;
-    if (index > last)
+    if (index > last) {
       tokens.push({ text: code.slice(last, index), className: "" });
+    }
     const [full, comment, string, number, word, operator] = match;
     if (comment !== undefined) {
       tokens.push({ text: full, className: "text-muted-dim italic" });
@@ -390,14 +509,15 @@ function highlightSql(code: string): Token[] {
     }
     last = index + full.length;
   }
-  if (last < code.length)
+  if (last < code.length) {
     tokens.push({ text: code.slice(last), className: "" });
+  }
   return tokens;
 }
 
 function InlineText({ text }: { text: string }): React.ReactElement {
   const parts = text
-    .split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
+    .split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g)
     .filter((part) => part.length > 0);
   return (
     <>
@@ -407,6 +527,13 @@ function InlineText({ text }: { text: string }): React.ReactElement {
             <strong key={index} className="font-semibold text-foreground">
               {part.slice(2, -2)}
             </strong>
+          );
+        }
+        if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+          return (
+            <em key={index} className="italic text-foreground/90">
+              {part.slice(1, -1)}
+            </em>
           );
         }
         if (part.startsWith("`") && part.endsWith("`")) {

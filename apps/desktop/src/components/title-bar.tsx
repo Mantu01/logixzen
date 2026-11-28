@@ -64,6 +64,7 @@ export function TitleBar() {
   return (
     <AppTopBar
       homeHref={homeHref}
+      showSettings={false}
       environmentLabel={connected ? "Desktop" : "Browser"}
       environmentTone={connected ? "success" : "warning"}
       draggable

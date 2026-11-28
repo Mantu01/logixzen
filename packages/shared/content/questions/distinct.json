@@ -12,8 +12,11 @@
       "Place it after SELECT"
     ],
     "solutionSql": "SELECT DISTINCT grade FROM students;",
-    "explanation": "DISTINCT removes duplicate values, showing each unique grade only once.",
-    "tags": ["distinct", "basics"],
+    "explanation": "`SELECT DISTINCT grade` collapses repeated grade strings across all student rows, returning one row per unique value (`Freshman`, `Sophomore`, `Senior`).\n\n**Example 1: Retrieve unique student grades:**\n\n```sql\nSELECT DISTINCT grade FROM students;\n```\n\n**Example 2: Sort unique grades alphabetically:**\n\n```sql\nSELECT DISTINCT grade FROM students ORDER BY grade ASC;\n```\n\n**Preview (`SELECT DISTINCT grade`):**\n\n| grade |\n| --- |\n| Freshman |\n| Sophomore |\n| Senior |",
+    "tags": [
+      "distinct",
+      "basics"
+    ],
     "points": 10,
     "validation": {
       "mode": "result-match",
@@ -23,7 +26,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -40,8 +45,11 @@
       "Table is teachers"
     ],
     "solutionSql": "SELECT DISTINCT department FROM teachers;",
-    "explanation": "DISTINCT returns only unique values from the specified column.",
-    "tags": ["distinct", "departments"],
+    "explanation": "Although `teachers` has 4 rows (`Dr. Smith`, `Prof. Johnson`, `Dr. Williams`, `Prof. Brown`), they belong to only 2 distinct departments: `Science` and `Humanities`.\n\n**Example 1: Unique departments from teachers:**\n\n```sql\nSELECT DISTINCT department FROM teachers;\n```\n\n**Example 2: Unique pairs of (department, subject):**\n\n```sql\nSELECT DISTINCT department, subject FROM teachers ORDER BY department, subject;\n```\n\n**Preview (`SELECT DISTINCT department`):**\n\n| department |\n| --- |\n| Science |\n| Humanities |",
+    "tags": [
+      "distinct",
+      "departments"
+    ],
     "points": 10,
     "validation": {
       "mode": "result-match",
@@ -51,7 +59,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -68,19 +78,49 @@
       "It works with SELECT"
     ],
     "solutionSql": "",
-    "explanation": "DISTINCT eliminates duplicate rows from the result set.",
-    "tags": ["distinct", "theory"],
+    "explanation": "`DISTINCT` applies across the entire column list in `SELECT` — removing duplicate row combinations. It never sorts results (`ORDER BY` does), limits rows (`LIMIT`), or combines tables (`JOIN`).\n\n**Example 1: Unique enrollment semesters across all 10 records:**\n\n```sql\nSELECT DISTINCT semester FROM enrollments;\n```\n\n**Example 2: Unique (semester, grade) combinations:**\n\n```sql\nSELECT DISTINCT semester, grade FROM enrollments ORDER BY semester, grade;\n```\n\n**Preview (`SELECT DISTINCT semester`):**\n\n| semester |\n| --- |\n| Fall 2023 |\n| Spring 2024 |",
+    "tags": [
+      "distinct",
+      "theory"
+    ],
     "points": 10,
     "options": [
-      { "id": "a", "text": "Removes duplicate rows" },
-      { "id": "b", "text": "Sorts results alphabetically" },
-      { "id": "c", "text": "Limits the number of rows" },
-      { "id": "d", "text": "Joins multiple tables" }
+      {
+        "id": "a",
+        "text": "Removes duplicate rows"
+      },
+      {
+        "id": "b",
+        "text": "Sorts results alphabetically"
+      },
+      {
+        "id": "c",
+        "text": "Limits the number of rows"
+      },
+      {
+        "id": "d",
+        "text": "Joins multiple tables"
+      }
     ],
     "correctOptionId": "a",
-    "validation": { "mode": "mcq" },
+    "validation": {
+      "mode": "mcq"
+    },
     "testCases": [
-      { "id": "tc-1", "expected": { "type": "literal", "columns": ["result"], "rows": [["correct"]] } }
+      {
+        "id": "tc-1",
+        "expected": {
+          "type": "literal",
+          "columns": [
+            "result"
+          ],
+          "rows": [
+            [
+              "correct"
+            ]
+          ]
+        }
+      }
     ]
   },
   {
@@ -96,8 +136,11 @@
       "Table is courses"
     ],
     "solutionSql": "SELECT DISTINCT title FROM courses;",
-    "explanation": "DISTINCT ensures each course title appears only once.",
-    "tags": ["distinct", "courses"],
+    "explanation": "Applying `SELECT DISTINCT title` ensures each course title appears at most once even if multiple sections or instructors ever offered identically named courses.\n\n**Example 1: Distinct course titles:**\n\n```sql\nSELECT DISTINCT title FROM courses;\n```\n\n**Example 2: Distinct teacher IDs actively assigned to courses:**\n\n```sql\nSELECT DISTINCT teacher_id FROM courses ORDER BY teacher_id;\n```\n\n**Preview (`SELECT DISTINCT title FROM courses`):**\n\n| title |\n| --- |\n| Algebra |\n| English Literature |\n| Physics |\n| World History |\n| Calculus |",
+    "tags": [
+      "distinct",
+      "courses"
+    ],
     "points": 10,
     "validation": {
       "mode": "result-match",
@@ -107,7 +150,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -117,17 +162,24 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict Distinct Grades",
-    "description": "What will this query return? SELECT COUNT(DISTINCT grade) FROM students;",
+    "description": "What will this query return? SELECT COUNT(DISTINCT grade) AS count FROM students;",
     "datasetId": "school",
     "hints": [
       "How many unique grades exist?",
       "Freshman, Sophomore, Senior = 3"
     ],
     "solutionSql": "",
-    "explanation": "There are 3 unique grades: Freshman, Sophomore, and Senior.",
-    "tags": ["distinct", "count"],
+    "explanation": "`COUNT(DISTINCT column)` first deduplicates the values in `grade` (`Freshman`, `Sophomore`, `Senior`) and then counts how many unique values remain (`3`), rather than counting all `5` student rows.\n\n**Example 1: Count unique grades:**\n\n```sql\nSELECT COUNT(DISTINCT grade) AS count FROM students;\n```\n\n**Example 2: Compare total students vs distinct grades:**\n\n```sql\nSELECT COUNT(*) AS total_rows, COUNT(DISTINCT grade) AS unique_grades FROM students;\n```\n\n**Preview (`COUNT(*)` vs `COUNT(DISTINCT grade)`):**\n\n| total_rows | unique_grades |\n| --- | --- |\n| 5 | 3 |",
+    "tags": [
+      "distinct",
+      "count"
+    ],
     "points": 15,
-    "expectedOutput": [{ "count": 3 }],
+    "expectedOutput": [
+      {
+        "count": 3
+      }
+    ],
     "validation": {
       "mode": "predict-output",
       "orderMatters": false
@@ -137,8 +189,14 @@
         "id": "tc-1",
         "expected": {
           "type": "literal",
-          "columns": ["count"],
-          "rows": [[3]]
+          "columns": [
+            "count"
+          ],
+          "rows": [
+            [
+              3
+            ]
+          ]
         }
       }
     ]
@@ -156,12 +214,21 @@
       "It goes right after SELECT"
     ],
     "solutionSql": "SELECT DISTINCT subject FROM teachers;",
-    "explanation": "DISTINCT keyword removes duplicate subject values.",
-    "tags": ["distinct", "fill-blank"],
+    "explanation": "Place `DISTINCT` right after `SELECT` and before the first column name so SQL deduplicates the returned values before sending the result set.\n\n**Example 1: Complete DISTINCT query:**\n\n```sql\nSELECT DISTINCT subject FROM teachers;\n```\n\n**Example 2: Count distinct subjects taught:**\n\n```sql\nSELECT COUNT(DISTINCT subject) AS unique_subjects FROM teachers;\n```\n\n**Preview (`SELECT DISTINCT subject`):**\n\n| subject |\n| --- |\n| Math |\n| English |\n| Science |\n| History |",
+    "tags": [
+      "distinct",
+      "fill-blank"
+    ],
     "points": 10,
     "blankTemplate": "SELECT ___ subject FROM teachers;",
-    "acceptedAnswers": { "0": ["DISTINCT"] },
-    "validation": { "mode": "fill-blank" }
+    "acceptedAnswers": {
+      "0": [
+        "DISTINCT"
+      ]
+    },
+    "validation": {
+      "mode": "fill-blank"
+    }
   },
   {
     "id": "distinct-007",
@@ -176,8 +243,11 @@
       "Not after the column"
     ],
     "solutionSql": "SELECT DISTINCT grade FROM students;",
-    "explanation": "DISTINCT must come immediately after SELECT, before the column name.",
-    "tags": ["debug", "distinct"],
+    "explanation": "In SQL grammar, `DISTINCT` is a modifier on the `SELECT` clause, not an individual column modifier. Putting `DISTINCT` after `grade` (`SELECT grade DISTINCT`) raises a syntax error; move it directly after `SELECT`.\n\n**Example 1: Valid keyword placement right after SELECT:**\n\n```sql\nSELECT DISTINCT grade FROM students;\n```\n\n**Example 2: Multi-column DISTINCT also takes keyword once after SELECT:**\n\n```sql\nSELECT DISTINCT grade, age FROM students ORDER BY grade, age;\n```\n\n**Preview (Fixed `SELECT DISTINCT grade`):**\n\n| grade |\n| --- |\n| Freshman |\n| Sophomore |\n| Senior |",
+    "tags": [
+      "debug",
+      "distinct"
+    ],
     "points": 15,
     "brokenQuery": "SELECT grade DISTINCT FROM students;",
     "validation": {
@@ -188,7 +258,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   },
@@ -205,8 +277,11 @@
       "Table is courses"
     ],
     "solutionSql": "SELECT DISTINCT credits FROM courses;",
-    "explanation": "DISTINCT shows only the unique credit values available.",
-    "tags": ["distinct", "credits"],
+    "explanation": "Although five courses exist (`3` and `4` credits), `SELECT DISTINCT credits` collapses them down to the two distinct credit tiers (`4` and `3`).\n\n**Example 1: Unique credit values across courses:**\n\n```sql\nSELECT DISTINCT credits FROM courses;\n```\n\n**Example 2: Unique credit values sorted ascending:**\n\n```sql\nSELECT DISTINCT credits FROM courses ORDER BY credits ASC;\n```\n\n**Preview (`SELECT DISTINCT credits FROM courses`):**\n\n| credits |\n| --- |\n| 4 |\n| 3 |",
+    "tags": [
+      "distinct",
+      "credits"
+    ],
     "points": 10,
     "validation": {
       "mode": "result-match",
@@ -216,7 +291,9 @@
     "testCases": [
       {
         "id": "tc-1",
-        "expected": { "type": "fromSolution" }
+        "expected": {
+          "type": "fromSolution"
+        }
       }
     ]
   }

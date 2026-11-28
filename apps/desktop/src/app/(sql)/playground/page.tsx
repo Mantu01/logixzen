@@ -548,7 +548,7 @@ function PlaygroundInner(): React.ReactElement {
             >
               <SelectTrigger
                 size="sm"
-                className="h-7 w-[88px] min-w-0 border-border px-1.5 text-[11px]"
+                className="h-7 min-w-[106px] max-w-[144px] border-border px-2 text-[11px]"
                 aria-label="Active engine"
               >
                 <SelectValue placeholder="Engine" />
@@ -605,7 +605,7 @@ function PlaygroundInner(): React.ReactElement {
           >
             <SelectTrigger
               size="sm"
-              className="h-7 min-w-[82px] flex-1 max-w-[136px] border-border px-1.5 text-[11px]"
+              className="h-7 min-w-[100px] flex-1 max-w-[180px] border-border px-2 text-[11px]"
               aria-label="Active learning database"
             >
               <SelectValue placeholder="Database" />

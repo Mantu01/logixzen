@@ -68,16 +68,23 @@ export function AiSettingsSection(): React.ReactElement {
     setSaving(true);
     setStatusMessage(null);
     try {
+      let hasKey = next.hasKey;
+      if (apiKeyDraft.trim().length > 0) {
+        await invokeAi<{ hasKey: boolean }>("key.set", { apiKey: apiKeyDraft.trim() });
+        setApiKeyDraft("");
+        hasKey = true;
+      }
       const saved = await invokeAi<AiConfigView>("config.set", {
         provider: next.provider,
         model: next.model,
         baseUrl: next.baseUrl,
         privacySettings: next.privacySettings,
       });
-      setConfig(saved);
-      setBaseUrlDraft(saved.baseUrl ?? "");
-      setStatusMessage("Saved assistant settings.");
-      return saved;
+      const updated = { ...saved, hasKey: saved.hasKey || hasKey };
+      setConfig(updated);
+      setBaseUrlDraft(updated.baseUrl ?? "");
+      setStatusMessage(hasKey && apiKeyDraft.trim().length > 0 ? "Saved settings and API key." : "Saved assistant settings.");
+      return updated;
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : String(error));
       return null;
