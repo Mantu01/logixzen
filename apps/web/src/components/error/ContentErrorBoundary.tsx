@@ -1,36 +1,47 @@
-'use client'
+"use client";
 
-import { type ReactNode } from 'react'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { AlertCircle, RefreshCw } from 'lucide-react'
+import type { ReactNode } from "react";
+import { AlertCircle, RefreshCw } from "lucide-react";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@logixzen/ui/components/ui/alert";
+import { Button } from "@logixzen/ui/components/ui/button";
 
 interface Props {
-  children: ReactNode
-  fallback?: ReactNode
+  children: ReactNode;
+  fallback?: ReactNode;
 }
 
 export function ContentErrorBoundary({ children }: Props): ReactNode {
-  return children
+  return children;
 }
 
-export function ContentErrorBoundaryFallback({ error, onRetry }: { error: Error | null; onRetry: () => void }): ReactNode {
+export function ContentErrorBoundaryFallback({
+  error,
+  onRetry,
+}: {
+  error: Error | null;
+  onRetry: () => void;
+}): ReactNode {
   return (
     <Alert variant="destructive" className="m-4">
-      <AlertCircle className="w-4 h-4" />
+      <AlertCircle />
       <AlertTitle>Content Loading Error</AlertTitle>
       <AlertDescription className="font-mono text-xs">
-        {error?.message ?? 'Unknown error'}
+        {error?.message ?? "Unknown error"}
       </AlertDescription>
       <Button
+        type="button"
         variant="outline"
-        size="sm"
+        size="xs"
         onClick={onRetry}
-        className="mt-3 h-7 text-xs font-mono gap-1.5"
+        className="mt-3 font-mono"
       >
-        <RefreshCw className="w-3 h-3" />
+        <RefreshCw data-icon="inline-start" />
         Retry
       </Button>
     </Alert>
-  )
+  );
 }

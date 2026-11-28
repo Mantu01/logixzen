@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { StatusDot } from "@/components/ui/status-chip";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { StatusDot } from "@logixzen/ui/components/ui/status-chip";
 import { FEATURE_FLAGS, type PlatformSnapshot } from "@/shared/engines";
 import { formatBytes } from "@/shared/format";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 
 interface EnvironmentSummaryProps {
   snapshot: PlatformSnapshot | null;

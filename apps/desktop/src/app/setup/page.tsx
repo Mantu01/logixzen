@@ -15,15 +15,15 @@ import {
   Loader2,
   ShieldAlert,
 } from "lucide-react";
-import { PageShell } from "@/components/app-shell/page-shell";
+import { PageShell } from "@logixzen/ui/components/page-header";
 import { EnvironmentSummary } from "@/components/app-shell/environment-summary";
-import { Button } from "@/components/ui/button";
-import { StatusChip, StatusDot } from "@/components/ui/status-chip";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { StatusChip, StatusDot } from "@logixzen/ui/components/ui/status-chip";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
+} from "@logixzen/ui/components/ui/tooltip";
 import { platformOf } from "@/shared/engine-catalog";
 import { formatBytes } from "@/shared/format";
 import {
@@ -39,7 +39,7 @@ import {
 } from "@/shared/engines";
 import { errorMessage, isJobFinished, waitForJob } from "@/lib/engine-jobs";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 
 type Step = "select" | "review" | "install" | "done";
 

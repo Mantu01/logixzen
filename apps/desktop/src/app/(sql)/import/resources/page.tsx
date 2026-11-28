@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeft, Check, Download, Loader2 } from "lucide-react";
-import { PageShell } from "@/components/app-shell/page-shell";
-import { Button } from "@/components/ui/button";
+import { PageShell } from "@logixzen/ui/components/page-header";
+import { Button } from "@logixzen/ui/components/ui/button";
 import { InstallReport } from "@/components/packs/install-report";
 import { usePackStore } from "@/stores/usePackStore";
 import {
@@ -15,7 +15,7 @@ import {
   installResource,
   type ResourceInstallResult,
 } from "@/lib/packs/install";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 
 const LEVEL_TONE: Record<OfficialResource["level"], string> = {
   Beginner: "border-success/40 text-success",

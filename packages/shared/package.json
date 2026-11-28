@@ -8,8 +8,8 @@
     "./sql-engine": "./src/sql-engine/index.ts",
     "./content": "./src/content/index.ts",
     "./content/loaders": "./src/content/loaders.ts",
-    "./design": "./src/design/index.ts",
     "./utils": "./src/utils/index.ts",
+    "./badges": "./src/badges/index.ts",
     "./practice": "./src/practice/index.ts"
   },
   "scripts": {

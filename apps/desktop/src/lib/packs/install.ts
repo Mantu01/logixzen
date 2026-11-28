@@ -1,7 +1,7 @@
 import type { Dataset } from "@logixzen/shared/content";
 import { ZERO_COUNTS } from "@/lib/categories";
 import { buildDatasetFromSql, dbNameFromSql } from "@/lib/dataset-from-sql";
-import { errorMessage } from "@/lib/utils";
+import { errorMessage } from "@logixzen/ui/lib/utils";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePackStore, type InstallOutcome } from "@/stores/usePackStore";
 import { fetchResourceFile, type OfficialResource } from "./official";

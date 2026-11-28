@@ -7,6 +7,7 @@ export interface SqlResult {
   rows: SqlRow[]
   rowsAffected: number
   error?: string
+  message?: string
   statementIndex: number
   isSelect: boolean
   executionTimeMs: number

@@ -1,212 +1,227 @@
-'use client'
+"use client";
 
-import { useState } from 'react'
-import { ChevronDown, ChevronRight, Columns as ColumnIcon, Key, Table as TableIcon, Upload } from 'lucide-react'
-import type { TableInfo, ColumnInfo } from '@logixzen/shared/sql-engine'
-import { useSqlStore } from '@/sql/useSqlStore'
-import { useSchemaStore } from '@/stores/useSchemaStore'
-import { PageHeader } from '@/components/PageHeader'
-import { ImportDialog } from '@/components/import/ImportDialog'
-import SchemaDiagram from '@/components/schema/SchemaDiagram'
-import { inferRelations } from '@/stores/useSchemaStore'
-
-interface TableNodeProps {
-  table: TableInfo
-  isActive: boolean
-  onSelect: (name: string) => void
-}
-
-function TableNode({ table, isActive, onSelect }: TableNodeProps) {
-  const [expanded, setExpanded] = useState(false)
-  return (
-    <div>
-      <button
-        onClick={() => { onSelect(table.name); setExpanded(p => !p) }}
-        className={`w-full flex items-center gap-1.5 px-2 py-1.5 text-xs font-mono hover-bg transition-fast ${isActive ? 'bg-active text-accent' : 'text-secondary'}`}
-      >
-        {expanded ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
-        <TableIcon size={12} className="opacity-70 shrink-0" />
-        <span className="truncate font-medium flex-1 text-left">{table.name}</span>
-        <span className="text-[9px] opacity-50">{table.columns.length}</span>
-      </button>
-      {expanded && (
-        <div className="ml-4 border-l border-border/50">
-          {table.columns.map(col => (
-            <div key={col.name} className="flex items-center gap-1.5 px-3 py-1 text-xs font-mono text-muted">
-              {col.primaryKey ? <Key size={10} className="text-warning shrink-0" /> : <ColumnIcon size={10} className="shrink-0" />}
-              <span className={col.primaryKey ? 'text-warning' : ''}>{col.name}</span>
-              <span className="ml-auto text-[9px] opacity-50">{col.type || 'TEXT'}</span>
-              {col.notNull && <span className="text-[8px] text-error/70">NOT NULL</span>}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
+import { useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Group,
+  Panel,
+  Separator,
+  usePanelRef,
+  type PanelSize,
+} from "react-resizable-panels";
+import {
+  Grid2x2,
+  Network,
+  PanelRight,
+  Play,
+  Upload,
+} from "lucide-react";
+import { PageShell } from "@logixzen/ui/components/page-header";
+import { SchemaPanel } from "@logixzen/ui/components/schema-panel";
+import { TableInspector } from "@logixzen/ui/components/table-inspector";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { cn } from "@logixzen/ui/lib/utils";
+import { ImportDialog } from "@/components/import/ImportDialog";
+import SchemaDiagram from "@/components/schema/SchemaDiagram";
+import { useSqlStore } from "@/sql/useSqlStore";
+import { inferRelations, useSchemaStore } from "@/stores/useSchemaStore";
 
 export function SchemaContent(): React.ReactElement {
-  const schema = useSqlStore(s => s.schema)
-  const selectedTable = useSchemaStore(s => s.selectedTable)
-  const searchQuery = useSchemaStore(s => s.searchQuery)
-  const setSelectedTable = useSchemaStore(s => s.setSelectedTable)
-  const setSearchQuery = useSchemaStore(s => s.setSearchQuery)
-  const toggleTable = useSchemaStore(s => s.toggleTable)
-  const activeTab = useSchemaStore(s => s.activeTab)
-  const setActiveTab = useSchemaStore(s => s.setActiveTab)
-  const [importOpen, setImportOpen] = useState(false)
+  const router = useRouter();
+  const schema = useSqlStore((s) => s.schema);
+  const selectedTable = useSchemaStore((s) => s.selectedTable);
+  const searchQuery = useSchemaStore((s) => s.searchQuery);
+  const setSelectedTable = useSchemaStore((s) => s.setSelectedTable);
+  const setSearchQuery = useSchemaStore((s) => s.setSearchQuery);
+  const activeTab = useSchemaStore((s) => s.activeTab);
+  const setActiveTab = useSchemaStore((s) => s.setActiveTab);
 
-  const filtered = schema?.filter(t =>
-    !searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())
-  ) ?? []
+  const [importOpen, setImportOpen] = useState(false);
+  const [schemaCollapsed, setSchemaCollapsed] = useState(false);
+  const [mobileSchemaOpen, setMobileSchemaOpen] = useState(false);
+  const schemaCollapsedRef = useRef(false);
+  const schemaPanelRef = usePanelRef();
 
-  const selectedTableInfo = schema?.find(t => t.name === selectedTable)
+  const tables = useMemo(() => schema ?? [], [schema]);
+  const relations = useMemo(() => inferRelations(tables), [tables]);
 
-  const relations = inferRelations(schema ?? [])
+  const effectiveTableName =
+    selectedTable && tables.some((t) => t.name === selectedTable)
+      ? selectedTable
+      : (tables[0]?.name ?? null);
 
-  const handleNavigateToPlayground = (name: string) => {
-    window.location.href = `/playground?sql=${encodeURIComponent(`SELECT * FROM "${name}"`)}`
-  }
+  const toggleSchemaPanel = (): void => {
+    const panel = schemaPanelRef.current;
+    if (!panel) {
+      setSchemaCollapsed((p) => !p);
+      return;
+    }
+    if (panel.isCollapsed()) {
+      panel.expand();
+      schemaCollapsedRef.current = false;
+      setSchemaCollapsed(false);
+    } else {
+      panel.collapse();
+      schemaCollapsedRef.current = true;
+      setSchemaCollapsed(true);
+    }
+  };
+
+  const handleRunSelect = (name: string): void => {
+    router.push(`/playground?sql=${encodeURIComponent(`SELECT * FROM "${name}"`)}`);
+  };
+
+  const mainView =
+    tables.length === 0 ? (
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <Network className="size-8 text-muted-dim" />
+        <div>
+          <p className="text-[13px] font-medium">No tables or database active</p>
+          <p className="mx-auto mt-1 max-w-sm text-[11.5px] text-muted-dim">
+            Import a schema file or open SQL Editor to initialize tables.
+          </p>
+        </div>
+      </div>
+    ) : activeTab === "diagram" ? (
+      <div className="flex h-full min-h-0 flex-1 flex-col bg-editor">
+        <SchemaDiagram tables={tables} relations={relations} />
+      </div>
+    ) : (
+      <TableInspector
+        tables={tables}
+        selected={effectiveTableName}
+        search={searchQuery}
+        onSearch={setSearchQuery}
+        onSelect={setSelectedTable}
+        headerAction={
+          effectiveTableName ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 shrink-0 border-border text-[10.5px]"
+              onClick={() => handleRunSelect(effectiveTableName)}
+            >
+              <Play data-icon="inline-start" />
+              SELECT *
+            </Button>
+          ) : null
+        }
+      />
+    );
 
   return (
-    <div className="flex flex-col h-full">
-      <PageHeader titleOverride="Schema" />
-      <div className="page-content flex flex-col overflow-hidden">
-        {/* Tabs */}
-        <div className="flex items-center gap-0 border-b border-border mb-4 shrink-0">
-          <button
-            onClick={() => setActiveTab('explorer')}
-            className={`px-4 py-2 text-xs font-mono border-b-2 transition-fast ${activeTab === 'explorer' ? 'border-accent text-accent' : 'border-transparent text-muted hover-text'}`}
-          >
-            Schema Explorer
-          </button>
-          <button
-            onClick={() => setActiveTab('diagram')}
-            className={`px-4 py-2 text-xs font-mono border-b-2 transition-fast ${activeTab === 'diagram' ? 'border-accent text-accent' : 'border-transparent text-muted hover-text'}`}
-          >
-            ER Diagram
-          </button>
-        </div>
-
-        {activeTab === 'explorer' ? (
-          <div className="flex-1 flex overflow-hidden rounded-sm border border-border">
-            {/* Sidebar */}
-            <div className="w-60 border-r border-border flex flex-col shrink-0 bg-primary">
-              <div className="p-2 border-b border-border">
-                <input
-                  type="text"
-                  placeholder="Search tables..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className="input input-sm w-full"
-                />
-              </div>
-              <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
-                {filtered.length === 0 ? (
-                  <div className="p-4 text-xs text-muted text-center font-mono">
-                    No tables loaded<br /><span className="text-[9px] opacity-60">Run a query in Playground first</span>
-                  </div>
-                ) : filtered.map(t => (
-                  <TableNode key={t.name} table={t} isActive={selectedTable === t.name} onSelect={(n) => { toggleTable(n); setSelectedTable(n) }} />
-                ))}
-              </div>
-            </div>
-
-            {/* Detail panel */}
-            <div className="flex-1 flex flex-col overflow-hidden bg-base">
-              {!selectedTableInfo ? (
-                <div className="flex-1 flex items-center justify-center">
-                  <div className="text-center">
-                    <TableIcon size={32} className="mx-auto mb-2 opacity-30 text-muted" />
-                    <p className="text-sm font-mono text-muted">Select a table to inspect</p>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="border-b border-border px-4 py-3 flex items-center justify-between bg-primary shrink-0">
-                    <div>
-                      <h2 className="font-mono text-sm font-semibold">{selectedTableInfo.name}</h2>
-                      <p className="text-xs text-muted mt-0.5">{selectedTableInfo.columns.length} columns</p>
-                    </div>
-                    <button onClick={() => handleNavigateToPlayground(selectedTableInfo.name)} className="btn btn-primary btn-sm">Run SELECT *</button>
-                  </div>
-                  <div className="flex-1 overflow-auto">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th className="w-10">#</th><th>Column</th><th>Type</th><th>Constraints</th><th>Description</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(searchQuery
-                          ? selectedTableInfo.columns.filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase()))
-                          : selectedTableInfo.columns
-                        ).map((col, idx) => (
-                          <tr key={col.name} className="transition-fast hover-bg">
-                            <td className="text-muted opacity-60">{idx + 1}</td>
-                            <td className="font-medium">
-                              <div className="flex items-center gap-1.5">
-                                {col.primaryKey && <Key size={11} className="text-warning shrink-0" />}
-                                <span>{col.name}</span>
-                              </div>
-                            </td>
-                            <td><span className="badge badge-muted">{col.type || 'TEXT'}</span></td>
-                            <td className="flex items-center gap-1">
-                              {col.notNull && <span className="badge badge-warning text-[9px]">NN</span>}
-                              {col.primaryKey && <span className="badge badge-success text-[9px]">PK</span>}
-                            </td>
-                            <td className="text-muted text-xs">-</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {selectedTableInfo.sampleRows.length > 0 && (
-                    <div className="border-t border-border shrink-0">
-                      <div className="px-4 py-2 bg-secondary border-b border-border font-mono text-xs font-semibold uppercase tracking-wider text-muted">
-                        Sample Data
-                      </div>
-                      <div className="overflow-auto max-h-40">
-                        <table className="data-table">
-                          <thead><tr>{selectedTableInfo.columns.map(c => <th key={c.name}>{c.name}</th>)}</tr></thead>
-                          <tbody>
-                            {selectedTableInfo.sampleRows.map((row, i) => (
-                              <tr key={i} className="transition-fast hover-bg">
-                                {selectedTableInfo.columns.map(c => (
-                                  <td key={c.name} className="max-w-[140px]">
-                                    {row[c.name] !== undefined && row[c.name] !== null
-                                      ? String(row[c.name])
-                                      : <span className="text-muted italic">null</span>}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-                </>
+    <PageShell
+      title="Schema"
+      subtitle={`SQLite WASM · ${tables.length} tables`}
+      actions={
+        <div className="flex items-center gap-1.5">
+          <div className="flex border border-border">
+            <button
+              type="button"
+              onClick={() => setActiveTab("diagram")}
+              aria-pressed={activeTab === "diagram"}
+              className={cn(
+                "flex h-7 items-center gap-1.5 px-2.5 text-[11.5px] transition-colors",
+                activeTab === "diagram"
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-dim hover:bg-surface-hover hover:text-foreground",
               )}
-            </div>
+            >
+              <Network className="size-3.5" />
+              ER diagram
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("explorer")}
+              aria-pressed={activeTab === "explorer"}
+              className={cn(
+                "flex h-7 items-center gap-1.5 px-2.5 text-[11.5px] transition-colors",
+                activeTab === "explorer"
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-dim hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              <Grid2x2 className="size-3.5" />
+              Tables
+            </button>
           </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 border-border text-[11px] md:hidden"
+            onClick={() => setMobileSchemaOpen((prev) => !prev)}
+          >
+            <PanelRight data-icon="inline-start" />
+            Tables
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setImportOpen(true)}
+          >
+            <Upload data-icon="inline-start" />
+            <span className="hidden sm:inline">Import</span>
+          </Button>
+        </div>
+      }
+      bodyClassName="flex flex-col overflow-hidden"
+    >
+      <div className="flex min-h-0 flex-1 flex-col md:hidden">
+        {mobileSchemaOpen ? (
+          <SchemaPanel
+            tables={tables}
+            activeTable={effectiveTableName}
+            onSelectTable={(name) => {
+              setSelectedTable(name);
+              setMobileSchemaOpen(false);
+            }}
+          />
         ) : (
-          <div className="flex flex-col flex-1 overflow-hidden">
-            <div className="flex items-center gap-2 mb-3 shrink-0">
-              <span className="text-xs font-mono text-muted">{schema?.length ?? 0} tables detected</span>
-              {relations.length > 0 && <span className="text-xs font-mono text-muted">· {relations.length} relationship{(relations.length !== 1 ? 's' : '')} inferred</span>}
-              <span className="text-xs font-mono text-muted opacity-40">Drag tables to rearrange · Relations auto-detected from _id columns</span>
-              <button className="btn btn-default btn-xs ml-auto" onClick={() => setImportOpen(true)}>
-                <Upload size={11} /> Import Schema
-              </button>
-            </div>
-            <div className="flex-1 overflow-hidden">
-              <SchemaDiagram tables={schema ?? []} relations={relations} />
-            </div>
-          </div>
+          mainView
         )}
       </div>
+
+      <div className="hidden min-h-0 flex-1 md:flex">
+        <Group orientation="horizontal" id="schema-split" className="h-full min-h-0">
+          <Panel id="canvas" minSize={300}>
+            <div className="flex h-full min-h-0">{mainView}</div>
+          </Panel>
+          <Separator className="w-px bg-border transition-colors hover:bg-primary/50" />
+          <Panel
+            id="schema"
+            panelRef={schemaPanelRef}
+            defaultSize={264}
+            minSize={210}
+            maxSize={380}
+            collapsible
+            collapsedSize={32}
+            onResize={(size: PanelSize) => {
+              const collapsed =
+                schemaPanelRef.current?.isCollapsed() ?? size.inPixels <= 40;
+              if (collapsed !== schemaCollapsedRef.current) {
+                schemaCollapsedRef.current = collapsed;
+                setSchemaCollapsed(collapsed);
+              }
+            }}
+          >
+            <SchemaPanel
+              side="right"
+              tables={tables}
+              activeTable={effectiveTableName}
+              onSelectTable={setSelectedTable}
+              collapsed={schemaCollapsed}
+              onToggleCollapsed={toggleSchemaPanel}
+            />
+          </Panel>
+        </Group>
+      </div>
+
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
-    </div>
-  )
+    </PageShell>
+  );
 }

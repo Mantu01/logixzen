@@ -6,22 +6,22 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
-  ChevronRight,
   Layers,
   Search,
   Sparkles,
 } from "lucide-react";
-import { PageShell } from "@/components/app-shell/page-shell";
+import { PageShell } from "@logixzen/ui/components/page-header";
+import { TopicRow } from "@logixzen/ui/components/topic-row";
 import { WorkspaceSwitcher } from "@/components/learn/WorkspaceSwitcher";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { Input } from "@logixzen/ui/components/ui/input";
 import { CategoriesSection } from "@/features/learn/categories";
 import { DEFAULT_WORKSPACE_ID, workspaceCategories } from "@/lib/categories";
 import { dialectLabel } from "@/shared/dialect-sql";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 
 type View = "categories" | "topics";
 
@@ -309,7 +309,18 @@ function LearnContent(): React.ReactElement {
 
             <div className="divide-y divide-border border border-border bg-surface">
               {visible.map((topic, index) => (
-                <TopicRow key={topic.id} topic={topic} index={index} />
+                <TopicRow
+                  key={topic.id}
+                  href={`/learn/topic?id=${topic.id}`}
+                  index={index}
+                  title={topic.title}
+                  description={topic.description}
+                  solved={topic.solved}
+                  total={topic.total}
+                  easy={topic.difficulties.get("easy") ?? 0}
+                  medium={topic.difficulties.get("medium") ?? 0}
+                  hard={topic.difficulties.get("hard") ?? 0}
+                />
               ))}
             </div>
           </div>
@@ -324,70 +335,5 @@ export default function LearnPage(): React.ReactElement {
     <Suspense fallback={null}>
       <LearnContent />
     </Suspense>
-  );
-}
-
-function TopicRow({
-  topic,
-  index,
-}: {
-  topic: {
-    id: string;
-    title: string;
-    description?: string;
-    total: number;
-    solved: number;
-    difficulties: Map<string, number>;
-  };
-  index: number;
-}): React.ReactElement {
-  const percent =
-    topic.total === 0 ? 0 : Math.round((topic.solved / topic.total) * 100);
-  const easy = topic.difficulties.get("easy") ?? 0;
-  const medium = topic.difficulties.get("medium") ?? 0;
-  const hard = topic.difficulties.get("hard") ?? 0;
-
-  return (
-    <Link
-      href={`/learn/topic?id=${topic.id}`}
-      className="group flex min-h-14 items-center gap-4 px-4 py-2.5 transition-colors hover:bg-surface-hover"
-    >
-      <span className="numeric w-6 shrink-0 font-mono text-[10px] text-muted-dim">
-        {String(index + 1).padStart(2, "0")}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-[13px] font-medium capitalize text-foreground">
-            {topic.title}
-          </span>
-        </div>
-        {topic.description ? (
-          <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-dim">
-            {topic.description}
-          </p>
-        ) : null}
-        <div className="numeric mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-dim">
-          <span>{topic.solved}/{topic.total} solved</span>
-          {easy > 0 ? <span className="text-success">{easy}E</span> : null}
-          {medium > 0 ? <span className="text-warning">{medium}M</span> : null}
-          {hard > 0 ? <span className="text-error">{hard}H</span> : null}
-        </div>
-      </div>
-      <div className="flex w-36 shrink-0 items-center gap-2">
-        <div className="h-1.5 flex-1 bg-surface-alt">
-          <div
-            className={cn(
-              "h-full transition-[width] duration-300",
-              percent === 100 ? "bg-success" : "bg-primary",
-            )}
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-        <span className="numeric w-9 text-right font-mono text-[10.5px] text-muted-dim">
-          {percent}%
-        </span>
-      </div>
-      <ChevronRight className="size-4 shrink-0 text-muted-dim opacity-0 transition-opacity group-hover:opacity-100" />
-    </Link>
   );
 }

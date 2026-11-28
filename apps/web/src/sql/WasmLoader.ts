@@ -1,16 +1,34 @@
-let sqlJsPromise: Promise<import('sql.js').SqlJsStatic> | null = null
+import type { SqlJsStatic } from "sql.js";
 
-export async function loadSqlWasm(): Promise<import('sql.js').SqlJsStatic> {
-  if (sqlJsPromise !== null) return sqlJsPromise
+type InitSqlJsFn = (config?: {
+  locateFile?: (file: string) => string;
+}) => Promise<SqlJsStatic>;
 
-  sqlJsPromise = (async (): Promise<import('sql.js').SqlJsStatic> => {
-    const initSqlJsModule = await import('sql.js')
-    const SQL = await initSqlJsModule.default
+let sqlJsPromise: Promise<SqlJsStatic> | null = null;
 
-    await SQL()
+export async function loadSqlWasm(): Promise<SqlJsStatic> {
+  if (sqlJsPromise !== null) return sqlJsPromise;
 
-    return SQL as unknown as import('sql.js').SqlJsStatic
-  })()
+  sqlJsPromise = (async (): Promise<SqlJsStatic> => {
+    const mod = await import("sql.js");
+    const candidate = mod.default as unknown;
+    const initFn = (
+      typeof candidate === "function"
+        ? candidate
+        : (candidate as { default?: InitSqlJsFn }).default
+    ) as InitSqlJsFn | undefined;
 
-  return sqlJsPromise
+    if (typeof initFn !== "function") {
+      throw new Error("Failed to resolve sql.js initializer");
+    }
+
+    return initFn({
+      locateFile: () => "/sql-wasm.wasm",
+    });
+  })().catch((err) => {
+    sqlJsPromise = null;
+    throw err;
+  });
+
+  return sqlJsPromise;
 }

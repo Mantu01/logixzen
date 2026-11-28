@@ -30,7 +30,8 @@
       "@logixzen/shared/sql-engine/resultComparator": ["../../packages/shared/src/sql-engine/resultComparator.ts"],
       "@logixzen/shared/sql-engine/types": ["../../packages/shared/src/sql-engine/types.ts"],
       "@logixzen/shared/content": ["../../packages/shared/src/content/index.ts"],
-      "@logixzen/shared/practice": ["../../packages/shared/src/practice/index.ts"]
+      "@logixzen/shared/practice": ["../../packages/shared/src/practice/index.ts"],
+      "@logixzen/ui/*": ["../../packages/ui/src/*"]
     }
   },
   "include": [

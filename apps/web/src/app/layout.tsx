@@ -1,40 +1,36 @@
-import type { Metadata } from 'next'
-import { Inter, JetBrains_Mono } from 'next/font/google'
-import { Providers } from '@/components/providers/Providers'
-import AppShell from '@/components/AppShell'
-import './globals.css'
-
-const inter = Inter({
-  subsets: ['latin'],
-  variable: '--font-sans',
-  display: 'swap',
-})
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  variable: '--font-mono',
-  display: 'swap',
-})
+import type { Metadata, Viewport } from "next";
+import { Providers } from "@/components/providers/Providers";
+import AppShell from "@/components/AppShell";
+import { cn } from "@logixzen/ui/lib/utils";
+import "./globals.css";
 
 export const metadata: Metadata = {
-  title: 'LogixZen — SQL Practice Platform',
-  description: 'Learn SQL interactively with offline-first practice',
-  manifest: '/manifest.json',
-  themeColor: '#22d3ee',
-}
+  title: "LogixZen — SQL Practice Platform",
+  description: "Learn SQL interactively with offline-first practice",
+  manifest: "/manifest.json",
+};
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export const viewport: Viewport = {
+  themeColor: "#0e7490",
+};
+
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning>
-      <head>
-        <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#22d3ee" />
-      </head>
-      <body className={`${inter.variable} ${jetbrainsMono.variable} font-sans min-h-screen antialiased bg-base text-primary`}>
+    <html
+      lang="en"
+      className={cn("dark h-full font-sans antialiased")}
+      data-theme="dark"
+      suppressHydrationWarning
+    >
+      <body className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
         <Providers>
           <AppShell>{children}</AppShell>
         </Providers>
       </body>
     </html>
-  )
+  );
 }

@@ -11,7 +11,8 @@
     "build:next": "next build --webpack",
     "build:electron": "tsc -p tsconfig.electron.json",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "@codemirror/lang-sql": "^6.10.0",
@@ -19,7 +20,8 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@lezer/highlight": "^1.2.5",
-    "@logixzen/shared": "file:..\\..\\packages\\shared",
+    "@logixzen/shared": "workspace:*",
+    "@logixzen/ui": "workspace:*",
     "@uiw/react-codemirror": "^4.25.12",
     "@xyflow/react": "^12.12.1",
     "class-variance-authority": "^0.7.1",

@@ -9,9 +9,9 @@ import type {
   InstallationRecord,
 } from "@/shared/engines";
 import { dialectLabel } from "@/shared/dialect-sql";
-import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/app-shell/panel";
-import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { Panel } from "@logixzen/ui/components/panel";
+import { StatusChip, type StatusTone } from "@logixzen/ui/components/ui/status-chip";
 import {
   Select,
   SelectContent,
@@ -19,14 +19,14 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@logixzen/ui/components/ui/select";
 import { statusLabel } from "@/lib/engine-status";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+} from "@logixzen/ui/components/ui/tooltip";
+import { cn } from "@logixzen/ui/lib/utils";
 
 interface ActiveConnectionCardProps {
   activeOptionId: EngineOptionId | null;

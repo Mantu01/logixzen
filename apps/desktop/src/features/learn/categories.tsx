@@ -12,9 +12,9 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { Checkbox } from "@logixzen/ui/components/ui/checkbox";
+import { Input } from "@logixzen/ui/components/ui/input";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,7 +24,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+} from "@logixzen/ui/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -32,12 +32,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@logixzen/ui/components/ui/dialog";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
+} from "@logixzen/ui/components/ui/tooltip";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import {
@@ -47,7 +47,7 @@ import {
   workspaceCategories,
   type QuestionCategory,
 } from "@/lib/categories";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 
 interface CategoryRow {
   category: QuestionCategory | null;

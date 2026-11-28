@@ -15,14 +15,14 @@ import {
   Network,
   Plus,
   RotateCcw,
-  Search,
   Trash2,
 } from "lucide-react";
 import type { Dataset } from "@logixzen/shared/content";
 import type { TableInfo } from "@/shared/desktop-api";
 import { parseCreateDatabase, splitSqlStatements } from "@/shared/sql";
-import { PageShell } from "@/components/app-shell/page-shell";
-import { Button } from "@/components/ui/button";
+import { PageShell } from "@logixzen/ui/components/page-header";
+import { TableInspector } from "@logixzen/ui/components/table-inspector";
+import { Button } from "@logixzen/ui/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,20 +33,19 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { Input } from "@/components/ui/input";
+} from "@logixzen/ui/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
+} from "@logixzen/ui/components/ui/dialog";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
+} from "@logixzen/ui/components/ui/tooltip";
 import { SchemaPanel } from "@/components/playground/SchemaPanel";
 import { useEnsureActiveDataset } from "@/hooks/use-ensure-active-dataset";
 import { usePackStore } from "@/stores/usePackStore";
@@ -58,7 +57,7 @@ import {
   tablesFromDataset,
 } from "@/lib/dataset-from-sql";
 import { dialectLabel } from "@/lib/sql-editor";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 
 const SqlCodeEditor = dynamic(
   () =>
@@ -351,156 +350,6 @@ function EmptyDatabases(): React.ReactElement {
           Select a database from the Schema sidebar, import a pack from the
           Data Hub, or create one using New database.
         </p>
-      </div>
-    </div>
-  );
-}
-
-function TableInspector({
-  tables,
-  selected,
-  search,
-  onSearch,
-  onSelect,
-}: {
-  tables: TableInfo[];
-  selected: string | null;
-  search: string;
-  onSearch: (value: string) => void;
-  onSelect: (name: string) => void;
-}): React.ReactElement {
-  const term = search.trim().toLowerCase();
-  const visible =
-    term === ""
-      ? tables
-      : tables.filter((table) => table.name.toLowerCase().includes(term));
-  const current =
-    tables.find((table) => table.name === selected) ?? visible[0] ?? null;
-
-  if (!current) {
-    return (
-      <div className="flex min-w-0 flex-1 items-center justify-center text-[12px] text-muted-dim">
-        No tables match
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
-        <Search className="size-3 text-muted-dim" />
-        <Input
-          value={search}
-          onChange={(event) => onSearch(event.target.value)}
-          placeholder="Filter tables"
-          aria-label="Filter tables"
-          className="h-6 w-48 bg-transparent px-1 text-[11.5px]"
-        />
-        <div className="ml-auto flex items-center gap-1">
-          {visible.slice(0, 12).map((table) => (
-            <button
-              key={table.name}
-              type="button"
-              onClick={() => onSelect(table.name)}
-              className={cn(
-                "h-6 border px-2 font-mono text-[10.5px] transition-colors",
-                table.name === current.name
-                  ? "border-primary/50 bg-primary/10 text-foreground"
-                  : "border-border text-muted-dim hover:text-foreground",
-              )}
-            >
-              {table.name}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div className="mx-auto flex max-w-3xl flex-col gap-5">
-          <div>
-            <h2 className="font-mono text-[15px] font-semibold">
-              {current.name}
-            </h2>
-            {current.primaryKey && current.primaryKey.length > 0 ? (
-              <p className="mt-0.5 font-mono text-[11px] text-muted-dim">
-                primary key: {current.primaryKey.join(", ")}
-              </p>
-            ) : null}
-          </div>
-
-          <section>
-            <div className="section-label mb-1.5">Columns</div>
-            <div className="border border-border">
-              {current.columns.map((column, index) => {
-                const fk = current.foreignKeys.find(
-                  (relation) => relation.from === column.name,
-                );
-                return (
-                  <div
-                    key={column.name}
-                    className={cn(
-                      "flex h-8 items-center gap-3 px-3 font-mono text-[11.5px]",
-                      index % 2 === 1 && "bg-surface-alt/60",
-                    )}
-                  >
-                    <span className="w-44 truncate font-medium">
-                      {column.name}
-                    </span>
-                    <span className="text-muted-dim">{column.type}</span>
-                    <span className="text-[9.5px] uppercase text-muted-dim">
-                      {column.primaryKey ? "PK" : ""}{" "}
-                      {column.notNull ? "NOT NULL" : ""}
-                    </span>
-                    {fk ? (
-                      <span className="ml-auto text-[10.5px] text-primary">
-                        → {fk.table}.{fk.to}
-                      </span>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {current.sampleRows.length > 0 ? (
-            <section>
-              <div className="section-label mb-1.5">Sample rows</div>
-              <div className="overflow-x-auto border border-border">
-                <table className="w-full font-mono text-[11px]">
-                  <thead>
-                    <tr className="border-b border-border bg-surface-alt">
-                      {current.columns.map((column) => (
-                        <th
-                          key={column.name}
-                          className="px-2.5 py-1.5 text-left font-medium text-muted-dim"
-                        >
-                          {column.name}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {current.sampleRows.map((row, index) => (
-                      <tr
-                        key={index}
-                        className="border-b border-border/60 last:border-0"
-                      >
-                        {current.columns.map((column) => (
-                          <td key={column.name} className="px-2.5 py-1.5">
-                            {row[column.name] === null ? (
-                              <span className="text-muted-dim">NULL</span>
-                            ) : (
-                              String(row[column.name] ?? "")
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          ) : null}
-        </div>
       </div>
     </div>
   );

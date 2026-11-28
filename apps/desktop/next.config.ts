@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "export",
-  transpilePackages: ["@logixzen/shared"],
+  transpilePackages: ["@logixzen/shared", "@logixzen/ui"],
   trailingSlash: false,
   images: {
     unoptimized: true,

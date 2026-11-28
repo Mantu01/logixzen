@@ -10,7 +10,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@logixzen/ui/components/ui/select";
 
 export function WorkspaceSwitcher({
   className,

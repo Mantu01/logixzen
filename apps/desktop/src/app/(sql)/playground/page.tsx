@@ -18,8 +18,8 @@ import {
   type PanelSize,
 } from "react-resizable-panels";
 import {
+  Database,
   Download,
-  FileCode2,
   FolderOpen,
   Loader2,
   Plus,
@@ -28,13 +28,13 @@ import {
 import dynamic from "next/dynamic";
 import type { SqlResult } from "@/shared/desktop-api";
 import { SchemaPanel } from "@/components/playground/SchemaPanel";
-import { PlaygroundResultPanel } from "@/components/playground/ResultPanel";
+import { PlaygroundResultPanel } from "@logixzen/ui/components/result-panel";
 import {
   HistoryDialog,
   RunButton,
   SnippetsDialog,
 } from "@/components/playground/tool-dialogs";
-import { Button } from "@/components/ui/button";
+import { Button } from "@logixzen/ui/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -44,14 +44,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+} from "@logixzen/ui/components/ui/alert-dialog";
 import {
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@logixzen/ui/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -59,12 +59,12 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@logixzen/ui/components/ui/select";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
+} from "@logixzen/ui/components/ui/tooltip";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { useQueryHistoryStore } from "@/stores/useQueryHistoryStore";
@@ -74,7 +74,7 @@ import { exportToCsv, exportToJson } from "@/lib/exportUtils";
 import { saveTextFile, saveTextFileAs } from "@/lib/save-file";
 import { useEnsureActiveDataset } from "@/hooks/use-ensure-active-dataset";
 import { useFontZoom } from "@/hooks/use-font-zoom";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 import { dialectLabel, tableMapFrom } from "@/lib/sql-editor";
 import { filterDatasetsForEngine } from "@/lib/dataset-from-sql";
 import { ENGINE_CATALOG } from "@/shared/engine-catalog";
@@ -755,6 +755,7 @@ function PlaygroundInner(): React.ReactElement {
                         isLoading={isLoading}
                         fontSize={resultFontSize}
                         collapsed={resultsCollapsed}
+                        collapseShortcut="Ctrl+J"
                         onToggleCollapse={toggleResultsPanel}
                         onExportCsv={() => void download("csv")}
                         onExportJson={() => void download("json")}
@@ -882,7 +883,7 @@ function EmptyEditorState({
     <div className="flex h-full w-full items-center justify-center bg-editor p-6">
       <div className="flex max-w-sm flex-col items-center gap-4 border border-border bg-surface px-8 py-8 text-center">
         <span className="flex size-10 items-center justify-center border border-border bg-surface-alt text-muted-dim">
-          <FileCode2 className="size-5" />
+          <Database className="size-5" />
         </span>
         <div className="flex flex-col gap-1">
           <h2 className="text-[14px] font-semibold text-foreground">
@@ -980,7 +981,7 @@ function EditorTabStrip({
               >
                 {isEditing ? (
                   <div className="flex flex-1 items-center gap-1.5 px-2">
-                    <FileCode2
+                    <Database
                       className={cn(
                         "size-3.5 shrink-0",
                         active ? "text-primary" : "text-muted-dim",
@@ -1014,7 +1015,7 @@ function EditorTabStrip({
                     }}
                     className="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-1 text-left"
                   >
-                    <FileCode2
+                    <Database
                       className={cn(
                         "size-3.5 shrink-0 transition-colors",
                         active

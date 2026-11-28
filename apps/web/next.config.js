@@ -1,6 +1,13 @@
-/** @type {import('next').NextConfig} */
 const nextConfig = {
-  transpilePackages: ['@logixzen/shared'],
+  transpilePackages: ["@logixzen/shared", "@logixzen/ui"],
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
+      },
+    },
+  },
 };
 
-export default nextConfig;
+module.exports = nextConfig;

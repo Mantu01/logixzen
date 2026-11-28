@@ -14,9 +14,9 @@ import type {
   PlatformSnapshot,
   ProgressEvent,
 } from "@/shared/engines";
-import { PageShell } from "@/components/app-shell/page-shell";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PageShell } from "@logixzen/ui/components/page-header";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { Skeleton } from "@logixzen/ui/components/ui/skeleton";
 import { EnvironmentSummary } from "@/components/app-shell/environment-summary";
 import { MaintenanceProgress } from "@/components/databases/maintenance-progress";
 import { ActiveConnectionCard } from "@/components/databases/active-connection-card";
@@ -31,7 +31,7 @@ import { DeleteDataDialog } from "@/components/databases/delete-data-dialog";
 import { EngineDetailsDialog } from "@/components/databases/engine-details-dialog";
 import { ContainerLogsDialog } from "@/components/databases/container-logs-dialog";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 import {
   errorMessage,
   isJobFinished,

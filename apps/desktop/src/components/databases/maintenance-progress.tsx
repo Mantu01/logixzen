@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AlertCircle, AlertTriangle } from "lucide-react";
 import type { Job } from "@/shared/engines";
-import { Button } from "@/components/ui/button";
+import { Button } from "@logixzen/ui/components/ui/button";
 import { JobProgressBar, JobStageList } from "@/components/jobs/job-stages";
 
 interface MaintenanceProgressProps {

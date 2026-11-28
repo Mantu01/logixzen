@@ -2,8 +2,18 @@
 
 import { useState } from "react";
 import { AlertOctagon } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@logixzen/ui/components/ui/alert-dialog";
+import { Field, FieldLabel } from "@logixzen/ui/components/ui/field";
+import { Input } from "@logixzen/ui/components/ui/input";
 
 interface DeleteDataDialogProps {
   engineName: string;
@@ -21,11 +31,8 @@ export function DeleteDataDialog({
   onConfirm,
   onCancel,
   isExecuting = false,
-}: DeleteDataDialogProps): React.ReactElement | null {
+}: DeleteDataDialogProps): React.ReactElement {
   const [inputVal, setInputVal] = useState("");
-
-  if (!isOpen) return null;
-
   const matches = inputVal.trim() === CONFIRMATION_PHRASE;
 
   const handleClose = (): void => {
@@ -40,77 +47,58 @@ export function DeleteDataDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="delete-data-title"
-        className="flex w-full max-w-md flex-col gap-4 border border-destructive/50 bg-surface p-5 text-[12px] shadow-lg"
-      >
-        <div className="flex items-start gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center border border-destructive/30 bg-destructive/10 text-destructive">
-            <AlertOctagon className="size-4" />
+    <AlertDialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
+      <AlertDialogContent className="border-destructive/50">
+        <AlertDialogHeader>
+          <div className="flex items-start gap-3 text-left">
+            <span className="flex size-8 shrink-0 items-center justify-center border border-destructive/30 bg-destructive/10 text-destructive">
+              <AlertOctagon className="size-4" />
+            </span>
+            <div className="flex flex-col gap-1">
+              <AlertDialogTitle>
+                Permanently Delete {engineName} Data?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                This will permanently delete the practice database and any
+                learner-created tables or records for this engine. This action
+                cannot be undone.
+              </AlertDialogDescription>
+            </div>
           </div>
-          <div>
-            <h3
-              id="delete-data-title"
-              className="text-[13.5px] font-semibold text-foreground"
-            >
-              Permanently Delete {engineName} Data?
-            </h3>
-            <p className="mt-1 text-[11.5px] text-muted leading-relaxed">
-              This will permanently delete the practice database and any
-              learner-created tables or records for this engine. This action
-              cannot be undone.
-            </p>
-          </div>
-        </div>
+        </AlertDialogHeader>
 
-        <div className="flex flex-col gap-1.5 pt-1">
-          <label
-            htmlFor="confirm-input"
-            className="block text-[11px] text-muted"
-          >
+        <Field>
+          <FieldLabel htmlFor="confirm-input" className="text-[11px] text-muted">
             Type{" "}
             <span className="font-mono font-semibold text-destructive">
               {CONFIRMATION_PHRASE}
             </span>{" "}
             to confirm data deletion:
-          </label>
+          </FieldLabel>
           <Input
             id="confirm-input"
             type="text"
             value={inputVal}
             onChange={(e) => setInputVal(e.target.value)}
             placeholder={CONFIRMATION_PHRASE}
-            className="border-border font-mono text-[12px] h-8.5"
+            className="font-mono text-[12px]"
             autoFocus
           />
-        </div>
+        </Field>
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleClose}
-            disabled={isExecuting}
-            className="border-border h-8 text-[11.5px]"
-          >
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={handleClose} disabled={isExecuting}>
             Cancel
-          </Button>
-          <Button
-            type="button"
+          </AlertDialogCancel>
+          <AlertDialogAction
             variant="destructive"
-            size="sm"
-            onClick={handleConfirm}
+            onClick={() => void handleConfirm()}
             disabled={!matches || isExecuting}
-            className="h-8 text-[11.5px] font-medium"
           >
             {isExecuting ? "Deleting..." : "Permanently Delete Data"}
-          </Button>
-        </div>
-      </div>
-    </div>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

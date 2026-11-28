@@ -1,7 +1,16 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@logixzen/ui/components/ui/alert-dialog";
 
 export type ConfirmActionType = "reset" | "uninstall";
 
@@ -21,9 +30,7 @@ export function ConfirmActionDialog({
   onConfirm,
   onCancel,
   isExecuting = false,
-}: ConfirmActionDialogProps): React.ReactElement | null {
-  if (!isOpen) return null;
-
+}: ConfirmActionDialogProps): React.ReactElement {
   const isReset = type === "reset";
   const title = isReset
     ? `Reset ${engineName} Practice Database?`
@@ -35,56 +42,34 @@ export function ConfirmActionDialog({
   const confirmLabel = isReset
     ? "Reset Practice Database"
     : "Uninstall Engine (Keep Data)";
-  const confirmVariant = isReset ? "default" : "destructive";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-action-title"
-        className="flex w-full max-w-md flex-col gap-4 border border-border bg-surface p-5 text-[12px] shadow-lg"
-      >
-        <div className="flex items-start gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center border border-warning/30 bg-warning/10 text-warning">
-            <AlertTriangle className="size-4" />
+    <AlertDialog open={isOpen} onOpenChange={(open) => !open && onCancel()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <div className="flex items-start gap-3 text-left">
+            <span className="flex size-8 shrink-0 items-center justify-center border border-warning/30 bg-warning/10 text-warning">
+              <AlertTriangle className="size-4" />
+            </span>
+            <div className="flex flex-col gap-1">
+              <AlertDialogTitle>{title}</AlertDialogTitle>
+              <AlertDialogDescription>{description}</AlertDialogDescription>
+            </div>
           </div>
-          <div>
-            <h3
-              id="confirm-action-title"
-              className="text-[13.5px] font-semibold text-foreground"
-            >
-              {title}
-            </h3>
-            <p className="mt-1 text-[11.5px] text-muted leading-relaxed">
-              {description}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onCancel}
-            disabled={isExecuting}
-            className="border-border h-8 text-[11.5px]"
-          >
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={onCancel} disabled={isExecuting}>
             Cancel
-          </Button>
-          <Button
-            type="button"
-            variant={confirmVariant}
-            size="sm"
+          </AlertDialogCancel>
+          <AlertDialogAction
+            variant={isReset ? "default" : "destructive"}
             onClick={() => void onConfirm()}
             disabled={isExecuting}
-            className="h-8 text-[11.5px] font-medium"
           >
             {isExecuting ? "Processing..." : confirmLabel}
-          </Button>
-        </div>
-      </div>
-    </div>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

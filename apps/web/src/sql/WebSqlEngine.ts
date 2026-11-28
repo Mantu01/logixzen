@@ -1,4 +1,3 @@
-// Web SQL Engine - SQLite via WASM
 import type { SqlResult, TableInfo, ColumnInfo, SqlRow } from '@logixzen/shared/sql-engine'
 import { splitStatements } from './statementSplitter'
 import { translateError, isSafeStatement } from './ErrorTranslator'
@@ -75,6 +74,7 @@ export class WebSqlEngine {
         columns: await this.getTableColumns(tableName),
         sampleRows: await this.getSampleRows(tableName, 5),
         primaryKey: await this.getPrimaryKey(tableName),
+        foreignKeys: await this.getForeignKeys(tableName),
       }))
     )
   }
@@ -139,6 +139,15 @@ export class WebSqlEngine {
       notNull: Boolean(row[3] as number),
       defaultValue: row[4],
       primaryKey: Boolean(row[5] as number),
+    }))
+  }
+
+  private async getForeignKeys(tableName: string): Promise<TableInfo['foreignKeys']> {
+    const result = this.db!.exec(`PRAGMA foreign_key_list("${tableName}")`)
+    return (result[0]?.values ?? []).map((row) => ({
+      table: row[2] as string,
+      from: row[3] as string,
+      to: row[4] as string,
     }))
   }
 

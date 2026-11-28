@@ -13,9 +13,9 @@ import {
   defaultContainerName,
   defaultVolumeName,
 } from "@/shared/engine-catalog";
-import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/app-shell/panel";
-import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { Panel } from "@logixzen/ui/components/panel";
+import { StatusChip, type StatusTone } from "@logixzen/ui/components/ui/status-chip";
 import { statusLabel } from "@/lib/engine-status";
 
 interface ContainerEnvironmentsSectionProps {

@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Check, ChevronLeft, Plus, Search, Trash2 } from "lucide-react";
-import { PageShell } from "@/components/app-shell/page-shell";
+import { PageShell } from "@logixzen/ui/components/page-header";
 import { WorkspaceSwitcher } from "@/components/learn/WorkspaceSwitcher";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { Input } from "@logixzen/ui/components/ui/input";
+import { Textarea } from "@logixzen/ui/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
+} from "@logixzen/ui/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -23,17 +23,17 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@logixzen/ui/components/ui/select";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
+} from "@logixzen/ui/components/ui/tooltip";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { dialectLabel } from "@/shared/dialect-sql";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 import {
   DEFAULT_WORKSPACE_ID,
   UNCATEGORIZED,

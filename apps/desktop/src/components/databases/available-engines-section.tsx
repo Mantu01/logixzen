@@ -8,9 +8,9 @@ import {
   type PlatformSnapshot,
 } from "@/shared/engines";
 import { platformOf } from "@/shared/engine-catalog";
-import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/app-shell/panel";
-import { StatusChip } from "@/components/ui/status-chip";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { Panel } from "@logixzen/ui/components/panel";
+import { StatusChip } from "@logixzen/ui/components/ui/status-chip";
 import { formatBytes } from "@/shared/format";
 import { methodLabel } from "@/lib/engine-status";
 

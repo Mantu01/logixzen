@@ -1,7 +1,8 @@
-import { BrowserWindow, Menu, Tray, app, nativeImage } from "electron";
+import { BrowserWindow, Menu, Tray, app, nativeImage, shell } from "electron";
 import { join } from "node:path";
 
 let tray: Tray | null = null;
+const DONATE_URL = "https://razorpay.me/@mantukumar9570";
 
 export function createTray(
   getWindow: () => BrowserWindow | null,
@@ -54,6 +55,13 @@ export function createTray(
           window?.show();
           window?.focus();
           onNavigate("/settings");
+        },
+      },
+      { type: "separator" },
+      {
+        label: "Donate (₹) — Razorpay",
+        click: () => {
+          void shell.openExternal(DONATE_URL);
         },
       },
       { type: "separator" },

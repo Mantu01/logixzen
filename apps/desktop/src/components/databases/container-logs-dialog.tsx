@@ -1,9 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Copy, RefreshCw, Terminal, X, Check } from "lucide-react";
+import { Check, Copy, RefreshCw, Terminal } from "lucide-react";
+import { Button } from "@logixzen/ui/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@logixzen/ui/components/ui/dialog";
+import { ScrollArea } from "@logixzen/ui/components/ui/scroll-area";
 import type { EngineOptionId } from "@/shared/engines";
-import { Button } from "@/components/ui/button";
 
 interface ContainerLogsDialogProps {
   optionId: EngineOptionId | null;
@@ -27,8 +35,9 @@ export function ContainerLogsDialog({
       if (
         typeof window === "undefined" ||
         !window.logixzen?.setup?.containerLogs
-      )
+      ) {
         return;
+      }
       try {
         const res = await window.logixzen.setup.containerLogs(optionId, 100);
         if (active && res.ok) {
@@ -49,8 +58,9 @@ export function ContainerLogsDialog({
       !optionId ||
       typeof window === "undefined" ||
       !window.logixzen?.setup?.containerLogs
-    )
+    ) {
       return;
+    }
     setLoading(true);
     try {
       const res = await window.logixzen.setup.containerLogs(optionId, 100);
@@ -62,7 +72,7 @@ export function ContainerLogsDialog({
     }
   };
 
-  if (!isOpen || !optionId) return null;
+  if (!optionId) return null;
 
   const handleCopy = async (): Promise<void> => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -73,85 +83,64 @@ export function ContainerLogsDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="container-logs-title"
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col gap-3 border border-border bg-surface p-5 text-[12px] shadow-lg"
-      >
-        <div className="flex items-center justify-between border-b border-border pb-3 shrink-0">
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[85vh] max-w-2xl gap-3">
+        <DialogHeader className="flex-row items-center justify-between border-b border-border pb-3 pr-8">
           <div className="flex items-center gap-2">
-            <Terminal className="size-4 text-primary shrink-0" />
-            <h3
-              id="container-logs-title"
-              className="text-[13.5px] font-semibold text-foreground"
-            >
+            <Terminal className="size-4 shrink-0 text-primary" />
+            <DialogTitle className="text-[13.5px]">
               Container Logs — {optionId}
-            </h3>
+            </DialogTitle>
           </div>
           <div className="flex items-center gap-1.5">
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              onClick={handleCopy}
-              className="border-border h-7 text-[11px] gap-1"
+              size="xs"
+              onClick={() => void handleCopy()}
             >
               {copied ? (
-                <Check className="size-3 text-success" />
+                <Check className="text-success" data-icon="inline-start" />
               ) : (
-                <Copy className="size-3" />
+                <Copy data-icon="inline-start" />
               )}
-              <span>{copied ? "Copied" : "Copy"}</span>
+              {copied ? "Copied" : "Copy"}
             </Button>
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size="xs"
               onClick={() => void fetchLogs()}
               disabled={loading}
-              className="border-border h-7 text-[11px] gap-1"
             >
               <RefreshCw
-                className={loading ? "size-3 animate-spin" : "size-3"}
+                className={loading ? "animate-spin" : undefined}
+                data-icon="inline-start"
               />
-              <span>Refresh</span>
+              Refresh
             </Button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close logs"
-              className="text-muted hover:text-foreground p-1 transition-colors ml-1"
-            >
-              <X className="size-4" />
-            </button>
           </div>
-        </div>
+        </DialogHeader>
 
-        <div className="flex-1 min-h-[300px] border border-border bg-black/80 p-3 font-mono text-[11px] text-green-400 overflow-y-auto whitespace-pre-wrap select-text leading-tight">
+        <ScrollArea className="h-[300px] border border-border bg-black/80 p-3 font-mono text-[11px] leading-tight text-green-400">
           {logs.length === 0 ? (
             <span className="text-muted">No log entries captured yet.</span>
           ) : (
-            logs.map((line, idx) => <div key={idx}>{line}</div>)
+            <pre className="whitespace-pre-wrap select-text">
+              {logs.join("\n")}
+            </pre>
           )}
-        </div>
+        </ScrollArea>
 
-        <div className="flex justify-between items-center pt-2 border-t border-border shrink-0 text-[11px] text-muted font-mono">
+        <DialogFooter className="items-center justify-between font-mono text-[11px] text-muted sm:justify-between">
           <span>
             Showing latest {logs.length} lines (passwords and tokens redacted)
           </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onClose}
-            className="border-border h-7 text-[11px]"
-          >
+          <Button type="button" variant="outline" size="xs" onClick={onClose}>
             Close
           </Button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

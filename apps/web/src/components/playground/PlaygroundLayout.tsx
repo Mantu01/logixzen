@@ -1,212 +1,547 @@
-'use client'
+"use client";
 
-import { useState } from 'react'
-import { Terminal, Database, History, Play, Square } from 'lucide-react'
-import SqlEditor from './SqlEditor'
-import ResultPanel from './ResultPanel'
-import SchemaPanel from './SchemaPanel'
-import QueryHistoryPanel from './QueryHistoryPanel'
-import SnippetPanel from './SnippetPanel'
-import { usePlaygroundStore } from '@/stores/usePlaygroundStore'
-import { useQueryHistoryStore } from '@/stores/useQueryHistoryStore'
-import { useSnippetsStore } from '@/stores/useSnippetsStore'
-import type { Snippet } from '@/stores/useSnippetsStore'
-import type { QueryHistoryItem } from '@/stores/useQueryHistoryStore'
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Group,
+  Panel,
+  Separator,
+  usePanelRef,
+  type PanelSize,
+} from "react-resizable-panels";
+import { Database, Eraser, PanelRight } from "lucide-react";
+import type { Dataset } from "@logixzen/shared/content";
+import {
+  HistoryDialog,
+  RunButton,
+  SnippetsDialog,
+} from "@logixzen/ui/components/playground-dialogs";
+import { PlaygroundResultPanel } from "@logixzen/ui/components/result-panel";
+import { SchemaPanel } from "@logixzen/ui/components/schema-panel";
+import { Button } from "@logixzen/ui/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@logixzen/ui/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@logixzen/ui/components/ui/select";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@logixzen/ui/components/ui/tooltip";
+import { cn } from "@logixzen/ui/lib/utils";
+import { SqlEditor } from "@/components/editor/SqlEditor";
+import SchemaDiagram from "@/components/schema/SchemaDiagram";
+import { downloadFile, exportToCsv, exportToJson } from "@/lib/exportUtils";
+import { useSqlStore } from "@/sql/useSqlStore";
+import { usePlaygroundStore } from "@/stores/usePlaygroundStore";
+import { useProgressStore } from "@/stores/useProgressStore";
+import { useQueryHistoryStore } from "@/stores/useQueryHistoryStore";
+import { inferRelations } from "@/stores/useSchemaStore";
+import { useSnippetsStore } from "@/stores/useSnippetsStore";
 
 interface PlaygroundLayoutProps {
-  initialSql?: string
-  onInit: () => Promise<void>
-  isLoading: boolean
-  error: string | null
-  isInitialized: boolean
+  initialSql?: string;
+  onInit: () => Promise<void>;
+  datasets: Dataset[];
+  selectedDatasetId: string;
+  onSelectDataset: (id: string) => Promise<void>;
+  isLoading: boolean;
+  error: string | null;
+  isInitialized: boolean;
 }
 
 export default function PlaygroundLayout({
   initialSql,
   onInit,
+  datasets,
+  selectedDatasetId,
+  onSelectDataset,
   isLoading,
   error,
   isInitialized,
 }: PlaygroundLayoutProps): React.ReactElement {
-  const [showSchema, setShowSchema] = useState(true)
-  const [schemaCollapsed, setSchemaCollapsed] = useState(false)
-  const [showBottom, setShowBottom] = useState(false)
-  const [historyCollapsed, setHistoryCollapsed] = useState(false)
-  const [snippetsCollapsed, setSnippetsCollapsed] = useState(false)
+  const [schemaCollapsed, setSchemaCollapsed] = useState(false);
+  const [resultsCollapsed, setResultsCollapsed] = useState(false);
+  const [diagramOpen, setDiagramOpen] = useState(false);
+  const [mobilePane, setMobilePane] = useState<"editor" | "schema">("editor");
+  const [resultIndex, setResultIndex] = useState(0);
 
-  const sql = usePlaygroundStore((s) => s.sql)
-  const setSql = usePlaygroundStore((s) => s.setSql)
-  const lastResult = usePlaygroundStore((s) => s.results)
-  const runQuery = usePlaygroundStore((s) => s.runQuery)
-  const reset = usePlaygroundStore((s) => s.reset)
+  const resultsPanelRef = usePanelRef();
+  const schemaPanelRef = usePanelRef();
+  const initializedRef = useRef(false);
 
-  const history = useQueryHistoryStore((s) => s.history)
-  const addToHistory = useQueryHistoryStore((s) => s.addToHistory)
-  const clearHistory = useQueryHistoryStore((s) => s.clearHistory)
+  const sql = usePlaygroundStore((s) => s.sql);
+  const setSql = usePlaygroundStore((s) => s.setSql);
+  const lastResult = usePlaygroundStore((s) => s.results);
+  const activeTable = usePlaygroundStore((s) => s.activeTable);
+  const setActiveTable = usePlaygroundStore((s) => s.setActiveTable);
+  const runQuery = usePlaygroundStore((s) => s.runQuery);
+  const reset = usePlaygroundStore((s) => s.reset);
+  const isRunning = usePlaygroundStore((s) => s.isRunning);
+  const playgroundError = usePlaygroundStore((s) => s.error);
 
-  const snippets = useSnippetsStore((s) => s.snippets)
-  const insertSnippet = useSnippetsStore((s) => s.insertSnippet)
-  const deleteSnippet = useSnippetsStore((s) => s.deleteSnippet)
-  const renameSnippet = useSnippetsStore((s) => s.renameSnippet)
+  const history = useQueryHistoryStore((s) => s.history);
+  const addToHistory = useQueryHistoryStore((s) => s.addToHistory);
+  const clearHistory = useQueryHistoryStore((s) => s.clearHistory);
 
-  // Load initial SQL into editor
-  useState(() => {
-    if (initialSql) setSql(initialSql)
-  })
+  const snippets = useSnippetsStore((s) => s.snippets);
+  const addSnippet = useSnippetsStore((s) => s.addSnippet);
+  const updateSnippet = useSnippetsStore((s) => s.updateSnippet);
+  const removeSnippet = useSnippetsStore((s) => s.removeSnippet);
 
-  // Initialize database
-  useState(() => {
-    void onInit()
-  })
+  const rawSchema = useSqlStore((s) => s.schema);
+  const schema = useMemo(() => rawSchema ?? [], [rawSchema]);
+  const editorFontSize = useProgressStore((s) => s.settings.editorFontSize);
 
-  const handleRun = async () => {
-    if (!sql.trim()) return
-    await runQuery()
-    // Add to history after query completes
-    const { results } = usePlaygroundStore.getState()
-    if (results?.[0]) {
-      addToHistory(sql, !results[0].error)
+  useEffect(() => {
+    if (initialSql) {
+      setSql(initialSql);
     }
-  }
+  }, [initialSql, setSql]);
 
-  const handleClear = () => {
-    setSql('')
-    reset()
-  }
+  useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    void onInit();
+  }, [onInit]);
 
-  const handleInsertSnippet = (snippet: Snippet) => {
-    setSql(snippet.sql)
-  }
+  const handleRun = useCallback(async () => {
+    if (!sql.trim()) return;
+    await runQuery();
+    setResultIndex(0);
+    const panel = resultsPanelRef.current;
+    if (panel?.isCollapsed()) {
+      panel.expand();
+      setResultsCollapsed(false);
+    }
+    const { results } = usePlaygroundStore.getState();
+    if (results[0]) {
+      addToHistory(sql, !results[0].error);
+    }
+  }, [sql, runQuery, addToHistory, resultsPanelRef]);
 
-  const handleReuseHistory = (query: string) => {
-    setSql(query)
-  }
+  const handleClear = (): void => {
+    setSql("");
+    reset();
+  };
+
+  const handleAddSnippet = useCallback(
+    (title: string, content: string) => {
+      const now = Date.now();
+      addSnippet({
+        id: `snippet-${now}`,
+        title,
+        sql: content,
+        createdAt: now,
+        updatedAt: now,
+      });
+    },
+    [addSnippet],
+  );
+
+  const toggleResultsPanel = useCallback((): void => {
+    const panel = resultsPanelRef.current;
+    if (!panel) return;
+    if (resultsCollapsed) panel.expand();
+    else panel.collapse();
+  }, [resultsPanelRef, resultsCollapsed]);
+
+  const toggleSchemaPanel = useCallback((): void => {
+    const panel = schemaPanelRef.current;
+    if (!panel) return;
+    if (schemaCollapsed) panel.expand();
+    else panel.collapse();
+  }, [schemaPanelRef, schemaCollapsed]);
+
+  const relations = useMemo(() => inferRelations(schema), [schema]);
+
+  const safeIndex =
+    lastResult.length > 0 && resultIndex < lastResult.length ? resultIndex : 0;
+  const currentResult = lastResult[safeIndex] ?? null;
+  const activeError =
+    currentResult?.error ??
+    (lastResult.length === 0 ? (playgroundError ?? error ?? undefined) : undefined);
+
+  const mappedDatabases = useMemo(
+    () =>
+      datasets.map((d) => ({
+        id: d.id,
+        name: d.name,
+        compatible: true,
+      })),
+    [datasets],
+  );
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Top bar */}
-      <div className="app-topbar">
-        <div className="logo-area">
-          <Terminal size={14} className="text-accent shrink-0" />
-          <span className="font-mono text-sm font-semibold">playground</span>
-        </div>
-        <div className="topbar-actions gap-1">
-          <button
-            onClick={handleRun}
-            disabled={!isInitialized || !sql.trim() || isLoading}
-            className="btn btn-primary btn-sm flex items-center gap-1.5"
-            title="Ctrl+Enter to run"
-          >
-            <Play size={12} />
-            {isLoading ? 'Running...' : 'Run'}
-          </button>
-          <button onClick={handleClear} className="btn btn-ghost btn-sm flex items-center gap-1.5">
-            <Square size={12} /> Clear
-          </button>
-          <button
-            onClick={() => setShowSchema(!showSchema)}
-            className={`btn btn-ghost btn-sm flex items-center gap-1.5 ${showSchema ? 'bg-active text-accent' : ''}`}
-            title="Toggle schema panel"
-          >
-            <Database size={12} /> Schema
-          </button>
-          <button
-            onClick={() => setShowBottom(!showBottom)}
-            className={`btn btn-ghost btn-sm flex items-center gap-1.5 ${showBottom ? 'bg-active text-accent' : ''}`}
-            title="Toggle bottom panels"
-          >
-            <History size={12} /> History
-          </button>
-        </div>
-      </div>
-
-      {/* Error display */}
-      {error && (
-        <div className="px-3 py-2 bg-error-dim border-b border-error text-xs font-mono text-error">
-          {error}
-        </div>
-      )}
-
-      {/* Editor + Results area */}
-      <div className="app-body flex-1 overflow-hidden">
-        {/* Schema panel */}
-        {showSchema && (
-          <div className={`${schemaCollapsed ? 'w-[52px]' : 'w-56'} border-r border-border shrink-0 bg-primary transition-all duration-200`}>
-            <SchemaPanel collapsed={schemaCollapsed} onToggleCollapse={() => setSchemaCollapsed(!schemaCollapsed)} />
-          </div>
-        )}
-
-        {/* Main content split */}
-        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-          {/* SQL Editor */}
-          <div className="flex-1 border-b border-border overflow-hidden min-h-0">
-            <div className="h-full flex flex-col">
-              <div className="px-3 py-1.5 border-b border-border bg-secondary flex items-center justify-between shrink-0">
-                <span className="text-xs font-mono font-semibold uppercase tracking-wider text-muted">SQL</span>
-                <span className="text-[10px] font-mono text-muted">{sql.split('\n').length} lines</span>
-              </div>
-              <div className="flex-1 overflow-hidden">
-                <SqlEditor value={sql} onChange={(v) => setSql(v ?? '')} onRun={handleRun} theme="vs-dark" />
-              </div>
-            </div>
+    <div className="flex h-full min-h-0 w-full flex-col bg-background">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-2 py-1 md:grid md:h-10 md:grid-cols-[minmax(0,7fr)_minmax(max-content,3fr)] md:gap-0 md:p-0">
+        <div className="flex min-w-0 items-center justify-between gap-2 bg-surface-alt/55 px-2 py-1 md:py-0">
+          <div className="flex h-7 items-center gap-1.5 border border-border bg-surface px-2.5 text-foreground shadow-[inset_0_2px_0_0_var(--primary)]">
+            <Database className="size-3.5 shrink-0 text-primary" />
+            <span className="truncate text-[11.5px] font-medium">
+              playground.sql
+            </span>
           </div>
 
-          {/* Results */}
-          <div className="flex-1 overflow-hidden min-h-0">
-            {lastResult !== null && lastResult.length > 0 ? (
-              <ResultPanel results={lastResult} />
-            ) : (
-              <div className="h-full flex items-center justify-center bg-base">
-                <div className="text-center">
-                  <Terminal size={24} className="mx-auto mb-2 opacity-30 text-muted" />
-                  <p className="text-sm font-mono text-muted">No query executed</p>
-                  <p className="text-xs font-mono text-muted mt-1 opacity-60">Type SQL and press Run or Ctrl+Enter</p>
-                </div>
-              </div>
-            )}
+          <div className="flex items-center gap-1 md:hidden">
+            {(["editor", "schema"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setMobilePane(tab)}
+                className={cn(
+                  "h-6 border px-2 text-[11px] capitalize",
+                  mobilePane === tab
+                    ? "border-primary/40 bg-accent text-accent-foreground"
+                    : "border-border text-muted-dim",
+                )}
+              >
+                {tab}
+              </button>
+            ))}
           </div>
+        </div>
 
-          {/* Bottom collapsible panels */}
-          {showBottom && (
-            <div className="h-48 border-t border-border bg-primary shrink-0 overflow-hidden">
-              <div className="flex h-full">
-                <div className="flex-1 flex flex-col min-w-0 border-r border-border">
-                  <QueryHistoryPanel
-                    history={history}
-                    onReuse={handleReuseHistory}
-                    onClear={clearHistory}
-                    collapsed={historyCollapsed}
-                    onToggleCollapse={() => setHistoryCollapsed(!historyCollapsed)}
-                  />
-                </div>
-                <div className="flex-1 flex flex-col min-w-0">
-                  <SnippetPanel
-                    snippets={snippets}
-                    onInsert={handleInsertSnippet}
-                    onDelete={deleteSnippet}
-                    onRename={renameSnippet}
-                    collapsed={snippetsCollapsed}
-                    onToggleCollapse={() => setSnippetsCollapsed(!snippetsCollapsed)}
-                  />
-                </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-1 border-border bg-surface px-2 md:flex-nowrap md:border-l">
+          <RunButton
+            onClick={() => void handleRun()}
+            isLoading={isLoading || isRunning}
+            disabled={!isInitialized || sql.trim().length === 0}
+          />
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleClear}
+                className="h-7 shrink-0 border-border px-2 text-[11px] font-medium"
+              >
+                <Eraser data-icon="inline-start" />
+                Clear
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Clear query and results</TooltipContent>
+          </Tooltip>
+
+          <span className="mx-0.5 hidden h-4 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
+
+          {datasets.length > 0 ? (
+            <Select
+              value={selectedDatasetId}
+              onValueChange={(value) => void onSelectDataset(value)}
+            >
+              <SelectTrigger
+                size="sm"
+                className="h-7 min-w-[92px] max-w-[140px] border-border px-1.5 text-[11px]"
+                aria-label="Active dataset"
+              >
+                <SelectValue placeholder="Database" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {datasets.map((dataset) => (
+                    <SelectItem key={dataset.id} value={dataset.id}>
+                      {dataset.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          ) : (
+            <span className="hidden h-7 items-center border border-border bg-surface-alt px-2 font-mono text-[10px] uppercase tracking-wider text-muted sm:inline-flex">
+              SQLite WASM
+            </span>
+          )}
+
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="ER diagram"
+                  disabled={schema.length === 0}
+                  onClick={() => setDiagramOpen(true)}
+                >
+                  <DiagramIcon />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>ER diagram</TooltipContent>
+            </Tooltip>
+
+            <HistoryDialog
+              history={history}
+              onClear={clearHistory}
+              onPick={(picked) => setSql(picked)}
+            />
+            <SnippetsDialog
+              sql={sql}
+              snippets={snippets.map((s) => ({
+                id: s.id,
+                title: s.title,
+                sql: s.sql,
+              }))}
+              onSave={handleAddSnippet}
+              onCreate={handleAddSnippet}
+              onRename={(id, title) => updateSnippet(id, { title })}
+              onDelete={removeSnippet}
+              onPick={(picked) => setSql(picked)}
+            />
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Toggle schema panel"
+                  onClick={toggleSchemaPanel}
+                  className="hidden md:inline-flex"
+                >
+                  <PanelRight className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Toggle schema panel</TooltipContent>
+            </Tooltip>
+          </div>
+        </div>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <div className="hidden h-full min-h-0 md:flex">
+          <Group
+            id="web-playground-horizontal"
+            defaultLayout={{ editor: 72, schema: 28 }}
+            className="h-full min-h-0"
+          >
+            <Panel id="editor" defaultSize="72%" minSize="40%">
+              <Group
+                id="web-playground-vertical"
+                orientation="vertical"
+                className="h-full min-h-0"
+              >
+                <Panel id="query" minSize="20%">
+                  <div className="h-full min-h-0 overflow-hidden bg-editor">
+                    <SqlEditor
+                      value={sql}
+                      onChange={(v) => setSql(v ?? "")}
+                      onRun={() => void handleRun()}
+                    />
+                  </div>
+                </Panel>
+                <Separator className="h-px bg-border transition-colors hover:bg-primary/60" />
+                <Panel
+                  id="results"
+                  panelRef={resultsPanelRef}
+                  defaultSize="52%"
+                  minSize={130}
+                  maxSize="80%"
+                  collapsible
+                  collapsedSize={32}
+                  onResize={(size: PanelSize) => {
+                    const collapsed =
+                      resultsPanelRef.current?.isCollapsed() ??
+                      size.inPixels <= 40;
+                    setResultsCollapsed(collapsed);
+                  }}
+                >
+                  <div className="flex h-full min-h-0 flex-col bg-surface">
+                    {lastResult.length > 1 && !resultsCollapsed ? (
+                      <div className="flex h-7 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-surface-alt px-2">
+                        {lastResult.map((res, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setResultIndex(idx)}
+                            className={cn(
+                              "flex h-5 items-center gap-1.5 border px-2 font-mono text-[10px]",
+                              idx === safeIndex
+                                ? "border-primary/40 bg-accent text-accent-foreground"
+                                : "border-transparent text-muted-dim hover:text-foreground",
+                            )}
+                          >
+                            <span>Result {idx + 1}</span>
+                            {res.error ? (
+                              <span className="size-1.5 bg-error" />
+                            ) : null}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    <PlaygroundResultPanel
+                      result={currentResult}
+                      error={activeError}
+                      isLoading={isLoading || isRunning}
+                      fontSize={editorFontSize}
+                      collapsed={resultsCollapsed}
+                      onToggleCollapse={toggleResultsPanel}
+                      onCopy={(r) => {
+                        void navigator.clipboard.writeText(exportToCsv(r));
+                      }}
+                      onExportCsv={(r) =>
+                        downloadFile(exportToCsv(r), "results.csv")
+                      }
+                      onExportJson={(r) =>
+                        downloadFile(exportToJson(r), "results.json")
+                      }
+                    />
+                  </div>
+                </Panel>
+              </Group>
+            </Panel>
+
+            <Separator className="w-px bg-border transition-colors hover:bg-primary/60" />
+
+            <Panel
+              id="schema"
+              panelRef={schemaPanelRef}
+              defaultSize="28%"
+              minSize="16%"
+              collapsible
+              collapsedSize="4%"
+              onResize={(size: PanelSize) => {
+                const collapsed =
+                  schemaPanelRef.current?.isCollapsed() ??
+                  size.inPixels <= 44;
+                setSchemaCollapsed(collapsed);
+              }}
+            >
+              <SchemaPanel
+                tables={schema}
+                activeTable={activeTable ?? null}
+                onSelectTable={(name) => {
+                  setActiveTable(name);
+                  if (!sql.trim()) setSql(`SELECT * FROM "${name}" LIMIT 25;`);
+                }}
+                databases={mappedDatabases}
+                activeDatasetId={selectedDatasetId}
+                onSelectDatabase={(datasetId) => void onSelectDataset(datasetId)}
+                collapsed={schemaCollapsed}
+                onToggleCollapsed={toggleSchemaPanel}
+              />
+            </Panel>
+          </Group>
+        </div>
+
+        <div className="flex h-full min-h-0 flex-col md:hidden">
+          {mobilePane === "schema" ? (
+            <SchemaPanel
+              tables={schema}
+              activeTable={activeTable ?? null}
+              onSelectTable={(name) => {
+                setActiveTable(name);
+                if (!sql.trim()) setSql(`SELECT * FROM "${name}" LIMIT 25;`);
+                setMobilePane("editor");
+              }}
+              databases={mappedDatabases}
+              activeDatasetId={selectedDatasetId}
+              onSelectDatabase={(datasetId) => void onSelectDataset(datasetId)}
+            />
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-44 flex-1 border-b border-border bg-editor">
+                <SqlEditor
+                  value={sql}
+                  onChange={(v) => setSql(v ?? "")}
+                  onRun={() => void handleRun()}
+                />
+              </div>
+              <div className="min-h-44 flex-1 overflow-hidden">
+                <PlaygroundResultPanel
+                  result={currentResult}
+                  error={activeError}
+                  isLoading={isLoading || isRunning}
+                  fontSize={editorFontSize}
+                  onCopy={(r) => {
+                    void navigator.clipboard.writeText(exportToCsv(r));
+                  }}
+                  onExportCsv={(r) =>
+                    downloadFile(exportToCsv(r), "results.csv")
+                  }
+                  onExportJson={(r) =>
+                    downloadFile(exportToJson(r), "results.json")
+                  }
+                />
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Status bar */}
-      <div className="app-statusbar px-3 py-1 flex items-center gap-3 text-[10px] font-mono text-muted">
-        <span>{isInitialized ? 'Connected' : 'Not connected'}</span>
-        <span className="opacity-40">|</span>
-        <span>SQLite 3</span>
-        <span className="opacity-40">|</span>
-        <span>v0.2.0</span>
-        <span className="ml-auto flex items-center gap-2">
-          <span className="opacity-40">Ctrl+Enter</span>
-          <span className="opacity-40">Run</span>
-        </span>
-      </div>
+      <Dialog open={diagramOpen} onOpenChange={setDiagramOpen}>
+        <DialogContent
+          className="flex h-[82vh] max-w-5xl flex-col gap-0 p-0"
+          showCloseButton={false}
+        >
+          <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-alt px-4 py-2.5">
+            <div>
+              <DialogTitle className="text-[13px]">ER diagram</DialogTitle>
+              <DialogDescription className="text-[11px]">
+                {schema.length} tables · {relations.length} inferred relations
+              </DialogDescription>
+            </div>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" size="xs">
+                Close
+              </Button>
+            </DialogClose>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <SchemaDiagram tables={schema} relations={relations} />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
-  )
+  );
+}
+
+function DiagramIcon(): React.ReactElement {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect
+        x="1"
+        y="1.5"
+        width="5"
+        height="11"
+        stroke="currentColor"
+        strokeWidth="1.1"
+      />
+      <rect
+        x="8"
+        y="1.5"
+        width="5"
+        height="5"
+        stroke="currentColor"
+        strokeWidth="1.1"
+      />
+      <rect
+        x="8"
+        y="7.5"
+        width="5"
+        height="5"
+        stroke="currentColor"
+        strokeWidth="1.1"
+      />
+      <path d="M6 4h2M6 10h2" stroke="currentColor" strokeWidth="1.1" />
+    </svg>
+  );
 }

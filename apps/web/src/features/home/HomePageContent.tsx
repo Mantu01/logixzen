@@ -1,181 +1,221 @@
-'use client'
+"use client";
 
-import { loadQuestionsCached } from '@/lib/content/clientLoaders'
-import { TOPICS_META } from '@logixzen/shared/content'
-import { useProgressStore } from '@/stores/useProgressStore'
-import { Loader2, AlertCircle, CheckCircle2, BookOpen, Play, Flame, Award } from 'lucide-react'
-import { useState, useEffect } from 'react'
-import { PageHeader } from '@/components/PageHeader'
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  AlertCircle,
+  BookOpen,
+  ChevronRight,
+  Database,
+  Flame,
+  Layers,
+  Play,
+  Target,
+  Trophy,
+} from "lucide-react";
+import type { Question, Topic } from "@logixzen/shared/content";
+import { PageShell } from "@logixzen/ui/components/page-header";
+import { StatTile } from "@logixzen/ui/components/stat-tile";
+import { TopicRow } from "@logixzen/ui/components/topic-row";
+import { Alert, AlertDescription } from "@logixzen/ui/components/ui/alert";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { Skeleton } from "@logixzen/ui/components/ui/skeleton";
+import { loadAllTopicsCatalog } from "@/lib/content/clientLoaders";
+import { useProgressStore } from "@/stores/useProgressStore";
 
 export function HomePageContent(): React.ReactElement {
-  const [topics, setTopics] = useState<typeof TOPICS_META>([])
-  const [questionsLoaded, setQuestionsLoaded] = useState<Record<string, number>>({})
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [topics, setTopics] = useState<Topic[]>([]);
+  const [questionsByTopic, setQuestionsByTopic] = useState<
+    Record<string, Question[]>
+  >({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const { totalPoints, streak, solvedQuestions } = useProgressStore()
+  const totalPoints = useProgressStore((s) => s.totalPoints);
+  const streak = useProgressStore((s) => s.streak);
+  const solvedQuestions = useProgressStore((s) => s.solvedQuestions);
+  const lastPosition = useProgressStore((s) => s.lastPosition);
 
   useEffect(() => {
     void (async () => {
-      setLoading(true)
-      setError(null)
+      setLoading(true);
+      setError(null);
       try {
-        const loaded: Record<string, number> = {}
-        await Promise.all(
-          TOPICS_META.map(async (topic) => {
-            try {
-              const qs = await loadQuestionsCached(topic.id)
-              loaded[topic.id] = qs.length
-            } catch {
-              loaded[topic.id] = 0
-            }
-          })
-        )
-        setTopics(TOPICS_META)
-        setQuestionsLoaded(loaded)
+        const catalog = await loadAllTopicsCatalog();
+        setTopics(catalog.topics);
+        setQuestionsByTopic(catalog.questionsByTopic);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
+        setError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoading(false)
+        setLoading(false);
       }
-    })()
-  }, [])
+    })();
+  }, []);
 
-  const totalQuestions = Object.values(questionsLoaded).reduce((a, b) => a + b, 0)
+  const totalQuestions = useMemo(
+    () =>
+      Object.values(questionsByTopic).reduce((sum, qs) => sum + qs.length, 0),
+    [questionsByTopic],
+  );
+
+  const solvedInCatalog = useMemo(() => {
+    let count = 0;
+    for (const qs of Object.values(questionsByTopic)) {
+      for (const q of qs) {
+        if (solvedQuestions.has(q.id)) count += 1;
+      }
+    }
+    return count;
+  }, [questionsByTopic, solvedQuestions]);
+
+  const pct =
+    totalQuestions === 0
+      ? 0
+      : Math.round((solvedInCatalog / totalQuestions) * 100);
 
   return (
-    <div className="flex flex-col h-full">
-      <PageHeader />
-      <div className="page-content">
-        <div className="max-w-4xl mx-auto space-y-8">
-          {/* Hero */}
-          <div className="space-y-2">
-            <div className="font-mono text-sm text-muted">
-              <span className="text-accent">$</span> welcome back
-            </div>
-            <h1 className="font-mono text-2xl font-bold tracking-tight">SQL Practice Platform</h1>
-            <p className="text-sm text-muted max-w-lg">
-              Master SQL through interactive exercises. Start with the playground for free exploration,
-              or dive into structured lessons.
-            </p>
-          </div>
-
-          {/* Stats Row */}
-          <div className="grid grid-cols-3 gap-2">
-            <div className="card p-3">
-              <div className="flex items-center gap-2 mb-1">
-                <Award size={14} className="text-accent shrink-0" />
-                <span className="text-xs font-mono text-muted uppercase tracking-wider">Points</span>
-              </div>
-              <div className="font-mono text-xl font-bold">{totalPoints}</div>
-            </div>
-            <div className="card p-3">
-              <div className="flex items-center gap-2 mb-1">
-                <Flame size={14} className="text-warning shrink-0" />
-                <span className="text-xs font-mono text-muted uppercase tracking-wider">Streak</span>
-              </div>
-              <div className="font-mono text-xl font-bold">{streak.currentStreak}d</div>
-            </div>
-            <div className="card p-3">
-              <div className="flex items-center gap-2 mb-1">
-                <CheckCircle2 size={14} className="text-success shrink-0" />
-                <span className="text-xs font-mono text-muted uppercase tracking-wider">Solved</span>
-              </div>
-              <div className="font-mono text-xl font-bold">{solvedQuestions.size}</div>
-            </div>
-          </div>
-
-          {/* Quick Actions */}
-          <div className="grid grid-cols-2 gap-2">
-            <a
-              href="/playground"
-              className="block card p-4 hover:bg-hover transition-fast group"
+    <PageShell
+      title="Overview"
+      subtitle="Browser SQLite WASM sandbox and interactive practice"
+      actions={
+        <div className="flex items-center gap-1.5">
+          {lastPosition ? (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-7 border-border text-[11px]"
             >
-              <div className="flex items-center gap-3 mb-2">
-                <div className="w-8 h-8 bg-accent/15 flex items-center justify-center">
-                  <Play size={14} className="text-accent" />
-                </div>
-                <span className="font-mono text-xs text-muted uppercase tracking-wider">playground</span>
-              </div>
-              <div className="font-semibold text-base">SQL Editor</div>
-              <div className="text-xs text-muted mt-1">Run queries against loaded datasets</div>
-            </a>
-            <a
-              href="/learn"
-              className="block card p-4 hover:bg-hover transition-fast group"
-            >
-              <div className="flex items-center gap-3 mb-2">
-                <div className="w-8 h-8 bg-accent/15 flex items-center justify-center">
-                  <BookOpen size={14} className="text-accent" />
-                </div>
-                <span className="font-mono text-xs text-muted uppercase tracking-wider">practice</span>
-              </div>
-              <div className="font-semibold text-base">Questions</div>
-              <div className="text-xs text-muted mt-1">Structured learning path</div>
-            </a>
-          </div>
-
-          {/* Topics */}
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-mono text-sm font-semibold uppercase tracking-wider text-muted">
-                Topics
-              </h2>
-              {!loading && totalQuestions > 0 && (
-                <span className="text-xs text-muted font-mono">
-                  {totalQuestions} questions
-                </span>
-              )}
-            </div>
-
-            {loading ? (
-              <div className="space-y-1.5">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="h-10 bg-tertiary animate-pulse" />
-                ))}
-              </div>
-            ) : error ? (
-              <div className="p-3 border-l-2 border-error bg-error-dim text-xs font-mono">
-                <AlertCircle size={12} className="inline mr-1 text-error" />
-                {error}
-              </div>
-            ) : (
-              <div className="space-y-1">
-                {topics.map((topic) => {
-                  const count = questionsLoaded[topic.id] ?? 0
-                  return (
-                    <a
-                      key={topic.id}
-                      href={`/learn?topic=${topic.id}`}
-                      className="flex items-center gap-3 px-3 py-2.5 border border-border hover:border-border-strong hover:bg-hover transition-fast group block"
-                    >
-                      <div className="w-6 h-6 bg-tertiary flex items-center justify-center text-[10px] font-mono text-muted group-hover:text-accent shrink-0">
-                        {String(topic.order + 1).padStart(2, '0')}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="font-mono text-sm font-medium truncate">
-                          {topic.title}
-                        </div>
-                        {topic.description && (
-                          <div className="text-xs text-muted truncate">{topic.description}</div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {count > 0 && (
-                          <span className="text-[10px] font-mono text-muted">
-                            {count}q
-                          </span>
-                        )}
-                        <span className="text-muted opacity-0 group-hover:opacity-100 transition-opacity">→</span>
-                      </div>
-                    </a>
-                  )
-                })}
-              </div>
-            )}
+              <Link
+                href={`/learn/${lastPosition.topicId}/${lastPosition.questionId}`}
+              >
+                <Play data-icon="inline-start" />
+                Resume
+              </Link>
+            </Button>
+          ) : null}
+          <div className="flex h-7 items-center gap-1.5 border border-border bg-surface-alt px-2 font-mono text-[10px] uppercase tracking-wider text-muted">
+            <span className="size-1.5 bg-primary" />
+            <span>SQLite WASM</span>
           </div>
         </div>
+      }
+    >
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          <StatTile
+            label="Completion"
+            value={`${pct}%`}
+            hint={`${solvedInCatalog} of ${totalQuestions} questions`}
+            icon={<Target className="size-3.5" />}
+            accent
+          />
+          <StatTile
+            label="Points"
+            value={String(totalPoints)}
+            hint="earned"
+            icon={<Trophy className="size-3.5" />}
+          />
+          <StatTile
+            label="Current streak"
+            value={`${streak.currentStreak}d`}
+            hint={`longest ${streak.longestStreak}d`}
+            icon={<Flame className="size-3.5" />}
+          />
+          <StatTile
+            label="Curriculum"
+            value={String(topics.length)}
+            hint={`${totalQuestions} challenges`}
+            icon={<Layers className="size-3.5" />}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 divide-y divide-border border border-border bg-surface md:grid-cols-2 md:divide-x md:divide-y-0">
+          <Link
+            href="/playground"
+            className="group flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-hover"
+          >
+            <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-surface-alt text-primary">
+              <Database className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium text-foreground group-hover:text-primary">
+                SQL Editor
+              </div>
+              <p className="mt-0.5 truncate text-[11.5px] text-muted-dim">
+                Write queries, inspect schema, and export results in SQLite WASM
+              </p>
+            </div>
+            <ChevronRight className="size-4 shrink-0 text-muted-dim opacity-0 transition-opacity group-hover:opacity-100" />
+          </Link>
+
+          <Link
+            href="/learn"
+            className="group flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-hover"
+          >
+            <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-surface-alt text-primary">
+              <BookOpen className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium text-foreground group-hover:text-primary">
+                Practice Topics
+              </div>
+              <p className="mt-0.5 truncate text-[11.5px] text-muted-dim">
+                Solve graded SQL challenges organized by concept
+              </p>
+            </div>
+            <ChevronRight className="size-4 shrink-0 text-muted-dim opacity-0 transition-opacity group-hover:opacity-100" />
+          </Link>
+        </div>
+
+        <section className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="section-label">Topics</span>
+            {!loading && totalQuestions > 0 ? (
+              <span className="numeric font-mono text-[10.5px] text-muted-dim">
+                {solvedInCatalog}/{totalQuestions} solved
+              </span>
+            ) : null}
+          </div>
+
+          {loading ? (
+            <div className="divide-y divide-border border border-border bg-surface">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="px-4 py-3">
+                  <Skeleton className="h-8 w-full" />
+                </div>
+              ))}
+            </div>
+          ) : error ? (
+            <Alert variant="destructive">
+              <AlertCircle />
+              <AlertDescription className="font-mono text-xs">
+                {error}
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <div className="divide-y divide-border border border-border bg-surface">
+              {topics.map((topic, index) => {
+                const qs = questionsByTopic[topic.id] ?? [];
+                return (
+                  <TopicRow
+                    key={topic.id}
+                    href={`/learn/${topic.id}`}
+                    index={index}
+                    title={topic.title}
+                    description={topic.description}
+                    solved={qs.filter((q) => solvedQuestions.has(q.id)).length}
+                    total={qs.length}
+                    easy={qs.filter((q) => q.difficulty === "easy").length}
+                    medium={qs.filter((q) => q.difficulty === "medium").length}
+                    hard={qs.filter((q) => q.difficulty === "hard").length}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
-    </div>
-  )
+    </PageShell>
+  );
 }

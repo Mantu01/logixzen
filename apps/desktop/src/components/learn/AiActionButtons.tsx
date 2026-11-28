@@ -8,7 +8,7 @@ import {
   MessageSquare,
   Sparkles,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@logixzen/ui/components/ui/button";
 import { useAiStore } from "@/stores/useAiStore";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";

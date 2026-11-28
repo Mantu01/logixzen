@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { TableInfo, ColumnInfo } from '@logixzen/shared/sql-engine'
+import type { TableInfo } from '@logixzen/shared/sql-engine'
 import type { ForeignKeyRel } from '@/components/schema/SchemaDiagram'
 
 interface SchemaState {

@@ -5,7 +5,7 @@ import {
   GraduationCap,
   Import,
   Network,
-  Settings2,
+  Settings,
   Terminal,
 } from "lucide-react";
 import { getSubjectById, type SubjectId } from "@/lib/subjects";
@@ -119,7 +119,7 @@ export const SETTINGS_NAV: NavItem = {
   label: "Settings",
   shortcut: "Ctrl+,",
   description: "Configure appearance, editor, grading and AI provider",
-  icon: Settings2,
+  icon: Settings,
 };
 
 export const WORKSPACE_LINKS: NavItem[] = [

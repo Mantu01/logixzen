@@ -10,7 +10,7 @@ import {
   TrendingUp,
   Trophy,
 } from "lucide-react";
-import { PageShell } from "@/components/app-shell/page-shell";
+import { PageShell } from "@logixzen/ui/components/page-header";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,19 +21,20 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+} from "@logixzen/ui/components/ui/alert-dialog";
+import { Button } from "@logixzen/ui/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { BADGE_DEFINITIONS } from "@/features/badges/badgeDefinitions";
+} from "@logixzen/ui/components/ui/tooltip";
+import { BADGE_DEFINITIONS } from "@logixzen/shared/badges";
+import { StatTile } from "@logixzen/ui/components/stat-tile";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { usePackStore } from "@/stores/usePackStore";
 import { saveTextFile } from "@/lib/save-file";
 import { dateKey } from "@/lib/date-key";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 
 export default function ProgressPage(): React.ReactElement {
   const solvedQuestions = useProgressStore((state) => state.solvedQuestions);
@@ -119,7 +120,7 @@ export default function ProgressPage(): React.ReactElement {
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4">
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          <Stat
+          <StatTile
             label="Completion"
             value={`${completion}%`}
             hint={
@@ -130,19 +131,19 @@ export default function ProgressPage(): React.ReactElement {
             icon={<Target className="size-3.5" />}
             accent
           />
-          <Stat
+          <StatTile
             label="Solved"
             value={String(solved)}
             hint={`${totalPoints} points earned`}
             icon={<TrendingUp className="size-3.5" />}
           />
-          <Stat
+          <StatTile
             label="Current streak"
             value={`${streak.currentStreak}d`}
             hint={`longest ${streak.longestStreak}d`}
             icon={<Flame className="size-3.5" />}
           />
-          <Stat
+          <StatTile
             label="Best time"
             value={bestTime === null ? "—" : `${(bestTime / 1000).toFixed(1)}s`}
             hint="fastest solve"
@@ -240,44 +241,6 @@ export default function ProgressPage(): React.ReactElement {
         </section>
       </div>
     </PageShell>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  hint,
-  icon,
-  accent = false,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  icon: React.ReactNode;
-  accent?: boolean;
-}): React.ReactElement {
-  return (
-    <div
-      className={cn(
-        "relative border bg-surface px-4 py-3",
-        accent ? "border-primary/40" : "border-border",
-      )}
-    >
-      {accent ? (
-        <span
-          className="absolute left-0 top-0 h-full w-[2px] bg-primary"
-          aria-hidden="true"
-        />
-      ) : null}
-      <div className="flex items-center gap-1.5 text-muted-dim">
-        {icon}
-        <span className="section-label">{label}</span>
-      </div>
-      <div className="numeric mt-1.5 text-2xl font-semibold leading-none">
-        {value}
-      </div>
-      <div className="mt-1.5 text-[10px] text-muted-dim">{hint}</div>
-    </div>
   );
 }
 

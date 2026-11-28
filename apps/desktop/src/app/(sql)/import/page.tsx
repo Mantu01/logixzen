@@ -15,8 +15,8 @@ import {
   Upload,
 } from "lucide-react";
 import Link from "next/link";
-import { PageShell } from "@/components/app-shell/page-shell";
-import { Button } from "@/components/ui/button";
+import { PageShell } from "@logixzen/ui/components/page-header";
+import { Button } from "@logixzen/ui/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,15 +27,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+} from "@logixzen/ui/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
+} from "@logixzen/ui/components/ui/dialog";
+import { Textarea } from "@logixzen/ui/components/ui/textarea";
 import { InstallReport } from "@/components/packs/install-report";
 import type { InstallStatus } from "@/components/packs/install-report";
 import { summarizePacks, usePackStore } from "@/stores/usePackStore";
@@ -46,7 +46,7 @@ import { OFFICIAL_RESOURCES } from "@/lib/packs/official";
 import { buildDatasetFromSql, dbNameFromSql } from "@/lib/dataset-from-sql";
 import { saveTextFile } from "@/lib/save-file";
 import { activeSubject } from "@/lib/subjects";
-import { cn, errorMessage } from "@/lib/utils";
+import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 import type { InstallCounts } from "@/lib/categories";
 
 const ACCEPT = ".sql,.txt,.json,application/json";

@@ -36,11 +36,11 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { PageShell } from "@/components/app-shell/page-shell";
+import { PageShell } from "@logixzen/ui/components/page-header";
 import { WorkspaceSwitcher } from "@/components/learn/WorkspaceSwitcher";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@logixzen/ui/components/ui/button";
+import { Input } from "@logixzen/ui/components/ui/input";
+import { Textarea } from "@logixzen/ui/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -48,7 +48,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@logixzen/ui/components/ui/select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,7 +59,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+} from "@logixzen/ui/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -68,12 +68,12 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
+} from "@logixzen/ui/components/ui/dialog";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
+} from "@logixzen/ui/components/ui/tooltip";
 import { InstallReport } from "@/components/packs/install-report";
 import type { InstallStatus } from "@/components/packs/install-report";
 import { usePackStore } from "@/stores/usePackStore";
@@ -83,7 +83,7 @@ import { dialectLabel } from "@/lib/sql-editor";
 import { parsePackFile } from "@/lib/packs/packs";
 import type { Note, NotesPack } from "@/lib/packs/types";
 import type { EngineDialect } from "@/shared/engines";
-import { cn, errorMessage } from "@/lib/utils";
+import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 
 const NOTES_SIDEBAR_KEY = "logixzen.notesSidebar.collapsed";
 

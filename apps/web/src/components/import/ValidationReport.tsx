@@ -1,35 +1,50 @@
-import { CheckCircle2, AlertCircle } from 'lucide-react'
-import type { ValidationResult, ValidationError, ValidationWarning } from '@logixzen/shared/content'
+import { AlertCircle, CheckCircle2 } from "lucide-react";
+import type {
+  ValidationError,
+  ValidationResult,
+  ValidationWarning,
+} from "@logixzen/shared/content";
+import { Alert, AlertDescription } from "@logixzen/ui/components/ui/alert";
 
-interface Props {
-  result: ValidationResult
-}
-
-export function ValidationReport({ result }: Props): React.ReactElement {
-  if (result.valid && !result.errors.length) {
+export function ValidationReport({
+  result,
+}: {
+  result: ValidationResult;
+}): React.ReactElement {
+  if (result.valid && result.errors.length === 0) {
     return (
-      <div className="p-3 bg-success-dim border-l-2 border-success text-xs font-mono text-success flex items-center gap-2">
-        <CheckCircle2 size={14} />
-        Valid — no errors found
-      </div>
-    )
+      <Alert className="border-success/40 bg-success/10 text-success">
+        <CheckCircle2 />
+        <AlertDescription className="font-mono text-xs text-success">
+          Valid — no errors found
+        </AlertDescription>
+      </Alert>
+    );
   }
 
+  const warnings = (result as { warnings?: ValidationWarning[] }).warnings ?? [];
+
   return (
-    <div className="space-y-1">
+    <div className="flex flex-col gap-2">
       {result.errors.map((err: ValidationError, idx: number) => (
-        <div key={`e-${idx}`} className="p-2 bg-error-dim border-l-2 border-error text-xs font-mono text-error">
-          <AlertCircle size={12} className="inline mr-1.5 -mt-0.5" />
-          <span className="font-semibold">{err.type}:</span> {err.message}
-          {err.suggestion && <span className="opacity-75 block mt-0.5">Suggestion: {err.suggestion}</span>}
-        </div>
+        <Alert key={`e-${idx}`} variant="destructive">
+          <AlertCircle />
+          <AlertDescription className="font-mono text-xs">
+            <span className="font-semibold">{err.type}:</span> {err.message}
+            {err.suggestion ? (
+              <span className="mt-0.5 block text-muted">{err.suggestion}</span>
+            ) : null}
+          </AlertDescription>
+        </Alert>
       ))}
-      {(result as { warnings?: ValidationWarning[] }).warnings?.map((warn, idx) => (
-        <div key={`w-${idx}`} className="p-2 bg-warning-dim border-l-2 border-warning text-xs font-mono text-warning">
-          <AlertCircle size={12} className="inline mr-1.5 -mt-0.5" />
-          {warn.message}
-        </div>
+      {warnings.map((warn, idx) => (
+        <Alert key={`w-${idx}`} className="border-warning/40 bg-warning/10 text-warning">
+          <AlertCircle />
+          <AlertDescription className="font-mono text-xs text-warning">
+            {warn.message}
+          </AlertDescription>
+        </Alert>
       ))}
     </div>
-  )
+  );
 }

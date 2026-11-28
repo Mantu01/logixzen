@@ -1,6 +1,6 @@
 import { CheckCircle2, Clock, Loader2, XCircle } from "lucide-react";
 import type { Job } from "@/shared/engines";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 
 type StageVisual = "done" | "active" | "failed" | "waiting" | "pending";
 

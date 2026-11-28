@@ -1,15 +1,14 @@
 "use client";
 
-import Link from "next/link";
-import { Settings2 } from "lucide-react";
-import { useDesktopBridge } from "@/hooks/use-desktop-bridge";
-import { getSubjectDefaultHref } from "@/lib/navigation";
-import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
+import { AppTopBar } from "@logixzen/ui/components/top-bar";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
+} from "@logixzen/ui/components/ui/tooltip";
+import { useDesktopBridge } from "@/hooks/use-desktop-bridge";
+import { getSubjectDefaultHref } from "@/lib/navigation";
+import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 
 function MinimizeIcon() {
   return (
@@ -63,49 +62,14 @@ export function TitleBar() {
   };
 
   return (
-    <header
-      className="app-drag flex h-9 shrink-0 select-none items-center justify-between border-b border-border bg-titlebar pr-0"
+    <AppTopBar
+      homeHref={homeHref}
+      environmentLabel={connected ? "Desktop" : "Browser"}
+      environmentTone={connected ? "success" : "warning"}
+      draggable
       onDoubleClick={toggleMaximize}
-    >
-      <div className="flex min-w-0 items-center gap-2 pl-3">
-        <Link
-          href={homeHref}
-          className="app-no-drag flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          aria-label="LogixZen workspace"
-        >
-          <span className="flex size-5 items-center justify-center bg-primary text-primary-foreground">
-            <svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true">
-              <path
-                d="M3 4.5l3 3.5-3 3.5M8.5 11.5H13"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </span>
-          <span className="text-[12.5px] font-semibold tracking-tight text-foreground">
-            LogixZen
-          </span>
-        </Link>
-      </div>
-
-      <div className="app-no-drag flex h-full items-center">
-        <div className="mr-2 hidden items-center gap-1.5 text-[10.5px] text-muted-dim md:flex">
-          <span
-            className={`size-1.5 ${connected ? "bg-success" : "bg-warning"}`}
-          />
-          {connected ? "Desktop" : "Browser"}
-        </div>
-        <Link
-          href="/settings"
-          aria-label="Settings"
-          className="flex h-full w-9 items-center justify-center text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-        >
-          <Settings2 className="size-3.5" />
-        </Link>
-        {connected ? (
+      windowSlot={
+        connected ? (
           <>
             <TitleButton
               label="Minimize window"
@@ -128,11 +92,9 @@ export function TitleBar() {
               <CloseIcon />
             </button>
           </>
-        ) : (
-          <div className="h-full w-2" />
-        )}
-      </div>
-    </header>
+        ) : undefined
+      }
+    />
   );
 }
 

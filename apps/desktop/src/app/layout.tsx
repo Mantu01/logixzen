@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import { ThemeApplier } from "@/components/theme-applier";
 import { TitleBar } from "@/components/title-bar";
 import { StatusBar } from "@/components/app-shell/status-bar";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@logixzen/ui/components/ui/tooltip";
 import { MenuNavigation } from "@/components/menu-navigation";
 import { RoutePersistence } from "@/components/route-persistence";
 import { SetupGate } from "@/components/setup/setup-gate";
-import { cn } from "@/lib/utils";
+import { cn } from "@logixzen/ui/lib/utils";
 import "./globals.css";
 
 export const metadata: Metadata = {

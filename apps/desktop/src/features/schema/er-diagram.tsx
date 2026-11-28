@@ -32,8 +32,8 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+} from "@logixzen/ui/components/ui/tooltip";
+import { cn } from "@logixzen/ui/lib/utils";
 
 const NODE_WIDTH = 276;
 const HEADER_HEIGHT = 38;
