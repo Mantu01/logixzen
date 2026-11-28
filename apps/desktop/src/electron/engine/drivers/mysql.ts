@@ -1,10 +1,5 @@
-import mysql, {
-  type Connection,
-  type ConnectionOptions,
-  type FieldPacket,
-  type RowDataPacket,
-} from "mysql2/promise";
 import { execFile } from "node:child_process";
+import { addonManager } from "../../addons/manager";
 import {
   existsSync,
   mkdirSync,
@@ -27,6 +22,12 @@ import {
 import { getPackage, memoryProfile } from "../catalog";
 import { findFreePort, supervisor } from "../supervisor";
 import { retrieveSecret, storeSecret } from "../../secrets";
+import {
+  parseCreateDatabase,
+  parseDropDatabase,
+  parseUseStatement,
+  stripLeadingComments,
+} from "../../../shared/sql";
 import { splitScript } from "../script-splitter";
 import { formatSqlRow } from "../value-formatter";
 import {
@@ -37,9 +38,15 @@ import {
 } from "../util";
 import { emptyResult, type EngineDriver, type SqlOptions } from "./base";
 
-const PRACTICE_USER = "practice_user";
-const PRACTICE_DB = "practice";
 const DEFAULT_MAX_ROWS = 10000;
+const NO_DATABASE_ERROR =
+  "No database selected. Create a database or install a resource pack from Data Hub.";
+const SYSTEM_SCHEMAS = new Set([
+  "information_schema",
+  "performance_schema",
+  "mysql",
+  "sys",
+]);
 
 interface FamilyConfig {
   id: EngineOptionId;
@@ -75,14 +82,60 @@ interface MysqlRuntime {
   port: number;
 }
 
+type RowDataPacket = Record<string, unknown>;
+
+interface FieldPacket {
+  name: string;
+}
+
+interface ConnectionOptions {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database?: string;
+  connectTimeout: number;
+  multipleStatements: boolean;
+}
+
+interface Connection {
+  threadId?: number;
+  query: <T = unknown>(
+    sql: string,
+    params?: unknown[],
+  ) => Promise<[T, FieldPacket[]]>;
+  end: () => Promise<void>;
+}
+
+interface MysqlModule {
+  createConnection: (options: ConnectionOptions) => Promise<Connection>;
+}
+
+function loadMysqlModule(): MysqlModule {
+  return addonManager
+    .resolveDriverModule<{ load: () => MysqlModule }>(
+      "com.logixzen.driver-mysql",
+    )
+    .load();
+}
+
+function isScalarReadOnly(statement: string): boolean {
+  const upper = stripLeadingComments(statement).trim().toUpperCase();
+  return (
+    upper.startsWith("SELECT") ||
+    upper.startsWith("SHOW") ||
+    upper.startsWith("EXPLAIN") ||
+    upper.startsWith("VALUES")
+  );
+}
+
 class MysqlFamilyDriver implements EngineDriver {
   readonly dialect: EngineDialect;
   private admin: Connection | null = null;
   private session: Connection | null = null;
-  private database = PRACTICE_DB;
+  private database: string | null = null;
   private serverPort: number;
   private rootPassword = "";
-  private practicePassword = "";
 
   constructor(private readonly config: FamilyConfig) {
     this.dialect = config.dialect;
@@ -177,13 +230,13 @@ class MysqlFamilyDriver implements EngineDriver {
     );
   }
 
-  private secretKey(kind: "root" | "practice"): string {
-    return `engine:${this.config.id}:${kind}`;
+  private secretKey(): string {
+    return `engine:${this.config.id}:root`;
   }
 
-  private readSecret(kind: "root" | "practice"): string {
+  private readSecret(): string {
     try {
-      return retrieveSecret(this.secretKey(kind)) ?? "";
+      return retrieveSecret(this.secretKey()) ?? "";
     } catch {
       return "";
     }
@@ -195,9 +248,8 @@ class MysqlFamilyDriver implements EngineDriver {
 
     if (initialized) {
       this.serverPort = this.readRuntime()?.port ?? this.config.defaultPort;
-      this.rootPassword = this.readSecret("root");
-      this.practicePassword = this.readSecret("practice");
-      if (this.practicePassword.length === 0) {
+      this.rootPassword = this.readSecret();
+      if (this.rootPassword.length === 0) {
         throw new Error(
           `${this.config.label} credentials for this instance are missing. Use Repair in Databases to re-initialize it.`,
         );
@@ -208,9 +260,7 @@ class MysqlFamilyDriver implements EngineDriver {
     rmSync(dataDir, { recursive: true, force: true });
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.rootPassword = generateSecret();
-    this.practicePassword = generateSecret();
-    storeSecret(this.secretKey("root"), this.rootPassword);
-    storeSecret(this.secretKey("practice"), this.practicePassword);
+    storeSecret(this.secretKey(), this.rootPassword);
 
     await this.runBinary(
       this.config.initBinary,
@@ -301,6 +351,7 @@ class MysqlFamilyDriver implements EngineDriver {
 
   private async canConnect(password: string): Promise<boolean> {
     try {
+      const mysql = loadMysqlModule();
       const connection = await mysql.createConnection(
         this.connectionOptions("root", password, "mysql"),
       );
@@ -329,7 +380,9 @@ class MysqlFamilyDriver implements EngineDriver {
   }
 
   private connectAsRoot(password: string): Promise<Connection> {
-    return mysql.createConnection(this.connectionOptions("root", password));
+    return loadMysqlModule().createConnection(
+      this.connectionOptions("root", password),
+    );
   }
 
   public async connect(): Promise<void> {
@@ -337,37 +390,22 @@ class MysqlFamilyDriver implements EngineDriver {
     await this.start();
 
     this.admin = await this.connectAsRoot(this.rootPassword);
-    await this.ensurePracticeEnvironment();
-
-    this.session = await mysql.createConnection(
-      this.connectionOptions(PRACTICE_USER, this.practicePassword, this.database),
-    );
+    this.session = null;
+    this.database = null;
   }
 
-  private async ensurePracticeEnvironment(): Promise<void> {
-    if (this.admin === null) return;
-    await this.admin.query(`CREATE DATABASE IF NOT EXISTS \`${PRACTICE_DB}\``);
-    for (const host of ["127.0.0.1", "localhost"]) {
-      await this.admin.query(
-        `CREATE USER IF NOT EXISTS '${PRACTICE_USER}'@'${host}' IDENTIFIED BY '${this.practicePassword}'`,
-      );
-      await this.admin.query(
-        `ALTER USER '${PRACTICE_USER}'@'${host}' IDENTIFIED BY '${this.practicePassword}'`,
-      );
-      await this.admin.query(
-        `GRANT ALL PRIVILEGES ON \`${PRACTICE_DB}\`.* TO '${PRACTICE_USER}'@'${host}'`,
-      );
-    }
-    await this.admin.query("FLUSH PRIVILEGES");
-  }
-
-  public async disconnect(): Promise<void> {
+  private async closeSession(): Promise<void> {
     if (this.session !== null) {
       try {
         await this.session.end();
       } catch {}
       this.session = null;
     }
+    this.database = null;
+  }
+
+  public async disconnect(): Promise<void> {
+    await this.closeSession();
     if (this.admin !== null) {
       try {
         await this.admin.query("SHUTDOWN");
@@ -377,7 +415,11 @@ class MysqlFamilyDriver implements EngineDriver {
       } catch {}
       this.admin = null;
     }
-    await waitFor(() => Promise.resolve(!supervisor.isRunning(this.config.id)), 20, 250);
+    await waitFor(
+      () => Promise.resolve(!supervisor.isRunning(this.config.id)),
+      20,
+      250,
+    );
     await supervisor.stopCurrent();
   }
 
@@ -385,17 +427,22 @@ class MysqlFamilyDriver implements EngineDriver {
     sql: string,
     options?: SqlOptions,
   ): Promise<SqlResult[]> {
-    if (this.session === null) {
-      throw new Error(`${this.config.label} session is not open.`);
+    if (this.admin === null) {
+      throw new Error(`${this.config.label} is not connected.`);
     }
-    return this.executeOnConnection(this.session, sql, options, true);
+    return this.executeOnConnection(
+      this.session ?? this.admin,
+      sql,
+      options,
+      true,
+    );
   }
 
   private async executeOnConnection(
     connection: Connection,
     sql: string,
     options?: SqlOptions,
-    allowCancel = false,
+    allowControl = false,
   ): Promise<SqlResult[]> {
     const started = performance.now();
     const split = splitScript(sql, "mysql");
@@ -406,19 +453,122 @@ class MysqlFamilyDriver implements EngineDriver {
     const timeoutMs = options?.timeoutMs ?? 0;
     const maxRows = options?.maxRows ?? DEFAULT_MAX_ROWS;
     let timer: NodeJS.Timeout | null = null;
-    if (timeoutMs > 0 && allowCancel) {
+    if (timeoutMs > 0 && allowControl) {
       timer = setTimeout(() => {
         void this.cancel();
       }, timeoutMs);
     }
 
     const results: SqlResult[] = [];
+    let currentConnection = connection;
 
     try {
       for (const statement of statements) {
         const stmtStart = performance.now();
+        if (allowControl) {
+          const useTarget = parseUseStatement(statement);
+          if (useTarget !== null) {
+            try {
+              await this.useDatabase(useTarget);
+              if (this.session !== null) {
+                currentConnection = this.session;
+              }
+              results.push(
+                emptyResult(
+                  results.length,
+                  stmtStart,
+                  undefined,
+                  `Switched database to "${useTarget}".`,
+                ),
+              );
+            } catch (error) {
+              results.push(
+                emptyResult(
+                  results.length,
+                  stmtStart,
+                  error instanceof Error ? error.message : String(error),
+                ),
+              );
+            }
+            continue;
+          }
+
+          const created = parseCreateDatabase(statement);
+          if (created !== null && this.admin !== null) {
+            try {
+              const dbName = normalizeDbName(created.name);
+              await this.admin.query(
+                created.ifClause
+                  ? `CREATE DATABASE IF NOT EXISTS \`${dbName}\``
+                  : `CREATE DATABASE \`${dbName}\``,
+              );
+              results.push(
+                emptyResult(
+                  results.length,
+                  stmtStart,
+                  undefined,
+                  `Database "${dbName}" created.`,
+                ),
+              );
+            } catch (error) {
+              results.push(
+                emptyResult(
+                  results.length,
+                  stmtStart,
+                  error instanceof Error ? error.message : String(error),
+                ),
+              );
+            }
+            continue;
+          }
+
+          const dropped = parseDropDatabase(statement);
+          if (dropped !== null && this.admin !== null) {
+            try {
+              const dbName = normalizeDbName(dropped.name);
+              if (SYSTEM_SCHEMAS.has(dbName.toLowerCase())) {
+                throw new Error(`Cannot drop system schema "${dbName}".`);
+              }
+              if (this.database?.toLowerCase() === dbName.toLowerCase()) {
+                await this.closeSession();
+                currentConnection = this.admin;
+              }
+              await this.admin.query(
+                dropped.ifClause
+                  ? `DROP DATABASE IF EXISTS \`${dbName}\``
+                  : `DROP DATABASE \`${dbName}\``,
+              );
+              results.push(
+                emptyResult(
+                  results.length,
+                  stmtStart,
+                  undefined,
+                  `Database "${dbName}" removed.`,
+                ),
+              );
+            } catch (error) {
+              results.push(
+                emptyResult(
+                  results.length,
+                  stmtStart,
+                  error instanceof Error ? error.message : String(error),
+                ),
+              );
+            }
+            continue;
+          }
+
+          if (this.session === null && !isScalarReadOnly(statement)) {
+            results.push(
+              emptyResult(results.length, stmtStart, NO_DATABASE_ERROR),
+            );
+            continue;
+          }
+        }
+
         try {
-          const [rawResults, rawFields] = await connection.query(statement);
+          const [rawResults, rawFields] =
+            await currentConnection.query(statement);
           const elapsed = Math.round(performance.now() - stmtStart);
           const isMulti =
             Array.isArray(rawResults) &&
@@ -471,9 +621,9 @@ class MysqlFamilyDriver implements EngineDriver {
         }
       }
 
-      if (allowCancel && connection === this.session) {
+      if (allowControl && this.session !== null) {
         try {
-          const [dbRows] = await connection.query<RowDataPacket[]>(
+          const [dbRows] = await this.session.query<RowDataPacket[]>(
             "SELECT DATABASE() AS db",
           );
           const activeDb = (dbRows[0] as { db?: string | null } | undefined)
@@ -502,7 +652,7 @@ class MysqlFamilyDriver implements EngineDriver {
     let tempConn: Connection | null = null;
     try {
       await this.admin.query(`CREATE DATABASE \`${tempDb}\``);
-      tempConn = await mysql.createConnection(
+      tempConn = await loadMysqlModule().createConnection(
         this.connectionOptions("root", this.rootPassword, tempDb),
       );
       if (setupSql.trim().length > 0) {
@@ -551,7 +701,7 @@ class MysqlFamilyDriver implements EngineDriver {
   }
 
   public async getSchema(): Promise<TableInfo[]> {
-    if (this.session === null) return [];
+    if (this.session === null || this.database === null) return [];
 
     const [tables] = await this.session.query<RowDataPacket[]>(
       `SELECT table_name AS table_name FROM information_schema.tables
@@ -623,28 +773,28 @@ class MysqlFamilyDriver implements EngineDriver {
   }
 
   public async listDatabases(): Promise<string[]> {
-    if (this.session === null) return [this.database];
+    const conn = this.session ?? this.admin;
+    if (conn === null) return [];
     try {
-      const [rows] = await this.session.query<RowDataPacket[]>("SHOW DATABASES");
-      const internal = new Set([
-        "information_schema",
-        "performance_schema",
-        "mysql",
-        "sys",
-      ]);
+      const [rows] = await conn.query<RowDataPacket[]>("SHOW DATABASES");
       return rows
         .map((row) => String(Object.values(row)[0]))
-        .filter((name) => !internal.has(name.toLowerCase()));
+        .filter((name) => !SYSTEM_SCHEMAS.has(name.toLowerCase()));
     } catch {
-      return [this.database];
+      return [];
     }
   }
 
   public async useDatabase(name: string): Promise<void> {
+    const dbName = normalizeDbName(name);
     if (this.session !== null) {
-      await this.session.query(`USE \`${name.replace(/`/g, "``")}\``);
+      await this.session.query(`USE \`${dbName.replace(/`/g, "``")}\``);
+    } else {
+      this.session = await loadMysqlModule().createConnection(
+        this.connectionOptions("root", this.rootPassword, dbName),
+      );
     }
-    this.database = name;
+    this.database = dbName;
   }
 
   public async initializeDatabase(
@@ -655,17 +805,18 @@ class MysqlFamilyDriver implements EngineDriver {
     if (this.admin === null) {
       await this.connect();
     }
-    const dbName = normalizeDbName(name);
+    const target = name?.trim() || this.database;
+    if (!target) {
+      throw new Error(NO_DATABASE_ERROR);
+    }
+    const dbName = normalizeDbName(target);
     if (reset) {
+      if (this.database?.toLowerCase() === dbName.toLowerCase()) {
+        await this.closeSession();
+      }
       await this.admin!.query(`DROP DATABASE IF EXISTS \`${dbName}\``);
     }
     await this.admin!.query(`CREATE DATABASE IF NOT EXISTS \`${dbName}\``);
-    for (const host of ["127.0.0.1", "localhost"]) {
-      await this.admin!.query(
-        `GRANT ALL PRIVILEGES ON \`${dbName}\`.* TO '${PRACTICE_USER}'@'${host}'`,
-      );
-    }
-    await this.admin!.query("FLUSH PRIVILEGES");
     await this.useDatabase(dbName);
     if (setupSql !== undefined && setupSql.trim().length > 0) {
       const current = await this.getSchema();
@@ -675,16 +826,15 @@ class MysqlFamilyDriver implements EngineDriver {
     }
   }
 
-  public currentDatabase(): string {
+  public currentDatabase(): string | null {
     return this.database;
   }
 
   public async healthCheck(): Promise<boolean> {
-    if (this.session === null) return this.canConnect(this.rootPassword);
+    const conn = this.session ?? this.admin;
+    if (conn === null) return this.canConnect(this.rootPassword);
     try {
-      const [rows] = await this.session.query<RowDataPacket[]>(
-        "SELECT 1 AS ok",
-      );
+      const [rows] = await conn.query<RowDataPacket[]>("SELECT 1 AS ok");
       return (rows[0] as { ok?: number } | undefined)?.ok === 1;
     } catch {
       return false;
@@ -692,9 +842,10 @@ class MysqlFamilyDriver implements EngineDriver {
   }
 
   public async getServerVersion(): Promise<string> {
-    if (this.session === null) return this.config.label;
+    const conn = this.session ?? this.admin;
+    if (conn === null) return this.config.label;
     try {
-      const [rows] = await this.session.query<RowDataPacket[]>(
+      const [rows] = await conn.query<RowDataPacket[]>(
         "SELECT VERSION() AS version",
       );
       const version = (rows[0] as { version?: string } | undefined)?.version;
@@ -711,12 +862,14 @@ export class MysqlDriver extends MysqlFamilyDriver {
   }
 }
 
-function normalizeDbName(name?: string): string {
-  if (name === undefined || name.trim().length === 0) return PRACTICE_DB;
+function normalizeDbName(name: string): string {
   const cleaned = name
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return cleaned.length > 0 ? cleaned : PRACTICE_DB;
+  if (cleaned.length === 0) {
+    throw new Error(`Invalid database name "${name}".`);
+  }
+  return cleaned;
 }

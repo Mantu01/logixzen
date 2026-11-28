@@ -54,3 +54,17 @@ export function deleteStoredValue(key: string): void {
   delete entries[key];
   writeAll(entries);
 }
+
+export function deleteStoredPrefix(prefix: string): void {
+  const entries = readAll();
+  let changed = false;
+  for (const key of Object.keys(entries)) {
+    if (key.startsWith(prefix)) {
+      delete entries[key];
+      changed = true;
+    }
+  }
+  if (changed) {
+    writeAll(entries);
+  }
+}

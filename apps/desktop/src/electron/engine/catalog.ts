@@ -1,9 +1,6 @@
 import { execFileSync } from "node:child_process";
 import os from "node:os";
-import {
-  ENGINE_CATALOG,
-  defaultContainerName,
-} from "../../shared/engine-catalog";
+import { ENGINE_CATALOG } from "../../shared/engine-catalog";
 import type {
   CatalogPlatform,
   EngineCatalogEntry,
@@ -11,7 +8,7 @@ import type {
   EngineOptionId,
 } from "../../shared/engines";
 
-export type EngineKind = "embedded" | "server" | "container";
+export type EngineKind = "embedded" | "server";
 export type MemoryProfile = "low" | "normal";
 
 export interface EngineArtifact {
@@ -30,8 +27,6 @@ export interface EnginePackage {
   version: string;
   defaultPort?: number;
   adminRequired: boolean;
-  containerImage?: string;
-  containerName: string;
   artifacts: Partial<Record<CatalogPlatform, EngineArtifact>>;
   companions?: EngineArtifact[];
 }
@@ -39,7 +34,7 @@ export interface EnginePackage {
 const POSTGRES = "18.7.0";
 const MYSQL = "8.4.3";
 
-const PACKAGES: Record<string, EnginePackage> = {
+const PACKAGES: Record<EngineOptionId, EnginePackage> = {
   sqlite: {
     id: "sqlite",
     name: "SQLite",
@@ -47,7 +42,6 @@ const PACKAGES: Record<string, EnginePackage> = {
     dialect: "sqlite",
     version: "bundled",
     adminRequired: false,
-    containerName: defaultContainerName("sqlite"),
     artifacts: {},
   },
   postgres: {
@@ -58,7 +52,6 @@ const PACKAGES: Record<string, EnginePackage> = {
     version: POSTGRES,
     defaultPort: 5432,
     adminRequired: false,
-    containerName: defaultContainerName("postgres"),
     artifacts: {
       "windows-x64": {
         url: `https://github.com/theseus-rs/postgresql-binaries/releases/download/${POSTGRES}/postgresql-${POSTGRES}-x86_64-pc-windows-msvc.zip`,
@@ -87,7 +80,6 @@ const PACKAGES: Record<string, EnginePackage> = {
     version: MYSQL,
     defaultPort: 3306,
     adminRequired: false,
-    containerName: defaultContainerName("mysql"),
     artifacts: {
       "windows-x64": {
         url: `https://cdn.mysql.com/archives/mysql-8.4/mysql-${MYSQL}-winx64.zip`,
@@ -115,7 +107,6 @@ const PACKAGES: Record<string, EnginePackage> = {
     dialect: "tsql",
     version: "2022",
     adminRequired: true,
-    containerName: defaultContainerName("sqlserver"),
     artifacts: {
       "windows-x64": {
         url: "https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SqlLocalDB.msi",
@@ -131,42 +122,6 @@ const PACKAGES: Record<string, EnginePackage> = {
         format: "msi",
       },
     ],
-  },
-  "mssql-container": {
-    id: "mssql-container",
-    name: "SQL Server",
-    kind: "container",
-    dialect: "tsql",
-    version: "2025",
-    defaultPort: 1433,
-    adminRequired: false,
-    containerImage: "mcr.microsoft.com/mssql/server:2022-latest",
-    containerName: defaultContainerName("mssql-container"),
-    artifacts: {},
-  },
-  "postgres-container": {
-    id: "postgres-container",
-    name: "PostgreSQL",
-    kind: "container",
-    dialect: "postgres",
-    version: "17",
-    defaultPort: 5432,
-    adminRequired: false,
-    containerImage: "postgres:17",
-    containerName: defaultContainerName("postgres-container"),
-    artifacts: {},
-  },
-  "mysql-container": {
-    id: "mysql-container",
-    name: "MySQL",
-    kind: "container",
-    dialect: "mysql",
-    version: "8.4",
-    defaultPort: 3306,
-    adminRequired: false,
-    containerImage: "mysql:8.4",
-    containerName: defaultContainerName("mysql-container"),
-    artifacts: {},
   },
 };
 
@@ -233,8 +188,4 @@ export function artifactFor(
 
 export function memoryProfile(): MemoryProfile {
   return os.totalmem() >= 8 * 1024 * 1024 * 1024 ? "normal" : "low";
-}
-
-export function isManagedContainer(id: EngineOptionId): boolean {
-  return PACKAGES[id]?.kind === "container";
 }

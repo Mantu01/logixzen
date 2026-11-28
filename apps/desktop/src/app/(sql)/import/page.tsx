@@ -38,6 +38,7 @@ import {
 import { Textarea } from "@logixzen/ui/components/ui/textarea";
 import { InstallReport } from "@/components/packs/install-report";
 import type { InstallStatus } from "@/components/packs/install-report";
+import { OptionalAddonsSection } from "@/components/addons/optional-addons-section";
 import { summarizePacks, usePackStore } from "@/stores/usePackStore";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { serializeNotesPack, serializeQuestionsPack } from "@/lib/packs/packs";
@@ -66,6 +67,7 @@ export default function ImportPage(): React.ReactElement {
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-4">
         <ResourceCta installed={packState.installedResources.length} />
+        <OptionalAddonsSection />
         <ImportSection />
         <InstalledPanel
           summary={summary}
@@ -183,7 +185,7 @@ function InstalledPanel({
       description="Everything stored on this machine, with a reference check across all of it."
     >
       <div className="border border-border bg-surface">
-        <div className="grid grid-cols-5 divide-x divide-border">
+        <div className="grid grid-cols-2 divide-x divide-y divide-border sm:grid-cols-3 md:grid-cols-5 md:divide-y-0">
           {stats.map(([label, value]) => (
             <div key={label} className="px-3 py-2.5">
               <div className="numeric text-[17px] font-semibold leading-none">
@@ -229,7 +231,7 @@ function InstalledPanel({
             Content only — progress, points and streaks are never written into
             exported files.
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               variant="outline"
               size="sm"
@@ -469,7 +471,7 @@ function PromptSection(): React.ReactElement {
       title="Generate with AI"
       description="Copy a system prompt into any AI assistant and import the validated file it produces."
     >
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {(Object.keys(PACK_PROMPTS) as Array<keyof typeof PACK_PROMPTS>).map(
           (kind) => (
             <PromptCard key={kind} kind={kind} />

@@ -1,10 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, statfsSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readdirSync, statfsSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import os from "node:os";
 import type {
-  ContainerRuntimeId,
-  ContainerRuntimePresence,
   CpuArch,
   DetectedInstallation,
   DetectedService,
@@ -13,31 +11,11 @@ import type {
   OsFamily,
   PlatformSnapshot,
   Probe,
-  VirtualizationState,
-  WslState,
 } from "../../shared/engines";
-import {
-  CONTAINER_PREFIX,
-  LOCALDB_INSTANCE,
-} from "../../shared/engine-catalog";
-import { dataDir, sqlitePracticeFile, tempDir } from "../paths";
-import {
-  clearContainerReadinessCache,
-  probeContainerReadinessSync,
-} from "../service/docker";
+import { LOCALDB_INSTANCE } from "../../shared/engine-catalog";
+import { dataDir, sqliteDatabasesDir, tempDir } from "../paths";
 
 const PROBE_TIMEOUT_MS = 2000;
-
-type ContainerEngineId =
-  | "mssql-container"
-  | "postgres-container"
-  | "mysql-container";
-
-const CONTAINER_ENGINES: ContainerEngineId[] = [
-  "mssql-container",
-  "postgres-container",
-  "mysql-container",
-];
 
 interface CommandResult {
   ok: boolean;
@@ -157,82 +135,6 @@ function elevation(family: OsFamily): Probe<boolean> {
   return { known: false };
 }
 
-function virtualization(family: OsFamily): Probe<VirtualizationState> {
-  if (family === "windows") {
-    const probe = run("powershell", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "(Get-CimInstance -ClassName Win32_ComputerSystem).HypervisorPresent",
-    ]);
-    if (probe.missing) return { known: false };
-    return {
-      known: true,
-      value: {
-        applicable: true,
-        enabled: probe.ok
-          ? { known: true, value: /\btrue\b/i.test(probe.output) }
-          : { known: false },
-      },
-    };
-  }
-  return { known: true, value: { applicable: false } };
-}
-
-function wsl(family: OsFamily): Probe<WslState> {
-  if (family !== "windows")
-    return { known: true, value: { applicable: false } };
-  const status = run("wsl.exe", ["--status"]);
-  if (status.missing) {
-    return {
-      known: true,
-      value: { applicable: true, present: false, version: { known: false } },
-    };
-  }
-  if (!status.ok) return { known: false };
-  const version = /Default Version:\s*([12])/i.exec(status.output);
-  return {
-    known: true,
-    value: {
-      applicable: true,
-      present: true,
-      version:
-        version === null
-          ? { known: false }
-          : { known: true, value: (version[1] ?? "2") === "1" ? 1 : 2 },
-    },
-  };
-}
-
-function containerEndpoints(runtime: ContainerRuntimeId): string[] {
-  if (process.platform === "win32") {
-    return runtime === "docker"
-      ? ["\\\\.\\pipe\\docker_engine"]
-      : ["\\\\.\\pipe\\podman-machine-default"];
-  }
-  return [
-    runtime === "docker" ? "/var/run/docker.sock" : "/run/podman/podman.sock",
-  ];
-}
-
-function containerRuntimes(): ContainerRuntimePresence[] {
-  return (["docker", "podman"] as const).map((runtime) => {
-    const probe = run(runtime, ["--version"]);
-    const version = /(\d+\.\d+\.\d+)/.exec(probe.output);
-    return {
-      runtime,
-      executableFound: probe.ok,
-      endpointFound: containerEndpoints(runtime).some((endpoint) =>
-        existsSync(endpoint),
-      ),
-      version:
-        version === null
-          ? { known: false }
-          : { known: true, value: version[1] ?? "" },
-    };
-  });
-}
-
 function readServices(): DetectedService[] {
   const result = run("sc.exe", ["query"]);
   if (!result.ok) throw new Error("service query failed");
@@ -273,12 +175,19 @@ function readSqlServerProducts(): string[] {
 }
 
 function detectSqlite(): DetectedInstallation {
-  const file = sqlitePracticeFile();
+  const dir = sqliteDatabasesDir();
   return {
     engine: "sqlite",
-    practiceFileBytes: attempt(() =>
-      existsSync(file) ? statSync(file).size : 0,
-    ),
+    practiceFileBytes: attempt(() => {
+      if (!existsSync(dir)) return 0;
+      let total = 0;
+      for (const name of readdirSync(dir)) {
+        if (/\.db(-wal|-shm)?$/i.test(name)) {
+          total += statSync(join(dir, name)).size;
+        }
+      }
+      return total;
+    }),
   };
 }
 
@@ -311,102 +220,6 @@ function detectExpressWindows(): DetectedInstallation | null {
   return { engine: "mssql-express", services, products, packages: [] };
 }
 
-function engineFromContainer(name: string): ContainerEngineId | null {
-  for (const engine of CONTAINER_ENGINES) {
-    const prefix = `${CONTAINER_PREFIX}${engine}`;
-    if (name === prefix || name.startsWith(`${prefix}-`)) return engine;
-  }
-  return null;
-}
-
-function engineFromImage(image: string): ContainerEngineId | null {
-  if (image.startsWith("mcr.microsoft.com/mssql/server"))
-    return "mssql-container";
-  if (
-    image === "postgres" ||
-    image.startsWith("postgres:") ||
-    image.startsWith("library/postgres")
-  ) {
-    return "postgres-container";
-  }
-  if (
-    image === "mysql" ||
-    image.startsWith("mysql:") ||
-    image.startsWith("library/mysql")
-  ) {
-    return "mysql-container";
-  }
-  return null;
-}
-
-function detectContainers(): DetectedInstallation[] {
-  const listing = run("docker", [
-    "ps",
-    "-a",
-    "--format",
-    "{{.Names}}\t{{.Image}}",
-  ]);
-  const grouped = new Map<
-    ContainerEngineId,
-    { names: Set<string>; images: Set<string> }
-  >();
-  for (const engine of CONTAINER_ENGINES) {
-    grouped.set(engine, {
-      names: new Set<string>(),
-      images: new Set<string>(),
-    });
-  }
-
-  if (listing.ok) {
-    for (const line of listing.output.split(/\r?\n/)) {
-      const [name, image] = line.trim().split("\t");
-      if (name === undefined || image === undefined) continue;
-      const engine = engineFromContainer(name);
-      if (engine === null) continue;
-      const entry = grouped.get(engine);
-      if (entry) {
-        entry.names.add(name);
-        entry.images.add(image);
-      }
-    }
-  }
-
-  const imagesListing = run("docker", [
-    "images",
-    "--format",
-    "{{.Repository}}:{{.Tag}}",
-  ]);
-  if (imagesListing.ok) {
-    for (const line of imagesListing.output.split(/\r?\n/)) {
-      const fullRef = line.trim();
-      if (fullRef.length === 0 || fullRef.includes("<none>")) continue;
-      const [repo = ""] = fullRef.split(":");
-      const engine = engineFromImage(repo);
-      if (engine === null) continue;
-      const entry = grouped.get(engine);
-      if (entry) {
-        entry.images.add(fullRef);
-      }
-    }
-  }
-
-  return CONTAINER_ENGINES.flatMap((engine): DetectedInstallation[] => {
-    const entry = grouped.get(engine);
-    if (
-      entry === undefined ||
-      (entry.names.size === 0 && entry.images.size === 0)
-    )
-      return [];
-    return [
-      {
-        engine,
-        containers: [...entry.names].sort(),
-        images: [...entry.images].sort(),
-      },
-    ];
-  });
-}
-
 function detectExisting(family: OsFamily): DetectedInstallation[] {
   const found: DetectedInstallation[] = [detectSqlite()];
   const add = (probe: () => DetectedInstallation | null): void => {
@@ -422,28 +235,14 @@ function detectExisting(family: OsFamily): DetectedInstallation[] {
     add(detectLocalDb);
     add(detectExpressWindows);
   }
-  if (family !== "other") found.push(...detectContainers());
   return found.sort((left, right) => left.engine.localeCompare(right.engine));
 }
 
 function buildPlatformSnapshot(): PlatformSnapshot {
   const family = osFamily();
-  const virt = virtualization(family);
-  const wslProbe = wsl(family);
   const dataD = disk(dataDir());
   const tempD = disk(tempDir());
   const memTotal = os.totalmem();
-  const readinessContext: Partial<PlatformSnapshot> = {
-    virtualization: virt,
-    wsl: wslProbe,
-    dataDisk: dataD,
-    tempDisk: tempD,
-    totalMemoryBytes: memTotal,
-  };
-  const readinessList = [
-    probeContainerReadinessSync("docker", readinessContext),
-    probeContainerReadinessSync("podman", readinessContext),
-  ];
 
   return {
     osFamily: family,
@@ -460,10 +259,6 @@ function buildPlatformSnapshot(): PlatformSnapshot {
     dataDisk: dataD,
     tempDisk: tempD,
     elevationAvailable: elevation(family),
-    virtualization: virt,
-    wsl: wslProbe,
-    containerRuntimes: containerRuntimes(),
-    containerReadiness: readinessList,
     existing: detectExisting(family),
   };
 }
@@ -476,7 +271,6 @@ export function currentSnapshot(): PlatformSnapshot {
 }
 
 export function refreshSnapshot(): PlatformSnapshot {
-  clearContainerReadinessCache();
   cached = buildPlatformSnapshot();
   return cached;
 }

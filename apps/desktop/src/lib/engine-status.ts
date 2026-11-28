@@ -19,7 +19,6 @@ const METHOD_LABELS: Record<InstallMethod, string> = {
   native: "Local server",
   "native-windows": "Windows service",
   "native-macos": "macOS service",
-  container: "Container",
 };
 
 export function statusLabel(status: LifecycleStatus): string {

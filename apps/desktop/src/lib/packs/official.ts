@@ -14,6 +14,9 @@ export interface OfficialResource {
 const PACK_BASE_URL =
   "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/data";
 
+const OFFLINE_ERROR_MESSAGE =
+  "Could not download resource pack. Check internet connection or import a local .sql/.json file below.";
+
 const RESOURCE_FILES: Record<Exclude<PackKind, "bundle">, string> = {
   databases: "sample-databases.sql",
   questions: "sample-questions.json",
@@ -97,22 +100,16 @@ export async function fetchResourceFile(
   kind: Exclude<PackKind, "bundle">,
 ): Promise<string> {
   const fileName = RESOURCE_FILES[kind];
+  let response: Response;
   try {
-    const local = await fetch(`/data/${fileName}`, { cache: "no-store" });
-    if (local.ok) {
-      const text = await local.text();
-      if (!text.trimStart().startsWith("<!DOCTYPE")) {
-        return text;
-      }
-    }
+    response = await fetch(`${PACK_BASE_URL}/${fileName}`, {
+      cache: "no-store",
+    });
   } catch {
+    throw new Error(OFFLINE_ERROR_MESSAGE);
   }
-
-  const response = await fetch(`${PACK_BASE_URL}/${fileName}`, {
-    cache: "no-store",
-  });
   if (!response.ok) {
-    throw new Error(`Download failed: HTTP ${response.status}`);
+    throw new Error(`${OFFLINE_ERROR_MESSAGE} (HTTP ${response.status})`);
   }
   return response.text();
 }

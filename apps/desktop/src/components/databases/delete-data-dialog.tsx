@@ -59,9 +59,8 @@ export function DeleteDataDialog({
                 Permanently Delete {engineName} Data?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                This will permanently delete the practice database and any
-                learner-created tables or records for this engine. This action
-                cannot be undone.
+                This will permanently delete all user-created databases and data
+                files stored for this engine. This action cannot be undone.
               </AlertDialogDescription>
             </div>
           </div>

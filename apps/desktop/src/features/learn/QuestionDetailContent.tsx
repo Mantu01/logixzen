@@ -12,7 +12,6 @@ import {
   FlaskConical,
   Loader2,
   Play,
-  Sparkles,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
@@ -26,6 +25,7 @@ import type { Question } from "@logixzen/shared/content";
 import type { SqlResult } from "@/shared/desktop-api";
 import { dialectLabel } from "@/shared/dialect-sql";
 import { PageShell } from "@logixzen/ui/components/page-header";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   AnswerInputs,
   GradeReport,
@@ -33,7 +33,11 @@ import {
   SolutionPanel,
 } from "@logixzen/ui/components/practice-blocks";
 import { PlaygroundResultPanel } from "@logixzen/ui/components/result-panel";
-import { AiActionButtons } from "@/components/learn/AiActionButtons";
+import {
+  AddonAssistantControl,
+  ContextualAssistantDrawer,
+} from "@/components/addons/addon-assistant-control";
+import { NoEngineBanner } from "@/components/databases/no-engine-banner";
 import { SemanticBadge } from "@logixzen/ui/components/ui/semantic-badge";
 import {
   useGrading,
@@ -80,11 +84,7 @@ export function QuestionDetailContent({
   );
 
   if (!hydrated) {
-    return (
-      <div className="flex h-full items-center justify-center text-muted-dim">
-        <Loader2 className="size-4 animate-spin" />
-      </div>
-    );
+    return <LoadingSpinner />;
   }
 
   if (question === null) {
@@ -134,6 +134,7 @@ function QuestionWorkspace({
   const schema = useSqlStore((state) => state.schema);
   const dialect = useSqlStore((state) => state.activeDialect);
   const activeEngineName = useSqlStore((state) => state.activeEngineName);
+  const activeDatasetId = useSqlStore((state) => state.activeDatasetId);
   const editorFontSize = useProgressStore(
     (state) => state.settings.editorFontSize,
   );
@@ -164,7 +165,8 @@ function QuestionWorkspace({
   const drawerRef = usePanelRef();
   const [hintsRevealed, setHintsRevealed] = useState(0);
   const [showSolution, setShowSolution] = useState(false);
-  const [aiOutput, setAiOutput] = useState<string | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [attemptCount, setAttemptCount] = useState(0);
 
   useEffect(() => {
     saveProgressPosition(topicId, question.id);
@@ -197,6 +199,7 @@ function QuestionWorkspace({
     if (answer.trim().length === 0) return;
     expandDrawer();
     setDrawerTab("output");
+    setAttemptCount((prev) => prev + 1);
     const results = await runAnswer(answer);
     setRunResults(results);
   }, [answer, runAnswer, expandDrawer]);
@@ -205,6 +208,7 @@ function QuestionWorkspace({
     if (answer.trim().length === 0) return;
     expandDrawer();
     setDrawerTab("tests");
+    setAttemptCount((prev) => prev + 1);
     const result = await grade(answer);
     setGradeResult(result);
     if (!result.passed) return;
@@ -267,6 +271,12 @@ function QuestionWorkspace({
     question.type === "dml-check";
 
   const lastRun = runResults[runResults.length - 1] ?? null;
+  const practiceErrorMessage =
+    lastRun?.error ??
+    (gradeResult !== null && !gradeResult.passed
+      ? (gradeResult.testCases.find((testCase) => !testCase.passed)?.message ??
+        "Query failed")
+      : null);
 
   return (
     <PageShell
@@ -326,7 +336,14 @@ function QuestionWorkspace({
       }
       bodyClassName="overflow-hidden"
     >
-      <Group orientation="horizontal" id="practice-split" className="h-full min-h-0">
+      <div className="flex h-full min-h-0 flex-col">
+        {isSqlQuestion ? <NoEngineBanner /> : null}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          <Group
+            orientation="horizontal"
+            id="practice-split"
+            className="min-h-0 min-w-0 flex-1"
+          >
         <Panel id="prompt" defaultSize="42%" minSize="26%" maxSize="60%">
           <div className="flex h-full min-h-0 flex-col bg-surface">
             <div className="min-h-0 flex-1 overflow-y-auto p-5">
@@ -405,26 +422,6 @@ function QuestionWorkspace({
                     onOpen={() => setShowSolution(true)}
                   />
                 ) : null}
-
-                {aiOutput !== null ? (
-                  <section className="border border-primary/40 bg-primary/5 p-3">
-                    <div className="mb-1 flex items-center gap-1.5">
-                      <Sparkles className="size-3 text-primary" />
-                      <span className="section-label">AI assistant</span>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="ml-auto"
-                        onClick={() => setAiOutput(null)}
-                      >
-                        Dismiss
-                      </Button>
-                    </div>
-                    <p className="whitespace-pre-wrap text-[12px] leading-relaxed text-muted">
-                      {aiOutput}
-                    </p>
-                  </section>
-                ) : null}
               </div>
             </div>
           </div>
@@ -448,20 +445,9 @@ function QuestionWorkspace({
                     ) : null}
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <AiActionButtons
-                      question={question}
-                      studentAnswer={answer}
-                      hintsRevealed={hintsRevealed}
-                      errorMessage={
-                        gradeResult !== null && !gradeResult.passed
-                          ? (gradeResult.testCases.find(
-                              (testCase) => !testCase.passed,
-                            )?.message ?? "Query failed")
-                          : null
-                      }
-                      onHint={setAiOutput}
-                      onExplainError={setAiOutput}
-                      onExplainQuery={setAiOutput}
+                    <AddonAssistantControl
+                      open={assistantOpen}
+                      onToggle={() => setAssistantOpen((prev) => !prev)}
                     />
                     {isSqlQuestion ? (
                       <Button
@@ -639,6 +625,27 @@ function QuestionWorkspace({
           </Group>
         </Panel>
       </Group>
+          <ContextualAssistantDrawer
+            context={{
+              page: "practice",
+              open: assistantOpen,
+              onClose: () => setAssistantOpen(false),
+              dialect,
+              engineName: activeEngineName,
+              databaseName: activeDatasetId ?? question.datasetId,
+              getSchemaSummary: () => schema,
+              practice: {
+                question,
+                answer,
+                errorMessage: practiceErrorMessage,
+                hintsRevealed,
+                attemptCount,
+                onInsertSql: isSqlQuestion ? setAnswer : undefined,
+              },
+            }}
+          />
+        </div>
+      </div>
     </PageShell>
   );
 }

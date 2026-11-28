@@ -119,12 +119,12 @@ export function ActiveConnectionCard({
         </>
       }
     >
-      <dl className="grid grid-cols-2 divide-border border-b border-border sm:grid-cols-4 sm:divide-x">
+      <dl className="grid grid-cols-1 divide-y divide-border border-b border-border sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
         <Meta label="Engine">
           {activeEntry?.displayName ?? activeOptionId ?? "None"}
         </Meta>
         <Meta label="Database" mono>
-          {activeDatabase ?? "—"}
+          {activeDatabase ?? "None selected"}
         </Meta>
         <Meta
           label="Target"
@@ -158,7 +158,7 @@ export function ActiveConnectionCard({
         )}
 
         {readyAlternates.length > 0 ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <ArrowRightLeft className="size-3.5 shrink-0 text-muted-dim" />
             <Select
               value={switchOption}
@@ -168,7 +168,7 @@ export function ActiveConnectionCard({
             >
               <SelectTrigger
                 size="sm"
-                className="h-7 w-44 border-border text-[11px]"
+                className="h-7 w-40 border-border text-[11px] sm:w-44"
                 aria-label="Engine to switch to"
               >
                 <SelectValue />

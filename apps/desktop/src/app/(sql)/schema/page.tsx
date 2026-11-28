@@ -1,13 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Group,
   Panel as ResizablePanel,
   Separator,
-  usePanelRef,
-  type PanelSize,
 } from "react-resizable-panels";
 import {
   Grid2x2,
@@ -46,8 +44,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@logixzen/ui/components/ui/tooltip";
+import {
+  AddonAssistantControl,
+  ContextualAssistantDrawer,
+} from "@/components/addons/addon-assistant-control";
 import { SchemaPanel } from "@/components/playground/SchemaPanel";
-import { useEnsureActiveDataset } from "@/hooks/use-ensure-active-dataset";
+import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { usePackStore } from "@/stores/usePackStore";
 import { useSqlStore } from "@/sql/useSqlStore";
 import {
@@ -95,13 +97,13 @@ export default function SchemaPage(): React.ReactElement {
   const [view, setView] = useState<ViewMode>("diagram");
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const schemaPanelRef = usePanelRef();
-  const [schemaCollapsed, setSchemaCollapsed] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.localStorage.getItem(SCHEMA_COLLAPSED_KEY) === "true",
-  );
-  const collapsedRef = useRef(schemaCollapsed);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const {
+    panelRef: schemaPanelRef,
+    collapsed: schemaCollapsed,
+    toggle: toggleSchemaPanel,
+    handleResize,
+  } = usePanelCollapse(SCHEMA_COLLAPSED_KEY);
 
   const activeDataset = useMemo(
     () =>
@@ -119,18 +121,6 @@ export default function SchemaPage(): React.ReactElement {
     return [];
   }, [schema, isInitialized, activeDataset]);
 
-  useEnsureActiveDataset();
-
-  const toggleSchemaPanel = useCallback((): void => {
-    const panel = schemaPanelRef.current;
-    if (!panel) return;
-    if (collapsedRef.current) {
-      panel.expand();
-    } else {
-      panel.collapse();
-    }
-  }, [schemaPanelRef]);
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       const mod = event.ctrlKey || event.metaKey;
@@ -142,15 +132,6 @@ export default function SchemaPage(): React.ReactElement {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleSchemaPanel]);
-
-  const handleResize = useCallback((size: PanelSize): void => {
-    const collapsed = size.inPixels <= 40;
-    collapsedRef.current = collapsed;
-    setSchemaCollapsed(collapsed);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(SCHEMA_COLLAPSED_KEY, String(collapsed));
-    }
-  }, []);
 
   return (
     <PageShell
@@ -165,7 +146,7 @@ export default function SchemaPage(): React.ReactElement {
               : undefined
       }
       actions={
-        <>
+        <div className="flex flex-wrap items-center gap-1.5">
           <div className="flex border border-border">
             <ViewTab
               active={view === "diagram"}
@@ -238,18 +219,23 @@ export default function SchemaPage(): React.ReactElement {
               </AlertDialogContent>
             </AlertDialog>
           ) : null}
+          <AddonAssistantControl
+            open={assistantOpen}
+            onToggle={() => setAssistantOpen((prev) => !prev)}
+          />
           <NewDatabaseDialog
             onCreate={async (dataset) => {
               addDataset(dataset);
               await activateDataset(dataset.id);
             }}
           />
-        </>
+        </div>
       }
       bodyClassName="overflow-hidden"
     >
-      <Group orientation="horizontal" className="h-full min-h-0">
-        <ResizablePanel minSize={300}>
+      <div className="relative flex h-full min-h-0">
+        <Group orientation="horizontal" className="h-full min-h-0 min-w-0 flex-1">
+        <ResizablePanel minSize={220}>
           <div className="flex h-full min-h-0">
             {error ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6">
@@ -287,7 +273,7 @@ export default function SchemaPage(): React.ReactElement {
         <ResizablePanel
           panelRef={schemaPanelRef}
           defaultSize={schemaCollapsed ? 32 : 264}
-          minSize={210}
+          minSize={180}
           maxSize={380}
           collapsible
           collapsedSize={32}
@@ -306,7 +292,23 @@ export default function SchemaPage(): React.ReactElement {
             onSelectDatabase={(datasetId) => void activateDataset(datasetId)}
           />
         </ResizablePanel>
-      </Group>
+        </Group>
+        <ContextualAssistantDrawer
+          context={{
+            page: "schema",
+            open: assistantOpen,
+            onClose: () => setAssistantOpen(false),
+            dialect: activeDialect,
+            engineName: activeEngineName,
+            databaseName: activeDataset?.name ?? activeDatasetId ?? null,
+            getSchemaSummary: () => displayTables,
+            schema: {
+              selectedTable,
+              viewMode: view,
+            },
+          }}
+        />
+      </div>
     </PageShell>
   );
 }

@@ -52,6 +52,15 @@ export function useGrading(question: Question | null): {
 
   const runAnswer = useCallback(
     async (answer: string): Promise<SqlResult[]> => {
+      if (!useSqlStore.getState().engineInstalled) {
+        return [
+          {
+            ...EMPTY_RESULT,
+            error:
+              "No SQL engine installed — open Databases or Engine Setup to install SQLite, PostgreSQL, MySQL, or SQL Server.",
+          },
+        ];
+      }
       const dataset = findDataset(question);
       if (!dataset || window.logixzen === undefined) return [];
       const activeDialect = useSqlStore.getState().activeDialect;
@@ -175,6 +184,13 @@ async function gradeQuestion(
     };
   }
 
+  if (!useSqlStore.getState().engineInstalled) {
+    return failed(
+      "engine",
+      "No SQL engine installed — open Databases or Engine Setup to install SQLite, PostgreSQL, MySQL, or SQL Server.",
+      started,
+    );
+  }
   const dataset = findDataset(question);
   if (!dataset) {
     return failed(

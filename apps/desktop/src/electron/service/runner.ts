@@ -6,10 +6,6 @@ import { stagingDir } from "../paths";
 import { redactText, writeLog } from "./logger";
 
 const ALLOWED_BINARIES = new Set([
-  "docker",
-  "docker.exe",
-  "podman",
-  "podman.exe",
   "sqllocaldb",
   "sqllocaldb.exe",
   "powershell",

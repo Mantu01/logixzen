@@ -1,20 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Bot,
   Database,
   ExternalLink,
   Info,
   Monitor,
   Moon,
+  Package,
   Palette,
   SlidersHorizontal,
+  Sparkles,
   Sun,
 } from "lucide-react";
 import { AboutSection } from "@logixzen/ui/components/about-section";
 import { PageShell } from "@logixzen/ui/components/page-header";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Badge } from "@logixzen/ui/components/ui/badge";
 import { Button } from "@logixzen/ui/components/ui/button";
 import {
@@ -45,7 +48,9 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@logixzen/ui/components/ui/toggle-group";
-import { AiConfigSection } from "@/components/settings/AiConfigSection";
+import { AddonSlot } from "@/components/addons/addon-slot";
+import { useAddonSlot } from "@/lib/addons/use-addon-slot";
+import { AddonsTab } from "@/app/settings/addons-tab";
 import { useDesktopBridge } from "@/hooks/use-desktop-bridge";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePackStore } from "@/stores/usePackStore";
@@ -64,7 +69,31 @@ const THEME_OPTIONS: Array<{
   { value: "system", label: "System", icon: Monitor },
 ];
 
-export default function SettingsPage(): React.ReactElement {
+type SettingsTabValue =
+  | "appearance"
+  | "addons"
+  | "assistant"
+  | "engines"
+  | "about";
+
+function normalizeTabParam(raw: string | null): SettingsTabValue {
+  if (
+    raw === "addons" ||
+    raw === "assistant" ||
+    raw === "engines" ||
+    raw === "about"
+  ) {
+    return raw;
+  }
+  return "appearance";
+}
+
+function SettingsContent(): React.ReactElement {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const activeTab = normalizeTabParam(searchParams.get("tab"));
+  const settingsSlotEntries = useAddonSlot("settings.sections");
+
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
   const editorFontSize = useProgressStore(
@@ -103,7 +132,7 @@ export default function SettingsPage(): React.ReactElement {
   return (
     <PageShell
       title="Settings"
-      subtitle="Appearance, editor typography, AI provider, and local database engines"
+      subtitle="Appearance, editor typography, add-ons, and local database engines"
       showBack
       breadcrumbs={[
         { label: "Editor", href: "/playground" },
@@ -119,16 +148,31 @@ export default function SettingsPage(): React.ReactElement {
       }
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-3 py-4 sm:px-5">
-        <Tabs defaultValue="appearance" className="gap-4">
+        <Tabs
+          value={activeTab}
+          onValueChange={(next) => {
+            const tab = normalizeTabParam(next);
+            router.replace(
+              tab === "appearance" ? "/settings" : `/settings?tab=${tab}`,
+            );
+          }}
+          className="gap-4"
+        >
           <TabsList variant="line" className="w-full justify-start overflow-x-auto">
             <TabsTrigger value="appearance">
               <Palette data-icon="inline-start" />
               Appearance
             </TabsTrigger>
-            <TabsTrigger value="ai">
-              <Bot data-icon="inline-start" />
-              AI Assistant
+            <TabsTrigger value="addons">
+              <Package data-icon="inline-start" />
+              Add-ons
             </TabsTrigger>
+            {settingsSlotEntries.length > 0 || activeTab === "assistant" ? (
+              <TabsTrigger value="assistant">
+                <Sparkles data-icon="inline-start" />
+                Assistant
+              </TabsTrigger>
+            ) : null}
             <TabsTrigger value="engines">
               <Database data-icon="inline-start" />
               Engines & Storage
@@ -260,8 +304,30 @@ export default function SettingsPage(): React.ReactElement {
             </Card>
           </TabsContent>
 
-          <TabsContent value="ai">
-            <AiConfigSection />
+          <TabsContent value="addons">
+            <AddonsTab />
+          </TabsContent>
+
+          <TabsContent value="assistant">
+            <AddonSlot
+              name="settings.sections"
+              fallback={
+                <Card>
+                  <CardHeader className="border-b border-border">
+                    <CardTitle>Assistant Add-on Not Installed</CardTitle>
+                    <CardDescription>
+                      Install or enable the optional Assistant add-on in Data
+                      Hub to configure its settings here.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pt-4">
+                    <Button asChild size="sm">
+                      <Link href="/import#addons">Open Data Hub</Link>
+                    </Button>
+                  </CardContent>
+                </Card>
+              }
+            />
           </TabsContent>
 
           <TabsContent value="engines" className="flex flex-col gap-4">
@@ -340,5 +406,13 @@ export default function SettingsPage(): React.ReactElement {
         </Tabs>
       </div>
     </PageShell>
+  );
+}
+
+export default function SettingsPage(): React.ReactElement {
+  return (
+    <Suspense fallback={<LoadingSpinner />}>
+      <SettingsContent />
+    </Suspense>
   );
 }

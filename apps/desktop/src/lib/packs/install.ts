@@ -21,10 +21,11 @@ export interface ResourceInstallResult extends InstallOutcome {
 export async function installResource(
   resource: OfficialResource,
 ): Promise<ResourceInstallResult> {
-  const files = await download();
-  if (files === null) {
-    return failure([{ path: "$", message: "Resource download failed" }]);
+  const downloadResult = await download();
+  if (typeof downloadResult === "string") {
+    return failure([{ path: "$", message: downloadResult }]);
   }
+  const files = downloadResult;
 
   const questionFile = readPack<QuestionsPack>(files[1], "questions");
   if (questionFile.pack === null) return failure(questionFile.issues);
@@ -88,15 +89,15 @@ function failure(issues: PackIssue[]): ResourceInstallResult {
   return { ok: false, issues, counts: ZERO_COUNTS, tables: 0 };
 }
 
-async function download(): Promise<[string, string, string] | null> {
+async function download(): Promise<[string, string, string] | string> {
   try {
     return await Promise.all([
       fetchResourceFile("databases"),
       fetchResourceFile("questions"),
       fetchResourceFile("notes"),
     ]);
-  } catch {
-    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : "Resource download failed";
   }
 }
 

@@ -1,22 +1,14 @@
-export const FEATURE_FLAGS = {
-  docker: false,
-} as const;
-
 export type EngineId =
   | "sqlite"
   | "postgres"
   | "mysql"
-  | "sqlserver"
-  | "mssql-container"
-  | "postgres-container"
-  | "mysql-container";
+  | "sqlserver";
 
 export type InstallMethod =
   | "bundled"
   | "native"
   | "native-windows"
-  | "native-macos"
-  | "container";
+  | "native-macos";
 
 export type EngineDialect =
   | "sqlite"
@@ -60,15 +52,11 @@ export type JobKind =
   | "uninstall"
   | "verify"
   | "switch"
-  | "reset-practice"
+  | "start"
+  | "stop"
   | "backup"
   | "restore"
-  | "repair"
-  | "container-provision"
-  | "container-start"
-  | "container-stop"
-  | "container-remove"
-  | "container-update";
+  | "repair";
 
 export type FailureCode =
   | "cancelled"
@@ -89,7 +77,6 @@ export type RecoveryActionId =
   | "grant-permission"
   | "open-official-download"
   | "free-resources"
-  | "start-runtime"
   | "repair-connection"
   | "open-logs";
 
@@ -102,105 +89,6 @@ interface RuntimeVersions {
 export interface DiskSpace {
   freeBytes: number;
   totalBytes: number;
-}
-
-export type VirtualizationState =
-  { applicable: false } | { applicable: true; enabled: Probe<boolean> };
-
-export type WslState =
-  | { applicable: false }
-  | { applicable: true; present: boolean; version: Probe<1 | 2> };
-
-export type ContainerRuntimeId = "docker" | "podman";
-
-export interface ContainerRuntimePresence {
-  runtime: ContainerRuntimeId;
-  executableFound: boolean;
-  endpointFound: boolean;
-  version: Probe<string>;
-}
-
-export type ContainerReadinessState =
-  | "ready"
-  | "not-installed"
-  | "stopped"
-  | "permission-denied"
-  | "outdated"
-  | "unsupported";
-
-export type ContainerBackendType =
-  "docker-desktop" | "docker-engine" | "podman" | "unknown";
-
-export interface ContainerClientInfo {
-  found: boolean;
-  executablePath?: string;
-  version?: string;
-}
-
-export interface ContainerDaemonInfo {
-  reachability: boolean;
-  version?: string;
-  apiVersion?: string;
-  arch?: string;
-  os?: string;
-  backend: ContainerBackendType;
-  endpoint?: string;
-  totalMemoryBytes?: number;
-  availableMemoryBytes?: number;
-}
-
-export interface ContainerReadinessGuidance {
-  title: string;
-  message: string;
-  actionUrl?: string;
-  command?: string;
-}
-
-export interface ContainerPrerequisites {
-  wsl2Supported?: boolean;
-  virtualizationEnabled?: boolean;
-  socketAccessible?: boolean;
-}
-
-export interface ContainerResourceCheck {
-  memoryBytes?: number;
-  diskBytes?: number;
-  sufficientForOffers: boolean;
-}
-
-export interface ContainerRuntimeReadiness {
-  runtime: ContainerRuntimeId;
-  state: ContainerReadinessState;
-  client: ContainerClientInfo;
-  daemon: ContainerDaemonInfo;
-  prerequisites: ContainerPrerequisites;
-  resources: ContainerResourceCheck;
-  guidance?: ContainerReadinessGuidance;
-}
-
-interface DockerGuidanceStep {
-  title: string;
-  detail: string;
-  command?: string;
-  url?: string;
-  urlLabel?: string;
-}
-
-export interface DockerGuidanceContent {
-  platform: OsFamily;
-  headline: string;
-  summary: string;
-  statusText: string;
-  requirements: string[];
-  steps: DockerGuidanceStep[];
-  notes: {
-    restartRequired?: boolean;
-    signInRequired?: boolean;
-    permissionsRequired?: boolean;
-    alternativesAvailable?: boolean;
-  };
-  officialDocUrl: string;
-  checkAgainLabel: string;
 }
 
 export interface DetectedService {
@@ -225,14 +113,6 @@ export type DetectedInstallation =
       services: DetectedService[];
       products: string[];
       packages: string[];
-    }
-  | {
-      engine:
-        | "mssql-container"
-        | "postgres-container"
-        | "mysql-container";
-      containers: string[];
-      images: string[];
     };
 
 export interface PlatformSnapshot {
@@ -249,10 +129,6 @@ export interface PlatformSnapshot {
   dataDisk: Probe<DiskSpace>;
   tempDisk: Probe<DiskSpace>;
   elevationAvailable: Probe<boolean>;
-  virtualization: Probe<VirtualizationState>;
-  wsl: Probe<WslState>;
-  containerRuntimes: ContainerRuntimePresence[];
-  containerReadiness?: ContainerRuntimeReadiness[];
   existing: DetectedInstallation[];
 }
 
@@ -293,8 +169,6 @@ export interface BackupManifest {
 interface OwnedResources {
   service?: string;
   instance?: string;
-  container?: string;
-  volume?: string;
 }
 
 export interface InstallationRecord {
@@ -305,7 +179,6 @@ export interface InstallationRecord {
   status: LifecycleStatus;
   installedVersion?: string;
   instanceName?: string;
-  containerName?: string;
   port?: number;
   dataLocation?: string;
   practiceSchemaVersion?: number;
@@ -317,11 +190,11 @@ export interface InstallationRecord {
   lastVerification?: VerificationResult;
   resources: OwnedResources;
 }
+
 export type RepairReason =
   | "data-missing"
   | "service-missing"
   | "service-stopped"
-  | "container-missing"
   | "port-closed"
   | "secret-unreadable"
   | "practice-missing"
@@ -329,8 +202,6 @@ export type RepairReason =
 
 export interface JournalResourceRecord {
   files?: string[];
-  container?: string;
-  volume?: string;
   service?: string;
   instance?: string;
 }
@@ -369,7 +240,12 @@ export interface InstallStateLoad {
 }
 
 type JobStageStatus =
-  "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
+  | "pending"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "skipped"
+  | "cancelled";
 
 export interface JobStage {
   id: string;
@@ -419,37 +295,6 @@ export interface Job {
   rollbackResources?: JournalResourceRecord;
 }
 
-export type ContainerLifecycleAction = "start" | "stop" | "restart";
-
-export interface ContainerStats {
-  cpuPercent: number;
-  memoryUsageBytes: number;
-  memoryLimitBytes: number;
-  running: boolean;
-  networkIo?: string;
-  blockIo?: string;
-}
-
-export interface ContainerTechnicalDetails {
-  containerName: string;
-  image: string;
-  digest?: string;
-  created?: string;
-  status: string;
-  running: boolean;
-  ports: string[];
-  volumes: string[];
-  environment: string[];
-}
-
-export interface OrphanContainerSummary {
-  id: string;
-  name: string;
-  image: string;
-  state: string;
-  status: string;
-}
-
 export interface LogFileSummary {
   name: string;
   sizeBytes: number;
@@ -471,8 +316,6 @@ export interface DiagnosticsSummary {
 }
 
 export type DocsTopicId =
-  | "docker-install-windows"
-  | "docker-install-macos"
   | "sql-server-express"
   | "sql-server-localdb"
   | "sqlite"
@@ -498,16 +341,14 @@ export interface ProgressEvent {
 }
 
 export type BridgeResult<T> =
-  { ok: true; data: T } | { ok: false; failure: OperationFailure };
+  | { ok: true; data: T }
+  | { ok: false; failure: OperationFailure };
 
 export type EngineOptionId =
   | "sqlite"
   | "postgres"
   | "mysql"
-  | "sqlserver"
-  | "mssql-container"
-  | "postgres-container"
-  | "mysql-container";
+  | "sqlserver";
 
 export type CatalogPlatform =
   | "windows-x64"
@@ -532,24 +373,6 @@ type ElevationNeed = "never" | "required";
 
 type RestartNeed = "never" | "may-be-required";
 
-interface ContainerEnvVar {
-  name: string;
-  value?: string;
-}
-
-interface ContainerSpec {
-  image: string;
-  tag: string;
-  digest?: string;
-  port: number;
-  env: ContainerEnvVar[];
-  volumePath: string;
-  healthCheck: string;
-  minDaemonVersion: string;
-  supportedArchitectures?: CpuArch[];
-  edition?: string;
-}
-
 export interface EngineCatalogEntry {
   id: EngineOptionId;
   engine: EngineId;
@@ -573,15 +396,13 @@ export interface EngineCatalogEntry {
   restart: RestartNeed;
   capabilities: EngineCapabilities;
   recommended: boolean;
-  container?: ContainerSpec;
 }
 
 export type RequirementKind =
   | "platform"
   | "os-version"
   | "memory"
-  | "disk"
-  | "container-runtime";
+  | "disk";
 
 type RequirementStatus = "met" | "warn" | "unmet" | "unknown";
 

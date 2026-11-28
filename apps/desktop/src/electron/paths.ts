@@ -5,10 +5,14 @@ import { join } from "node:path";
 function userDataPath(): string {
   if (app && typeof app.getPath === "function") {
     try {
-      return app.getPath("userData");
+      const userData = app.getPath("userData");
+      if (userData) {
+        return userData;
+      }
     } catch {}
+    throw new Error("Electron userData path is unavailable.");
   }
-  return join(process.cwd(), ".data");
+  return join(os.tmpdir(), "logixzen-test-data");
 }
 
 function runtimeTempPath(): string {
@@ -24,8 +28,8 @@ export function dataDir(): string {
   return join(userDataPath(), "data");
 }
 
-export function practiceDir(): string {
-  return join(dataDir(), "practice");
+export function sqliteDatabasesDir(): string {
+  return join(dataDir(), "sqlite");
 }
 
 export function backupsDir(): string {
@@ -42,10 +46,6 @@ export function logsDir(): string {
 
 export function tempDir(): string {
   return runtimeTempPath();
-}
-
-export function sqlitePracticeFile(): string {
-  return join(practiceDir(), "sqlite", "practice.db");
 }
 
 export function stateFile(): string {

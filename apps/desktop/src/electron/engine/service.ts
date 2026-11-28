@@ -2,7 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { EngineDialect, EngineOptionId } from "../../shared/engines";
+import type { EngineOptionId } from "../../shared/engines";
 import {
   adaptSchemaSqlToDialect,
   looksLikeSqliteSchema,
@@ -12,7 +12,6 @@ import type {
   TableInfo,
 } from "../../shared/desktop-api";
 import { loadInstallState } from "../state/store";
-import { retrieveSecret } from "../secrets";
 import {
   artifactFor,
   getCatalogEntry,
@@ -35,10 +34,7 @@ import { SqliteDriver, isolatedSqliteRun } from "./drivers/sqlite";
 import { PostgresDriver } from "./drivers/postgres";
 import { MysqlDriver } from "./drivers/mysql";
 import { SqlServerDriver } from "./drivers/sqlserver";
-import { createRemoteDriver } from "./drivers/remote";
 import { emptyResult } from "./drivers/base";
-
-const PRACTICE_DB = "practice";
 
 export type InstallPhase =
   | "detect"
@@ -185,11 +181,6 @@ class EngineService {
     if (entry === undefined || pkg === undefined) {
       throw new Error(`Unknown engine "${id}".`);
     }
-    if (pkg.kind === "container") {
-      throw new Error(
-        `${pkg.name} is provisioned as a container from Databases.`,
-      );
-    }
 
     hooks?.onPhase?.("detect");
     ensureEngineInstanceDirs(id);
@@ -263,7 +254,7 @@ class EngineService {
       throw new Error(`Unknown engine "${id}".`);
     }
 
-    const driver = await this.createDriver(pkg.kind, id, pkg.dialect);
+    const driver = await this.createDriver(pkg.kind, id);
     try {
       await driver.connect();
     } catch (error) {
@@ -280,52 +271,14 @@ class EngineService {
   private async createDriver(
     kind: EngineKind,
     id: EngineOptionId,
-    dialect: EngineDialect,
   ): Promise<EngineDriver> {
     if (kind === "embedded") {
       return new SqliteDriver();
-    }
-    if (kind === "container") {
-      return this.createContainerDriver(id, dialect);
     }
     if (id === "postgres") return new PostgresDriver();
     if (id === "mysql") return new MysqlDriver();
     if (id === "sqlserver") return new SqlServerDriver();
     throw new Error(`No driver is registered for "${id}".`);
-  }
-
-  private async createContainerDriver(
-    id: EngineOptionId,
-    dialect: EngineDialect,
-  ): Promise<EngineDriver> {
-    if (dialect !== "postgres" && dialect !== "mysql" && dialect !== "tsql") {
-      throw new Error(`Container engine "${id}" uses an unsupported dialect.`);
-    }
-    const loaded = await loadInstallState();
-    const record = loaded.state.installations.find(
-      (item) => item.optionId === id,
-    );
-    if (
-      record === undefined ||
-      record.status !== "ready" ||
-      record.port === undefined
-    ) {
-      throw new Error(
-        `${getCatalogEntry(id)?.displayName ?? id} is not running. Start it from Databases.`,
-      );
-    }
-    let password = "";
-    if (record.secretRef !== undefined) {
-      try {
-        password = retrieveSecret(record.secretRef) ?? "";
-      } catch {}
-    }
-    return createRemoteDriver({
-      dialect,
-      port: record.port,
-      user: dialect === "tsql" ? "logixzen_user" : "logixzen",
-      password,
-    });
   }
 
   public async stop(): Promise<void> {
@@ -409,8 +362,7 @@ class EngineService {
 
   public async currentDatabase(): Promise<string | null> {
     if (this.driver === null) {
-      if (this.activeId === null) return null;
-      return this.activeId === "sqlite" ? PRACTICE_DB : null;
+      return null;
     }
     return this.driver.currentDatabase();
   }

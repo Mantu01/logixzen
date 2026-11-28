@@ -5,10 +5,15 @@ import { dirname, join } from "node:path";
 function secretsFile(): string {
   if (app && typeof app.getPath === "function") {
     try {
-      return join(app.getPath("userData"), "secrets.json");
+      const userData = app.getPath("userData");
+      if (userData) {
+        return join(userData, "secrets.json");
+      }
     } catch {}
   }
-  return join(process.cwd(), ".data", "secrets.json");
+  throw new Error(
+    "Electron userData path is unavailable; secrets cannot be resolved.",
+  );
 }
 
 function readAll(): Record<string, string> {
@@ -93,4 +98,18 @@ export function deleteSecret(key: string): void {
   const entries = readAll();
   delete entries[key];
   writeAll(entries);
+}
+
+export function deleteSecretPrefix(prefix: string): void {
+  const entries = readAll();
+  let changed = false;
+  for (const key of Object.keys(entries)) {
+    if (key.startsWith(prefix)) {
+      delete entries[key];
+      changed = true;
+    }
+  }
+  if (changed) {
+    writeAll(entries);
+  }
 }

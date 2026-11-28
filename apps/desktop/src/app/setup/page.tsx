@@ -27,7 +27,6 @@ import {
 import { platformOf } from "@/shared/engine-catalog";
 import { formatBytes } from "@/shared/format";
 import {
-  FEATURE_FLAGS,
   type EngineCatalogEntry,
   type EngineOffer,
   type EngineOptionId,
@@ -50,18 +49,13 @@ const STEPS: Array<{ id: Step; label: string }> = [
   { id: "done", label: "Ready" },
 ];
 
-const LICENSE_IDS = new Set<string>([
-  "mysql",
-  "sqlserver",
-  "mssql-container",
-]);
+const LICENSE_IDS = new Set<string>(["mysql", "sqlserver"]);
 
 const REQUIREMENT_LABELS: Record<RequirementKind, string> = {
   platform: "Operating system",
   "os-version": "Windows version",
   memory: "Memory",
   disk: "Free disk space",
-  "container-runtime": "Container runtime",
 };
 
 function downloadBytesFor(
@@ -88,7 +82,6 @@ function installedBytesFor(
 
 function methodLabel(entry: EngineCatalogEntry): string {
   if (entry.method === "bundled") return "Bundled";
-  if (entry.method === "container") return "Container";
   return "Local server";
 }
 
@@ -105,15 +98,11 @@ function statusLabel(record: InstallationRecord | undefined): {
   return { label: record.status, tone: "neutral" };
 }
 
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+
 export default function SetupPage(): React.ReactElement {
   return (
-    <Suspense
-      fallback={
-        <div className="flex h-full items-center justify-center text-muted-dim">
-          <Loader2 className="size-4 animate-spin text-primary" />
-        </div>
-      }
-    >
+    <Suspense fallback={<LoadingSpinner />}>
       <SetupContent />
     </Suspense>
   );
@@ -241,12 +230,7 @@ function SetupContent(): React.ReactElement {
   const available = useMemo(
     () =>
       offers
-        .filter(
-          (offer) =>
-            offer.visible &&
-            !installedIds.has(offer.entry.id) &&
-            (FEATURE_FLAGS.docker || offer.entry.method !== "container"),
-        )
+        .filter((offer) => offer.visible && !installedIds.has(offer.entry.id))
         .sort((left, right) => {
           if (left.entry.method !== right.entry.method) {
             return left.entry.method === "bundled" ? -1 : 1;
@@ -285,7 +269,6 @@ function SetupContent(): React.ReactElement {
   const canContinue =
     selected !== null &&
     selected.visible &&
-    (FEATURE_FLAGS.docker || selected.entry.method !== "container") &&
     unmetChecks.length === 0;
 
   const canInstall =
@@ -400,7 +383,7 @@ function SetupContent(): React.ReactElement {
   return (
     <PageShell
       title="Engine setup"
-      subtitle="Install one SQL engine and a practice database"
+      subtitle="Choose and install the SQL engines you want to use"
       showBack
       breadcrumbs={[{ label: "Databases", href: "/databases" }, { label: "Setup" }]}
     >
@@ -496,8 +479,6 @@ function SetupContent(): React.ReactElement {
                   <div className="divide-y divide-border">
                     {available.map((offer) => {
                       const entry = offer.entry;
-                      const comingSoon =
-                        !FEATURE_FLAGS.docker && entry.method === "container";
                       const isSelected = selectedId === entry.id;
                       const download = downloadBytesFor(entry, snapshot);
                       const blocked = offer.checks.some(
@@ -505,21 +486,19 @@ function SetupContent(): React.ReactElement {
                           check.status === "unmet" ||
                           check.status === "unknown",
                       );
-                      const disabledRow = blocked || comingSoon;
                       return (
                         <button
                           key={entry.id}
                           type="button"
-                          disabled={disabledRow}
+                          disabled={blocked}
                           aria-pressed={isSelected}
                           onClick={() => {
-                            if (comingSoon) return;
                             setSelectedId(entry.id);
                             setLicenseAccepted(false);
                           }}
                           className={cn(
                             "flex w-full items-start justify-between gap-3 px-3 py-2.5 text-left transition-colors",
-                            disabledRow
+                            blocked
                               ? "cursor-not-allowed opacity-55"
                               : "hover:bg-surface-hover/60",
                             isSelected && "bg-surface-hover",
@@ -562,40 +541,26 @@ function SetupContent(): React.ReactElement {
                               </div>
                             </div>
                           </div>
-                          <StatusChip
-                            tone={
-                              comingSoon
-                                ? "info"
-                                : blocked
-                                  ? "warning"
-                                  : "neutral"
-                            }
-                          >
-                            {comingSoon
-                              ? "Coming Soon"
-                              : blocked
-                                ? "Unsupported"
-                                : "Ready to install"}
+                          <StatusChip tone={blocked ? "warning" : "neutral"}>
+                            {blocked ? "Unsupported" : "Ready to install"}
                           </StatusChip>
                         </button>
                       );
                     })}
-                    {!FEATURE_FLAGS.docker ? (
-                      <div className="flex items-start justify-between gap-3 px-3 py-2.5 opacity-75">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-medium text-foreground">
-                              Docker Container Engines
-                            </span>
-                            <StatusChip tone="info">Coming Soon</StatusChip>
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-muted">
-                            Run or connect any database engine image you choose
-                            inside isolated local Docker containers.
-                          </p>
+                    <div className="flex items-start justify-between gap-3 px-3 py-2.5 opacity-75">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-foreground">
+                            Docker Container Engines
+                          </span>
+                          <StatusChip tone="info">Coming Soon</StatusChip>
                         </div>
+                        <p className="mt-0.5 text-[11px] text-muted">
+                          Run or connect any database engine image you choose
+                          inside isolated local Docker containers.
+                        </p>
                       </div>
-                    ) : null}
+                    </div>
                   </div>
                 )}
               </section>
@@ -654,8 +619,8 @@ function SetupContent(): React.ReactElement {
                   )}
                 />
                 <ReviewRow
-                  label="Practice database"
-                  value="Local app data, created and seeded automatically"
+                  label="Initial databases"
+                  value="None (create or import databases after setup)"
                   mono
                 />
                 {selected.checks.length > 0 ? (
@@ -922,8 +887,8 @@ function SetupContent(): React.ReactElement {
             </div>
             <div className="flex flex-col gap-3 px-3 py-3">
               <p className="text-[11.5px] leading-relaxed text-muted">
-                The engine is running on loopback and the practice database has
-                been created. You can start writing SQL now.
+                The engine is ready. Create a database or install a resource
+                pack from Data Hub to start querying.
               </p>
               {verification !== null ? (
                 <div className="flex items-center gap-2 border border-border bg-surface-alt/50 px-2.5 py-1.5 font-mono text-[10.5px] text-muted">
@@ -1203,7 +1168,7 @@ function EngineDetails({
 
       <div className="flex items-center gap-1.5 border-t border-border pt-2 text-[10.5px] text-muted-dim">
         <HardDrive className="size-3 shrink-0" />
-        Practice data is stored in the app data directory.
+        Engine data is stored in the app data directory.
       </div>
     </aside>
   );

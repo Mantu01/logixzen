@@ -1,35 +1,17 @@
-import {
-  FEATURE_FLAGS,
-  type CatalogPlatform,
-  type EngineCatalogEntry,
-  type EngineOffer,
-  type EngineOptionId,
-  type PlatformSnapshot,
-  type RequirementCheck,
-  type RequirementKind,
+import type {
+  CatalogPlatform,
+  EngineCatalogEntry,
+  EngineOffer,
+  PlatformSnapshot,
+  RequirementCheck,
+  RequirementKind,
 } from "./engines";
 
 export const LOCALDB_INSTANCE = "LogixZenPractice";
 
-export const CONTAINER_PREFIX = "logixzen-";
-
-export function defaultContainerName(optionId: EngineOptionId): string {
-  return `${CONTAINER_PREFIX}${optionId}`;
-}
-
-export function defaultVolumeName(optionId: EngineOptionId): string {
-  return `${CONTAINER_PREFIX}${optionId}-data`;
-}
-
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
 
-const SQL_SERVER_MIN_DISK = 6 * GIB;
-
-const X64_CONTAINER_PLATFORMS: CatalogPlatform[] = [
-  "windows-x64",
-  "macos-x64",
-];
 const MULTI_ARCH_PLATFORMS: CatalogPlatform[] = [
   "windows-x64",
   "windows-arm64",
@@ -45,12 +27,13 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     advancedName: "SQLite in-process embedded database",
     publisher: "SQLite",
     method: "bundled",
-    purpose: "Lightweight practice database with zero external download and zero background service.",
+    purpose:
+      "Lightweight embedded SQL database with zero external download and zero background service.",
     dialect: "sqlite",
     license: "Public domain",
     pin: "bundled",
     sourceUrl: "https://www.sqlite.org/",
-    verification: "Run SELECT sqlite_version() against practice database.",
+    verification: "Run SELECT sqlite_version() via in-process SQLite.",
     platforms: MULTI_ARCH_PLATFORMS,
     sizes: {},
     elevation: "never",
@@ -71,7 +54,8 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     advancedName: "PostgreSQL 18 server binaries",
     publisher: "PostgreSQL Global Development Group",
     method: "native",
-    purpose: "Advanced open-source relational database running locally on loopback.",
+    purpose:
+      "Advanced open-source relational database running locally on loopback.",
     dialect: "postgres",
     license: "PostgreSQL License",
     pin: "18.7.0",
@@ -104,7 +88,8 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     advancedName: "MySQL 8.4 LTS server",
     publisher: "Oracle",
     method: "native",
-    purpose: "Popular open-source relational database running locally on loopback.",
+    purpose:
+      "Popular open-source relational database running locally on loopback.",
     dialect: "mysql",
     license: "GPLv2 with FOSS Exception",
     pin: "8.4.3",
@@ -137,7 +122,8 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     advancedName: "SQL Server LocalDB / Express instance",
     publisher: "Microsoft",
     method: "native-windows",
-    purpose: "Full Transact-SQL engine with CTEs, window functions, and procedures.",
+    purpose:
+      "Full Transact-SQL engine with CTEs, window functions, and procedures.",
     dialect: "tsql",
     license: "Microsoft SQL Server Express License",
     pin: "2022",
@@ -159,157 +145,6 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
       portConfig: false,
       introspection: true,
       multipleInstances: true,
-    },
-  },
-  {
-    id: "mssql-container",
-    engine: "mssql-container",
-    displayName: "SQL Server",
-    advancedName: "mcr.microsoft.com/mssql/server, Express edition",
-    publisher: "Microsoft",
-    method: "container",
-    purpose: "T-SQL practice engine in a container with Express limits.",
-    dialect: "tsql",
-    license: "Free Express edition inside the official Microsoft image",
-    pin: "2025-CU11-ubuntu-24.04",
-    sourceUrl:
-      "https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-docker-container-deployment",
-    verification:
-      "Pull the pinned image, then run a T-SQL version query over TCP.",
-    platforms: X64_CONTAINER_PLATFORMS,
-    sizes: {
-      "windows-x64": { downloadBytes: 476169295 },
-      "macos-x64": { downloadBytes: 476169295 },
-    },
-    minMemoryBytes: 2 * GIB,
-    minDiskBytes: SQL_SERVER_MIN_DISK,
-    elevation: "never",
-    restart: "never",
-    recommended: false,
-    capabilities: {
-      startStop: true,
-      backup: true,
-      portConfig: true,
-      introspection: true,
-      multipleInstances: true,
-    },
-    container: {
-      image: "mcr.microsoft.com/mssql/server",
-      tag: "2025-CU11-ubuntu-24.04",
-      digest:
-        "sha256:d8c5825d197607730e70db9268bb03b9ad64b9b9426f041d8e2fb8d3635bbda3",
-      port: 1433,
-      env: [
-        { name: "ACCEPT_EULA", value: "Y" },
-        { name: "MSSQL_PID", value: "Express" },
-        { name: "MSSQL_SA_PASSWORD" },
-      ],
-      volumePath: "/var/opt/mssql",
-      healthCheck: 'sqlcmd -Q "SELECT 1"',
-      minDaemonVersion: "1.8.0",
-      supportedArchitectures: ["x64"],
-      edition: "Express",
-    },
-  },
-  {
-    id: "postgres-container",
-    engine: "postgres-container",
-    displayName: "PostgreSQL",
-    advancedName: "postgres:17 official image",
-    publisher: "PostgreSQL Global Development Group",
-    method: "container",
-    purpose: "PostgreSQL practice engine in a container.",
-    dialect: "postgres",
-    license: "PostgreSQL License",
-    pin: "17",
-    sourceUrl: "https://hub.docker.com/_/postgres",
-    verification: "Pull the pinned image, then run SELECT version() over TCP.",
-    platforms: MULTI_ARCH_PLATFORMS,
-    sizes: {
-      "windows-x64": { downloadBytes: 167333338 },
-      "macos-x64": { downloadBytes: 167333338 },
-      "windows-arm64": { downloadBytes: 165869675 },
-      "macos-arm64": { downloadBytes: 165869675 },
-    },
-    minMemoryBytes: 512 * MIB,
-    minDiskBytes: 1 * GIB,
-    elevation: "never",
-    restart: "never",
-    recommended: false,
-    capabilities: {
-      startStop: true,
-      backup: true,
-      portConfig: true,
-      introspection: true,
-      multipleInstances: true,
-    },
-    container: {
-      image: "postgres",
-      tag: "17",
-      digest:
-        "sha256:72635955a9b7cf6fcf125ebad50cb68b209d1fcf214b7e80f1eb26cf39e23eb0",
-      port: 5432,
-      env: [
-        { name: "POSTGRES_USER", value: "logixzen" },
-        { name: "POSTGRES_PASSWORD" },
-        { name: "POSTGRES_DB", value: "LogixZenPractice" },
-      ],
-      volumePath: "/var/lib/postgresql/data",
-      healthCheck: "pg_isready",
-      minDaemonVersion: "1.8.0",
-      supportedArchitectures: ["x64", "arm64"],
-      edition: "Open Source",
-    },
-  },
-  {
-    id: "mysql-container",
-    engine: "mysql-container",
-    displayName: "MySQL",
-    advancedName: "mysql:8.4 official image",
-    publisher: "Oracle",
-    method: "container",
-    purpose: "MySQL practice engine in a container.",
-    dialect: "mysql",
-    license: "GPLv2",
-    pin: "8.4",
-    sourceUrl: "https://hub.docker.com/_/mysql",
-    verification: "Pull the pinned image, then run SELECT version() over TCP.",
-    platforms: MULTI_ARCH_PLATFORMS,
-    sizes: {
-      "windows-x64": { downloadBytes: 238256607 },
-      "macos-x64": { downloadBytes: 238256607 },
-      "windows-arm64": { downloadBytes: 232912945 },
-      "macos-arm64": { downloadBytes: 232912945 },
-    },
-    minMemoryBytes: 1 * GIB,
-    minDiskBytes: 2 * GIB,
-    elevation: "never",
-    restart: "never",
-    recommended: false,
-    capabilities: {
-      startStop: true,
-      backup: true,
-      portConfig: true,
-      introspection: true,
-      multipleInstances: true,
-    },
-    container: {
-      image: "mysql",
-      tag: "8.4",
-      digest:
-        "sha256:88eb050cfd5867f185ef3db1a4d95ea7f00ad0607d7301c26fecaa643b123a3d",
-      port: 3306,
-      env: [
-        { name: "MYSQL_USER", value: "logixzen" },
-        { name: "MYSQL_PASSWORD" },
-        { name: "MYSQL_ROOT_PASSWORD" },
-        { name: "MYSQL_DATABASE", value: "LogixZenPractice" },
-      ],
-      volumePath: "/var/lib/mysql",
-      healthCheck: "mysqladmin ping",
-      minDaemonVersion: "1.8.0",
-      supportedArchitectures: ["x64", "arm64"],
-      edition: "Community (GPL)",
     },
   },
 ];
@@ -396,115 +231,12 @@ function diskCheck(
   return { kind: "disk", status: enough ? "met" : "unmet" };
 }
 
-function runtimeCheck(
-  entry: EngineCatalogEntry,
-  snapshot: PlatformSnapshot,
-): RequirementCheck {
-  const minimum = entry.container?.minDaemonVersion ?? "1.8.0";
-
-  if (entry.id === "mssql-container") {
-    if (entry.container?.edition !== "Express") {
-      return { kind: "container-runtime", status: "unmet" };
-    }
-    const hasExpressPid = entry.container?.env.some(
-      (e) => e.name === "MSSQL_PID" && e.value === "Express",
-    );
-    if (!hasExpressPid) {
-      return { kind: "container-runtime", status: "unmet" };
-    }
-  }
-
-  if (snapshot.containerReadiness && snapshot.containerReadiness.length > 0) {
-    const readiness = snapshot.containerReadiness.find(
-      (r) => r.runtime === "docker",
-    );
-    if (!readiness || readiness.state !== "ready") {
-      return { kind: "container-runtime", status: "unmet" };
-    }
-
-    const rawArch = readiness.daemon.arch?.toLowerCase();
-    const daemonArch =
-      rawArch === "x86_64" || rawArch === "amd64" || rawArch === "x64"
-        ? "x64"
-        : rawArch === "arm64" || rawArch === "aarch64"
-          ? "arm64"
-          : undefined;
-
-    const effectiveArch =
-      daemonArch ??
-      (snapshot.nativeArch !== "other" ? snapshot.nativeArch : undefined);
-
-    if (effectiveArch && entry.container?.supportedArchitectures) {
-      if (!entry.container.supportedArchitectures.includes(effectiveArch)) {
-        return { kind: "container-runtime", status: "unmet" };
-      }
-    }
-
-    if (effectiveArch === "arm64" && entry.id === "mssql-container") {
-      return { kind: "container-runtime", status: "unmet" };
-    }
-
-    if (
-      readiness.daemon.version &&
-      !versionAtLeast(readiness.daemon.version, minimum)
-    ) {
-      return { kind: "container-runtime", status: "unmet" };
-    }
-
-    if (
-      entry.minMemoryBytes !== undefined &&
-      readiness.daemon.totalMemoryBytes !== undefined
-    ) {
-      if (readiness.daemon.totalMemoryBytes < entry.minMemoryBytes) {
-        return { kind: "container-runtime", status: "unmet" };
-      }
-    }
-
-    return { kind: "container-runtime", status: "met" };
-  }
-
-  if (entry.container?.supportedArchitectures) {
-    if (!entry.container.supportedArchitectures.includes(snapshot.nativeArch)) {
-      return { kind: "container-runtime", status: "unmet" };
-    }
-  }
-
-  if (snapshot.nativeArch === "arm64" && entry.id === "mssql-container") {
-    return { kind: "container-runtime", status: "unmet" };
-  }
-
-  const ready = snapshot.containerRuntimes.filter(
-    (runtime) => runtime.executableFound && runtime.endpointFound,
-  );
-  if (ready.length === 0) return { kind: "container-runtime", status: "unmet" };
-  const measured = ready.filter((runtime) => runtime.version.known);
-  const supported = measured.some(
-    (runtime) =>
-      runtime.version.known && versionAtLeast(runtime.version.value, minimum),
-  );
-  if (supported) return { kind: "container-runtime", status: "met" };
-  if (measured.length < ready.length)
-    return { kind: "container-runtime", status: "unknown" };
-  return { kind: "container-runtime", status: "unmet" };
-}
-
 const CHECK_ORDER: RequirementKind[] = [
   "platform",
   "os-version",
   "memory",
   "disk",
-  "container-runtime",
 ];
-
-function isHiddenVariant(
-  entry: EngineCatalogEntry,
-  snapshot: PlatformSnapshot,
-): boolean {
-  if (!FEATURE_FLAGS.docker && entry.method === "container") {
-    return false;
-  }
-  return entry.method === "container" && snapshot.osFamily === "windows";
-}
 
 export function resolveEngineOffers(snapshot: PlatformSnapshot): EngineOffer[] {
   const platform = platformOf(snapshot);
@@ -514,9 +246,6 @@ export function resolveEngineOffers(snapshot: PlatformSnapshot): EngineOffer[] {
       osVersionCheck(entry, snapshot),
       memoryCheck(entry, snapshot),
       diskCheck(entry, snapshot, platform),
-      entry.method === "container" && FEATURE_FLAGS.docker
-        ? runtimeCheck(entry, snapshot)
-        : null,
     ]
       .filter((check): check is RequirementCheck => check !== null)
       .sort(
@@ -524,16 +253,10 @@ export function resolveEngineOffers(snapshot: PlatformSnapshot): EngineOffer[] {
           CHECK_ORDER.indexOf(left.kind) - CHECK_ORDER.indexOf(right.kind),
       );
     const platformResult = checks.find((c) => c.kind === "platform");
-    const runtimeResult = checks.find((c) => c.kind === "container-runtime");
     return {
       entry,
       checks,
-      visible:
-        !isHiddenVariant(entry, snapshot) &&
-        platformResult?.status === "met" &&
-        (!FEATURE_FLAGS.docker ||
-          entry.method !== "container" ||
-          runtimeResult?.status === "met"),
+      visible: platformResult?.status === "met",
     };
   });
 }

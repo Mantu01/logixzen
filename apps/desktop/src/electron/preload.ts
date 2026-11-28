@@ -1,6 +1,23 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopApi, SqlResult } from "../shared/desktop-api";
 
+interface AddonIpcEnvelope<T> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+}
+
+async function invokeAddon<T>(channel: string, ...args: unknown[]): Promise<T> {
+  const result = (await ipcRenderer.invoke(
+    channel,
+    ...args,
+  )) as AddonIpcEnvelope<T>;
+  if (!result || result.ok !== true) {
+    throw new Error(result?.error ?? "Add-on operation failed.");
+  }
+  return result.data as T;
+}
+
 const api: DesktopApi = {
   window: {
     minimize: () => ipcRenderer.send("window:minimize"),
@@ -39,6 +56,10 @@ const api: DesktopApi = {
     writeText: (filePath, content) =>
       ipcRenderer.invoke("files:write-text", filePath, content),
   },
+  engine: {
+    start: (optionId) => ipcRenderer.invoke("engine:start", optionId),
+    stop: (optionId) => ipcRenderer.invoke("engine:stop", optionId),
+  },
   setup: {
     snapshot: () => ipcRenderer.invoke("setup:snapshot"),
     catalog: () => ipcRenderer.invoke("setup:catalog"),
@@ -76,20 +97,46 @@ const api: DesktopApi = {
     switch: (optionId) => ipcRenderer.invoke("setup:switch", optionId),
     getActiveEngine: () => ipcRenderer.invoke("setup:active-engine"),
     storageUsage: () => ipcRenderer.invoke("setup:storage-usage"),
-    start: (optionId) => ipcRenderer.invoke("setup:start", optionId),
-    stop: (optionId) => ipcRenderer.invoke("setup:stop", optionId),
-    restart: (optionId) => ipcRenderer.invoke("setup:restart", optionId),
     repair: (optionId) => ipcRenderer.invoke("setup:repair", optionId),
-    reset: (optionId) => ipcRenderer.invoke("setup:reset", optionId),
     uninstall: (optionId) => ipcRenderer.invoke("setup:uninstall", optionId),
     removeData: (optionId) => ipcRenderer.invoke("setup:remove-data", optionId),
-    containerUpdateImage: (optionId) =>
-      ipcRenderer.invoke("setup:container-update-image", optionId),
-    containerLogs: (optionId, tail) =>
-      ipcRenderer.invoke("setup:container-logs", optionId, tail ?? 200),
   },
-  ai: {
-    complete: (request) => ipcRenderer.invoke("ai:complete", request),
+  addons: {
+    list: () => invokeAddon("addons:list"),
+    install: () => invokeAddon("addons:install"),
+    installFromUrl: (url, expectedSha256) =>
+      invokeAddon("addons:install-url", url, expectedSha256),
+    enable: (id) => invokeAddon("addons:enable", id),
+    disable: (id) => invokeAddon("addons:disable", id),
+    uninstall: (id, purgeData) =>
+      invokeAddon("addons:uninstall", id, purgeData === true),
+    invoke: (id, channel, payload) =>
+      invokeAddon("addons:invoke", id, channel, payload),
+    onChanged: (callback) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        addons: Parameters<typeof callback>[0],
+      ): void => {
+        callback(addons);
+      };
+      ipcRenderer.on("addons:changed", listener);
+      return () => {
+        ipcRenderer.removeListener("addons:changed", listener);
+      };
+    },
+    onProgress: (callback) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        progress: Parameters<typeof callback>[0],
+      ): void => {
+        callback(progress);
+      };
+      ipcRenderer.on("addons:progress", listener);
+      return () => {
+        ipcRenderer.removeListener("addons:progress", listener);
+      };
+    },
+    checkForUpdates: () => invokeAddon("addons:check-updates"),
   },
   notifications: {
     badge: (title, body) =>

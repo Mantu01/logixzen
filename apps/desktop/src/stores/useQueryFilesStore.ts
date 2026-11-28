@@ -15,7 +15,11 @@ interface QueryFilesState {
   activeId: string | null;
   newFile: (name?: string, content?: string) => string;
   openFile: (name: string, content: string, filePath?: string) => string;
+  duplicateFile: (id: string) => string | null;
   closeFile: (id: string) => void;
+  closeOtherFiles: (id: string) => void;
+  closeFilesToRight: (id: string) => void;
+  closeAllFiles: () => void;
   renameFile: (id: string, name: string) => void;
   setContent: (id: string, content: string) => void;
   markSaved: (id: string, filePath?: string, name?: string) => void;
@@ -100,6 +104,53 @@ export const useQueryFilesStore = create<QueryFilesState>()(
               : state.activeId;
           return { files, activeId };
         }),
+
+      duplicateFile: (id) => {
+        const current = get().files;
+        const index = current.findIndex((file) => file.id === id);
+        if (index === -1) return null;
+        const source = current[index]!;
+        const dot = source.name.lastIndexOf(".");
+        const baseName =
+          dot > 0
+            ? `${source.name.slice(0, dot)}_copy${source.name.slice(dot)}`
+            : `${source.name}_copy.sql`;
+        const nextId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const duplicated: QueryFile = {
+          id: nextId,
+          name: uniqueName(current, baseName),
+          content: source.content,
+          savedContent: "",
+        };
+        const files = [
+          ...current.slice(0, index + 1),
+          duplicated,
+          ...current.slice(index + 1),
+        ];
+        set({ files, activeId: nextId });
+        return nextId;
+      },
+
+      closeOtherFiles: (id) =>
+        set((state) => {
+          const keep = state.files.find((file) => file.id === id);
+          if (keep === undefined) return state;
+          return { files: [keep], activeId: keep.id };
+        }),
+
+      closeFilesToRight: (id) =>
+        set((state) => {
+          const index = state.files.findIndex((file) => file.id === id);
+          if (index === -1) return state;
+          const files = state.files.slice(0, index + 1);
+          const activeStillOpen = files.some((file) => file.id === state.activeId);
+          return {
+            files,
+            activeId: activeStillOpen ? state.activeId : id,
+          };
+        }),
+
+      closeAllFiles: () => set({ files: [], activeId: null }),
 
       renameFile: (id, name) =>
         set((state) => {

@@ -32,13 +32,7 @@ const COMPACT_BREAKPOINT = 960;
 export function AppSidebar(): React.ReactElement {
   const pathname = usePathname();
   const router = useRouter();
-  const [collapsed, setCollapsed] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      (window.localStorage.getItem(STORAGE_KEY) === "true" ||
-        (window.localStorage.getItem(STORAGE_KEY) === null &&
-          window.innerWidth < COMPACT_BREAKPOINT)),
-  );
+  const [collapsed, setCollapsed] = useState(false);
   const activeSubjectId = useWorkspaceStore((state) => state.activeSubjectId);
   const setActiveSubject = useWorkspaceStore((state) => state.setActiveSubject);
   const workspaces = usePackStore((state) => state.workspaces);
@@ -103,16 +97,18 @@ export function AppSidebar(): React.ReactElement {
   }, [toggle]);
 
   useEffect(() => {
-    const onResize = (): void => {
+    const sync = (): void => {
+      const stored = window.localStorage.getItem(STORAGE_KEY);
       if (
-        window.localStorage.getItem(STORAGE_KEY) === null &&
-        window.innerWidth < COMPACT_BREAKPOINT
+        stored === "true" ||
+        (stored === null && window.innerWidth < COMPACT_BREAKPOINT)
       ) {
         setCollapsed(true);
       }
     };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    sync();
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
   }, []);
 
   const handleSubjectChange = (nextId: string): void => {

@@ -27,22 +27,13 @@ import { stateBackupFile, stateFile } from "../paths";
 
 const SCHEMA_VERSION = 1;
 
-const ENGINE_IDS: EngineId[] = [
-  "sqlite",
-  "postgres",
-  "mysql",
-  "sqlserver",
-  "mssql-container",
-  "postgres-container",
-  "mysql-container",
-];
+const ENGINE_IDS: EngineId[] = ["sqlite", "postgres", "mysql", "sqlserver"];
 
 const METHODS: InstallMethod[] = [
   "bundled",
   "native",
   "native-windows",
   "native-macos",
-  "container",
 ];
 
 const STATUSES: LifecycleStatus[] = [
@@ -67,16 +58,18 @@ const JOB_KINDS: JobKind[] = [
   "uninstall",
   "verify",
   "switch",
-  "reset-practice",
+  "start",
+  "stop",
   "backup",
   "restore",
   "repair",
-  "container-provision",
-  "container-start",
-  "container-stop",
-  "container-remove",
-  "container-update",
 ];
+
+const LEGACY_CONTAINER_ENGINES = new Set([
+  "mssql-container",
+  "postgres-container",
+  "mysql-container",
+]);
 
 interface Migration {
   from: number;
@@ -112,6 +105,18 @@ function optionalNumber(value: unknown): number | undefined {
     : undefined;
 }
 
+function isLegacyContainerRecord(value: unknown): boolean {
+  if (!isObject(value)) return false;
+  const engine = text(value.engine);
+  const method = text(value.method);
+  const optionId = text(value.optionId);
+  return (
+    method === "container" ||
+    (engine !== null && LEGACY_CONTAINER_ENGINES.has(engine)) ||
+    (optionId !== null && LEGACY_CONTAINER_ENGINES.has(optionId))
+  );
+}
+
 function parseVariant(value: unknown): VariantMetadata | null {
   if (!isObject(value)) return null;
   const displayName = text(value.displayName);
@@ -122,12 +127,7 @@ function parseVariant(value: unknown): VariantMetadata | null {
   if (displayName === null || publisher === null || purpose === null)
     return null;
   if (technicalName === null || dialect === null) return null;
-  const validDialects = [
-    "sqlite",
-    "postgres",
-    "mysql",
-    "tsql",
-  ];
+  const validDialects = ["sqlite", "postgres", "mysql", "tsql"];
   if (!validDialects.includes(dialect)) {
     return null;
   }
@@ -168,7 +168,6 @@ function parseRecord(value: unknown): InstallationRecord | null {
     status: status as LifecycleStatus,
     installedVersion: optionalText(value.installedVersion),
     instanceName: optionalText(value.instanceName),
-    containerName: optionalText(value.containerName),
     port: optionalNumber(value.port),
     dataLocation: optionalText(value.dataLocation),
     practiceSchemaVersion: optionalNumber(value.practiceSchemaVersion),
@@ -188,8 +187,6 @@ function parseRecord(value: unknown): InstallationRecord | null {
     resources: {
       service: optionalText(resources.service),
       instance: optionalText(resources.instance),
-      container: optionalText(resources.container),
-      volume: optionalText(resources.volume),
     },
   };
 }
@@ -205,23 +202,31 @@ function parseState(value: unknown): InstallState | null {
   if (!Array.isArray(value.installations)) return null;
   const installations: InstallationRecord[] = [];
   for (const entry of value.installations) {
+    if (isLegacyContainerRecord(entry)) continue;
     const record = parseRecord(entry);
     if (record === null) return null;
     installations.push(record);
   }
-  const activeOptionId = optionalText(value.activeOptionId);
+  const rawActiveOptionId = optionalText(value.activeOptionId);
+  const activeOptionId =
+    rawActiveOptionId !== undefined &&
+    ENGINE_IDS.includes(rawActiveOptionId as EngineId)
+      ? (rawActiveOptionId as EngineOptionId)
+      : installations.find((item) => item.status === "ready")?.optionId;
   const journal = isObject(value.journal) ? value.journal : null;
+  const journalOptionId = journal ? text(journal.optionId) : null;
   const journalEntry =
     journal !== null &&
     text(journal.jobId) !== null &&
     text(journal.kind) !== null &&
-    text(journal.optionId) !== null &&
+    journalOptionId !== null &&
+    ENGINE_IDS.includes(journalOptionId as EngineId) &&
     text(journal.startedAt) !== null &&
     JOB_KINDS.includes(journal.kind as JobKind)
       ? {
           jobId: text(journal.jobId) ?? "",
           kind: journal.kind as JobKind,
-          optionId: text(journal.optionId) as EngineOptionId,
+          optionId: journalOptionId as EngineOptionId,
           startedAt: text(journal.startedAt) ?? "",
           currentStageId: optionalText(journal.currentStageId),
           currentStageIndex: optionalNumber(journal.currentStageIndex),
@@ -233,8 +238,6 @@ function parseState(value: unknown): InstallState | null {
                       (f) => typeof f === "string",
                     ) as string[])
                   : undefined,
-                container: optionalText(journal.resources.container),
-                volume: optionalText(journal.resources.volume),
                 service: optionalText(journal.resources.service),
                 instance: optionalText(journal.resources.instance),
               }
@@ -245,7 +248,7 @@ function parseState(value: unknown): InstallState | null {
   return {
     schemaVersion: value.schemaVersion,
     installations,
-    activeOptionId: activeOptionId as EngineOptionId | undefined,
+    activeOptionId,
     journal: journalEntry,
   };
 }

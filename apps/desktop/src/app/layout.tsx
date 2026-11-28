@@ -5,13 +5,13 @@ import { StatusBar } from "@/components/app-shell/status-bar";
 import { TooltipProvider } from "@logixzen/ui/components/ui/tooltip";
 import { MenuNavigation } from "@/components/menu-navigation";
 import { RoutePersistence } from "@/components/route-persistence";
-import { SetupGate } from "@/components/setup/setup-gate";
+import { AddonHost } from "@/components/addons/addon-host";
 import { cn } from "@logixzen/ui/lib/utils";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "LogixZen",
-  description: "Practice environments that run entirely on your machine.",
+  description: "Local-first SQL workbench that runs entirely on your machine.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -24,9 +24,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
         <ThemeApplier />
+        <AddonHost />
         <MenuNavigation />
         <RoutePersistence />
-        <SetupGate />
         <TooltipProvider delayDuration={200}>
           <TitleBar />
           <div className="flex min-h-0 flex-1">{children}</div>

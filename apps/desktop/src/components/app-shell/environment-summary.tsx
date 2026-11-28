@@ -4,7 +4,7 @@ import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { StatusDot } from "@logixzen/ui/components/ui/status-chip";
-import { FEATURE_FLAGS, type PlatformSnapshot } from "@/shared/engines";
+import type { PlatformSnapshot } from "@/shared/engines";
 import { formatBytes } from "@/shared/format";
 import { cn } from "@logixzen/ui/lib/utils";
 
@@ -35,10 +35,6 @@ export function EnvironmentSummary({
     }
   };
 
-  const dockerState =
-    snapshot?.containerReadiness?.find((runtime) => runtime.runtime === "docker")
-      ?.state ?? "unknown";
-
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border border-border bg-surface px-3 py-1.5 text-[11px]">
       <dl className="flex flex-wrap items-center divide-x divide-border">
@@ -67,17 +63,9 @@ export function EnvironmentSummary({
           }
         />
         <div className="flex items-center gap-1.5 px-2.5">
-          <StatusDot
-            tone={
-              FEATURE_FLAGS.docker && dockerState === "ready"
-                ? "success"
-                : "neutral"
-            }
-          />
+          <StatusDot tone="neutral" />
           <span className="text-muted-dim">Docker</span>
-          <span className="font-mono text-foreground">
-            {FEATURE_FLAGS.docker ? dockerState : "Coming Soon"}
-          </span>
+          <span className="font-mono text-foreground">Coming Soon</span>
         </div>
       </dl>
 

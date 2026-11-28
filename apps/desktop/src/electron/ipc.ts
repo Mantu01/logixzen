@@ -1,9 +1,8 @@
 import { BrowserWindow } from "electron";
 import type { IpcMain } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
-import { completeAi } from "./ai";
-import type { AiCompletionRequest } from "../shared/desktop-api";
 import type { EngineOptionId } from "../shared/engines";
+import { addonManager } from "./addons/manager";
 import { engineService } from "./engine/service";
 import { registerDialogHandlers } from "./dialogs";
 import { showBadgeNotification, showStreakNotification } from "./notifications";
@@ -119,32 +118,20 @@ export function registerIpcHandlers(ipc: IpcMain): void {
   optionHandler("setup:switch", (optionId) =>
     setupService.startJob({ optionId, kind: "switch" }),
   );
-  optionHandler("setup:start", (optionId) =>
-    setupService.startJob({ optionId, kind: "container-start" }),
+  optionHandler("engine:start", (optionId) =>
+    setupService.startJob({ optionId, kind: "start" }),
   );
-  optionHandler("setup:stop", (optionId) =>
-    setupService.startJob({ optionId, kind: "container-stop" }),
-  );
-  optionHandler("setup:restart", (optionId) =>
-    setupService.startJob({ optionId, kind: "container-start" }),
+  optionHandler("engine:stop", (optionId) =>
+    setupService.startJob({ optionId, kind: "stop" }),
   );
   optionHandler("setup:repair", (optionId) =>
     setupService.startJob({ optionId, kind: "repair" }),
   );
-  optionHandler("setup:reset", (optionId) =>
-    setupService.startJob({ optionId, kind: "reset-practice" }),
-  );
   optionHandler("setup:uninstall", (optionId) =>
     setupService.startJob({ optionId, kind: "uninstall" }),
   );
-  optionHandler("setup:container-update-image", (optionId) =>
-    setupService.startJob({ optionId, kind: "container-update" }),
-  );
   optionHandler("setup:remove-data", (optionId) =>
     setupService.removeData(optionId),
-  );
-  optionHandler("setup:container-logs", async (optionId) =>
-    setupService.containerLogs(optionId, 200),
   );
 
   ipc.handle(
@@ -219,14 +206,100 @@ export function registerIpcHandlers(ipc: IpcMain): void {
     return { ok: true as const, data: undefined };
   });
 
-  ipc.handle("ai:complete", (_event, request: AiCompletionRequest) =>
-    completeAi(request),
-  );
   ipc.handle("notifications:badge", (_event, title: string, body: string) =>
     showBadgeNotification(title, body),
   );
   ipc.handle("notifications:streak", (_event, streak: number) =>
     showStreakNotification(streak),
+  );
+
+  const addonGuarded = <T>(
+    handler: (
+      event: Electron.IpcMainInvokeEvent,
+      ...args: unknown[]
+    ) => Promise<T> | T,
+  ) => {
+    return async (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => {
+      if (!isAuthorizedSender(event)) {
+        return {
+          ok: false,
+          error: "Request blocked: sender is not authorized.",
+        };
+      }
+      try {
+        const data = await handler(event, ...args);
+        return { ok: true, data };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    };
+  };
+
+  ipc.handle("addons:list", addonGuarded(() => addonManager.list()));
+  ipc.handle(
+    "addons:install",
+    addonGuarded((event) => {
+      const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+      return addonManager.installInteractive(owner);
+    }),
+  );
+  ipc.handle(
+    "addons:install-url",
+    addonGuarded((_event, url, expectedSha256) => {
+      if (typeof url !== "string" || url.length === 0) {
+        throw new Error("Add-on URL must be a non-empty string.");
+      }
+      if (
+        expectedSha256 !== undefined &&
+        typeof expectedSha256 !== "string"
+      ) {
+        throw new Error("Invalid expected SHA-256 checksum.");
+      }
+      return addonManager.installFromUrl(url, expectedSha256);
+    }),
+  );
+  ipc.handle(
+    "addons:enable",
+    addonGuarded((_event, id) => {
+      if (typeof id !== "string") {
+        throw new Error("Invalid add-on identifier.");
+      }
+      return addonManager.setEnabled(id, true);
+    }),
+  );
+  ipc.handle(
+    "addons:disable",
+    addonGuarded((_event, id) => {
+      if (typeof id !== "string") {
+        throw new Error("Invalid add-on identifier.");
+      }
+      return addonManager.setEnabled(id, false);
+    }),
+  );
+  ipc.handle(
+    "addons:uninstall",
+    addonGuarded((_event, id, purgeData) => {
+      if (typeof id !== "string") {
+        throw new Error("Invalid add-on identifier.");
+      }
+      return addonManager.uninstall(id, purgeData === true);
+    }),
+  );
+  ipc.handle(
+    "addons:invoke",
+    addonGuarded((_event, id, channel, payload) => {
+      if (typeof id !== "string" || typeof channel !== "string") {
+        throw new Error("Invalid add-on IPC invocation arguments.");
+      }
+      return addonManager.invoke(id, channel, payload);
+    }),
+  );
+  ipc.handle(
+    "addons:check-updates",
+    addonGuarded(() => addonManager.checkForUpdates()),
   );
 
   registerDialogHandlers();

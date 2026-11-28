@@ -1,0 +1,14 @@
+{
+  "name": "@logixzen/driver-packs",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "msnodesqlv8": "^6.2.2",
+    "mysql2": "^3.24.6",
+    "pg": "^8.23.1",
+    "tedious": "^20.3.9"
+  }
+}

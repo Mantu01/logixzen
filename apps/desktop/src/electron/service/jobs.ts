@@ -57,10 +57,12 @@ class OperationOrchestrator {
 
   public registerSubscriber(contents: WebContents): void {
     if (contents.isDestroyed()) return;
-    this.subscribers.add(contents);
-    contents.once("destroyed", () => {
-      this.subscribers.delete(contents);
-    });
+    if (!this.subscribers.has(contents)) {
+      this.subscribers.add(contents);
+      contents.once("destroyed", () => {
+        this.subscribers.delete(contents);
+      });
+    }
 
     const latest = this.getLatestJob();
     if (latest !== null) {

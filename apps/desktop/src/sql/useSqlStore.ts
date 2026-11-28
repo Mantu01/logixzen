@@ -21,7 +21,12 @@ import {
   tablesToDatasetTables,
 } from "@/lib/dataset-from-sql";
 
-type ConnectionState = "connecting" | "ready" | "failed" | "needs-repair";
+type ConnectionState =
+  | "disconnected"
+  | "connecting"
+  | "ready"
+  | "failed"
+  | "needs-repair";
 
 interface SqlStoreState {
   isInitialized: boolean;
@@ -52,7 +57,21 @@ interface SqlStoreActions {
 }
 
 const BRIDGE_ERROR = "Desktop bridge unavailable. Run the Electron app.";
-const SYSTEM_DATABASES = new Set(["postgres", "master", "tempdb", "model", "msdb"]);
+const NO_ENGINE_ERROR =
+  "No SQL engine installed — open Databases or Engine Setup to install SQLite, PostgreSQL, MySQL, or SQL Server.";
+const SYSTEM_DATABASES = new Set([
+  "postgres",
+  "template0",
+  "template1",
+  "master",
+  "tempdb",
+  "model",
+  "msdb",
+  "mysql",
+  "information_schema",
+  "performance_schema",
+  "sys",
+]);
 
 export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
   (set, get) => ({
@@ -66,7 +85,7 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
     activeOptionId: "sqlite",
     activeEngineName: "No engine",
     activeDialect: "sqlite",
-    connectionStatus: "connecting",
+    connectionStatus: "disconnected",
     engineInstalled: false,
 
     autoConnect: async () => {
@@ -100,13 +119,12 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
           activeOptionId: "sqlite",
           activeEngineName: "No engine",
           activeDialect: "sqlite",
-          connectionStatus: "failed",
+          connectionStatus: "disconnected",
           engineInstalled: false,
           isInitialized: false,
           activeDatasetId: null,
           schema: [],
-          error:
-            "No database engine is currently installed. Visit Setup to install an engine.",
+          error: null,
         });
         return;
       }
@@ -139,6 +157,7 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
           schema: tables,
           isInitialized: true,
           connectionStatus: "ready",
+          activeDatasetId: activeName === null ? null : nextDatasetId,
           error: null,
         });
         await reconcileDatabases();
@@ -159,6 +178,10 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
         set({ error: BRIDGE_ERROR, isInitialized: false });
         return;
       }
+      if (!get().engineInstalled) {
+        set({ error: NO_ENGINE_ERROR });
+        return;
+      }
       const dataset =
         usePackStore
           .getState()
@@ -177,17 +200,21 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
         activeDatasetId: datasetId,
       });
       try {
+        if (dataset === null) {
+          set({ schema: [], isInitialized: true, isLoading: false });
+          return;
+        }
         const activeDialect = get().activeDialect;
         const initSql =
-          dataset?.setupSql &&
+          dataset.setupSql &&
           activeDialect !== (dataset.dialect ?? "sqlite") &&
           ((dataset.dialect ?? "sqlite") === "sqlite" ||
             looksLikeSqliteSchema(dataset.setupSql))
             ? adaptSchemaSqlToDialect(dataset.setupSql, activeDialect)
-            : dataset?.setupSql;
+            : dataset.setupSql;
         await bridge.initialize(
           initSql,
-          dataset?.name,
+          dataset.name,
           options?.reset === true,
         );
         set({ isInitialized: true, isLoading: false });
@@ -212,6 +239,10 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
     },
 
     execute: async (sql) => {
+      if (!get().engineInstalled) {
+        set({ error: NO_ENGINE_ERROR, lastResult: null });
+        return;
+      }
       const prepared = await prepareDatabases(sql);
       if (!prepared) return;
       const outcome = await runSql(sql);
@@ -221,7 +252,7 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
 
     refreshSchema: async () => {
       const bridge = window.logixzen?.database;
-      if (bridge === undefined) return;
+      if (bridge === undefined || !get().engineInstalled) return;
       try {
         const tables = await bridge.getSchema();
         set({ schema: tables, isInitialized: true });
@@ -355,7 +386,7 @@ async function prepareDatabases(sql: string): Promise<boolean> {
 
 async function reconcileDatabases(): Promise<void> {
   const bridge = window.logixzen?.database;
-  if (bridge === undefined) return;
+  if (bridge === undefined || !useSqlStore.getState().engineInstalled) return;
   const { activeOptionId, activeEngineName, activeDialect } =
     useSqlStore.getState();
   const loadedNames = await bridge.list();
@@ -400,7 +431,12 @@ function syncActiveDataset(
   activeName: string | null,
   activeOptionId: EngineOptionId,
 ): void {
-  if (activeName === null) return;
+  if (activeName === null) {
+    if (useSqlStore.getState().activeDatasetId !== null) {
+      useSqlStore.setState({ activeDatasetId: null });
+    }
+    return;
+  }
   const databases = usePackStore.getState().databases;
   const dataset =
     databases.find(

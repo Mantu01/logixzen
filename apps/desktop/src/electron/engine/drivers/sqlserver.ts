@@ -1,21 +1,59 @@
-import sql from "msnodesqlv8";
-
-type SqlConnection = Awaited<ReturnType<typeof sql.promises.open>>;
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { addonManager } from "../../addons/manager";
+
+interface SqlQueryResult {
+  results: unknown[][];
+  meta: Array<Array<{ name: string }>>;
+  counts: Array<number | undefined>;
+  info?: string[];
+}
+
+interface SqlConnection {
+  promises: {
+    query: (
+      sql: string,
+      params?: unknown[],
+      options?: { timeoutMs?: number },
+    ) => Promise<SqlQueryResult>;
+    close: () => Promise<void>;
+  };
+}
+
+interface MsnodesqlModule {
+  promises: {
+    open: (connectionString: string) => Promise<SqlConnection>;
+  };
+}
+
+function loadSqlServerModule(): MsnodesqlModule {
+  return addonManager
+    .resolveDriverModule<{ load: () => { msnodesqlv8: MsnodesqlModule } }>(
+      "com.logixzen.driver-sqlserver",
+    )
+    .load().msnodesqlv8;
+}
 import type { EngineDialect } from "../../../shared/engines";
 import type {
   SqlResult,
   TableInfo,
 } from "../../../shared/desktop-api";
+import {
+  parseCreateDatabase,
+  parseDropDatabase,
+  parseUseStatement,
+  stripLeadingComments,
+} from "../../../shared/sql";
 import { formatSqlRow } from "../value-formatter";
 import { splitScript } from "../script-splitter";
 import { emptyResult, type EngineDriver, type SqlOptions } from "./base";
 
 const INSTANCE = "LogixZenPractice";
-const PRACTICE_DB = "practice";
 const DEFAULT_MAX_ROWS = 10000;
+const NO_DATABASE_ERROR =
+  "No database selected. Create a database or install a resource pack from Data Hub.";
+const SYSTEM_DATABASES = new Set(["master", "tempdb", "model", "msdb"]);
 const ODBC_DRIVERS = [
   "ODBC Driver 18 for SQL Server",
   "ODBC Driver 17 for SQL Server",
@@ -68,6 +106,11 @@ function localDbBinary(): string {
   return "sqllocaldb.exe";
 }
 
+function isScalarReadOnly(statement: string): boolean {
+  const upper = stripLeadingComments(statement).trim().toUpperCase();
+  return upper.startsWith("SELECT") || upper.startsWith("VALUES");
+}
+
 export class SqlServerDriver implements EngineDriver {
   readonly dialect: EngineDialect = "tsql";
   private connection: SqlConnection | null = null;
@@ -75,7 +118,7 @@ export class SqlServerDriver implements EngineDriver {
   private driverName: string | null = null;
   private pipe: string | null = null;
   private spid: number | null = null;
-  private database = PRACTICE_DB;
+  private database: string | null = null;
 
   private async ensureInstance(): Promise<void> {
     if (process.platform !== "win32") {
@@ -86,7 +129,10 @@ export class SqlServerDriver implements EngineDriver {
     const exists = /Name:\s*\S+/i.test(info.stdout);
     if (!exists) {
       const created = await run(binary, ["create", INSTANCE]);
-      if (created.exitCode !== 0 && !/already exists/i.test(created.stdout + created.stderr)) {
+      if (
+        created.exitCode !== 0 &&
+        !/already exists/i.test(created.stdout + created.stderr)
+      ) {
         throw new Error(
           `Could not create the LocalDB instance: ${(created.stderr || created.stdout).trim()}`,
         );
@@ -94,7 +140,9 @@ export class SqlServerDriver implements EngineDriver {
     }
     const startResult = await run(binary, ["start", INSTANCE], 60000);
     const started = await run(binary, ["info", INSTANCE]);
-    const pipeMatch = /Instance pipe name:\s*(np:[^\r\n]+)/i.exec(started.stdout);
+    const pipeMatch = /Instance pipe name:\s*(np:[^\r\n]+)/i.exec(
+      started.stdout,
+    );
     const pipeLine = pipeMatch?.[1]?.trim();
     if (!pipeLine) {
       throw new Error(
@@ -124,6 +172,7 @@ export class SqlServerDriver implements EngineDriver {
     await this.ensureInstance();
 
     let lastError: unknown = new Error("No ODBC driver is available.");
+    const sql = loadSqlServerModule();
     for (const driver of ODBC_DRIVERS) {
       this.driverName = driver;
       try {
@@ -153,29 +202,22 @@ export class SqlServerDriver implements EngineDriver {
       );
     }
 
-    await this.admin.promises.query(
-      `IF DB_ID(N'${PRACTICE_DB}') IS NULL CREATE DATABASE [${PRACTICE_DB}]`,
-    );
-
-    this.connection = await sql.promises.open(
-      this.buildConnection(PRACTICE_DB),
-    );
-    try {
-      await this.connection.promises.query("SELECT 1 AS ok");
-    } catch (error) {
-      await this.connection.promises.close();
-      this.connection = null;
-      throw error;
-    }
+    this.connection = null;
+    this.database = null;
   }
 
-  public async disconnect(): Promise<void> {
+  private async closeUserConnection(): Promise<void> {
     if (this.connection !== null) {
       try {
         await this.connection.promises.close();
       } catch {}
       this.connection = null;
     }
+    this.database = null;
+  }
+
+  public async disconnect(): Promise<void> {
+    await this.closeUserConnection();
     if (this.admin !== null) {
       try {
         await this.admin.promises.close();
@@ -190,10 +232,15 @@ export class SqlServerDriver implements EngineDriver {
     sqlText: string,
     options?: SqlOptions,
   ): Promise<SqlResult[]> {
-    if (this.connection === null) {
-      throw new Error("SQL Server session is not open.");
+    if (this.admin === null) {
+      throw new Error("SQL Server is not connected.");
     }
-    return this.executeOnConnection(this.connection, sqlText, options, true);
+    return this.executeOnConnection(
+      this.connection ?? this.admin,
+      sqlText,
+      options,
+      true,
+    );
   }
 
   private async executeOnConnection(
@@ -211,11 +258,112 @@ export class SqlServerDriver implements EngineDriver {
     const batches = split.statements.length > 0 ? split.statements : [sqlText];
     const results: SqlResult[] = [];
     const allInfo: string[] = [];
+    let currentConn = connection;
 
     for (const batch of batches) {
       const batchStart = performance.now();
+      if (trackDatabase) {
+        const useTarget = parseUseStatement(batch);
+        if (useTarget !== null) {
+          try {
+            await this.useDatabase(useTarget);
+            if (this.connection !== null) {
+              currentConn = this.connection;
+            }
+            results.push(
+              emptyResult(
+                results.length,
+                batchStart,
+                undefined,
+                `Switched database to "${useTarget}".`,
+              ),
+            );
+          } catch (error) {
+            results.push(
+              emptyResult(
+                results.length,
+                batchStart,
+                error instanceof Error ? error.message : String(error),
+              ),
+            );
+          }
+          continue;
+        }
+
+        const created = parseCreateDatabase(batch);
+        if (created !== null && this.admin !== null) {
+          try {
+            const dbName = normalizeDbName(created.name);
+            const stmt = created.ifClause
+              ? `IF DB_ID(N'${dbName}') IS NULL CREATE DATABASE [${dbName}];`
+              : `CREATE DATABASE [${dbName}];`;
+            await this.admin.promises.query(stmt);
+            results.push(
+              emptyResult(
+                results.length,
+                batchStart,
+                undefined,
+                `Database "${dbName}" created.`,
+              ),
+            );
+          } catch (error) {
+            results.push(
+              emptyResult(
+                results.length,
+                batchStart,
+                error instanceof Error ? error.message : String(error),
+              ),
+            );
+          }
+          continue;
+        }
+
+        const dropped = parseDropDatabase(batch);
+        if (dropped !== null && this.admin !== null) {
+          try {
+            const dbName = normalizeDbName(dropped.name);
+            if (SYSTEM_DATABASES.has(dbName.toLowerCase())) {
+              throw new Error(`Cannot drop system database "${dbName}".`);
+            }
+            if (this.database?.toLowerCase() === dbName.toLowerCase()) {
+              await this.closeUserConnection();
+              currentConn = this.admin;
+            }
+            await this.admin.promises.query(
+              dropped.ifClause
+                ? `IF DB_ID(N'${dbName}') IS NOT NULL BEGIN ALTER DATABASE [${dbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [${dbName}]; END`
+                : `ALTER DATABASE [${dbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [${dbName}];`,
+            );
+            results.push(
+              emptyResult(
+                results.length,
+                batchStart,
+                undefined,
+                `Database "${dbName}" removed.`,
+              ),
+            );
+          } catch (error) {
+            results.push(
+              emptyResult(
+                results.length,
+                batchStart,
+                error instanceof Error ? error.message : String(error),
+              ),
+            );
+          }
+          continue;
+        }
+
+        if (this.connection === null && !isScalarReadOnly(batch)) {
+          results.push(
+            emptyResult(results.length, batchStart, NO_DATABASE_ERROR),
+          );
+          continue;
+        }
+      }
+
       try {
-        const result = await connection.promises.query(
+        const result = await currentConn.promises.query(
           batch,
           [],
           options?.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
@@ -268,13 +416,19 @@ export class SqlServerDriver implements EngineDriver {
       }
     }
 
-    if (trackDatabase && connection === this.connection) {
+    if (trackDatabase && this.connection !== null) {
       try {
-        const dbRes = await connection.promises.query("SELECT DB_NAME() AS db");
+        const dbRes = await this.connection.promises.query(
+          "SELECT DB_NAME() AS db",
+        );
         const activeDb = (
           dbRes.results[0]?.[0] as { db?: string } | undefined
         )?.db;
-        if (typeof activeDb === "string" && activeDb.length > 0) {
+        if (
+          typeof activeDb === "string" &&
+          activeDb.length > 0 &&
+          !SYSTEM_DATABASES.has(activeDb.toLowerCase())
+        ) {
           this.database = activeDb;
         }
       } catch {}
@@ -289,7 +443,10 @@ export class SqlServerDriver implements EngineDriver {
     return results;
   }
 
-  public async isolatedRun(setupSql: string, sqlText: string): Promise<SqlResult[]> {
+  public async isolatedRun(
+    setupSql: string,
+    sqlText: string,
+  ): Promise<SqlResult[]> {
     if (this.admin === null) {
       throw new Error("SQL Server is not connected.");
     }
@@ -298,7 +455,9 @@ export class SqlServerDriver implements EngineDriver {
     let tempConn: SqlConnection | null = null;
     try {
       await this.admin.promises.query(`CREATE DATABASE [${tempDb}]`);
-      tempConn = await sql.promises.open(this.buildConnection(tempDb));
+      tempConn = await loadSqlServerModule().promises.open(
+        this.buildConnection(tempDb),
+      );
       if (setupSql.trim().length > 0) {
         const setupResults = await this.executeOnConnection(
           tempConn,
@@ -343,7 +502,7 @@ export class SqlServerDriver implements EngineDriver {
   }
 
   public async getSchema(): Promise<TableInfo[]> {
-    if (this.connection === null) return [];
+    if (this.connection === null || this.database === null) return [];
 
     const tables = await this.connection.promises.query(
       `SELECT TABLE_NAME AS name FROM INFORMATION_SCHEMA.TABLES
@@ -446,28 +605,32 @@ export class SqlServerDriver implements EngineDriver {
   }
 
   public async listDatabases(): Promise<string[]> {
-    if (this.connection === null) return [this.database];
+    const conn = this.connection ?? this.admin;
+    if (conn === null) return [];
     try {
-      const result = await this.connection.promises.query(
+      const result = await conn.promises.query(
         "SELECT name FROM sys.databases WHERE database_id > 4 ORDER BY name",
       );
       return (result.results[0] ?? []).map((row: unknown) =>
         String((row as { name: string }).name),
       );
     } catch {
-      return [this.database];
+      return [];
     }
   }
 
   public async useDatabase(name: string): Promise<void> {
+    const dbName = normalizeDbName(name);
     if (this.connection === null) {
-      this.database = name;
-      return;
+      this.connection = await loadSqlServerModule().promises.open(
+        this.buildConnection(dbName),
+      );
+    } else {
+      await this.connection.promises.query(
+        `USE [${dbName.replace(/\]/g, "]]")}]`,
+      );
     }
-    await this.connection.promises.query(
-      `USE [${name.replace(/\]/g, "]]")}]`,
-    );
-    this.database = name;
+    this.database = dbName;
   }
 
   public async initializeDatabase(
@@ -478,10 +641,14 @@ export class SqlServerDriver implements EngineDriver {
     if (this.admin === null) {
       await this.connect();
     }
-    const dbName = normalizeDbName(name);
+    const target = name?.trim() || this.database;
+    if (!target) {
+      throw new Error(NO_DATABASE_ERROR);
+    }
+    const dbName = normalizeDbName(target);
     if (reset && dbName !== "master") {
       if (this.database === dbName && this.connection !== null) {
-        await this.useDatabase("master");
+        await this.closeUserConnection();
       }
       await this.admin!.promises.query(
         `IF DB_ID(N'${dbName}') IS NOT NULL BEGIN ALTER DATABASE [${dbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [${dbName}]; END`,
@@ -499,16 +666,15 @@ export class SqlServerDriver implements EngineDriver {
     }
   }
 
-  public currentDatabase(): string {
+  public currentDatabase(): string | null {
     return this.database;
   }
 
   public async healthCheck(): Promise<boolean> {
-    if (this.connection === null) return false;
+    const conn = this.connection ?? this.admin;
+    if (conn === null) return false;
     try {
-      const result = await this.connection.promises.query(
-        "SELECT 1 AS ok",
-      );
+      const result = await conn.promises.query("SELECT 1 AS ok");
       const value = (result.results[0]?.[0] as { ok?: number } | undefined)?.ok;
       return value === 1;
     } catch {
@@ -517,11 +683,10 @@ export class SqlServerDriver implements EngineDriver {
   }
 
   public async getServerVersion(): Promise<string> {
-    if (this.connection === null) return "Microsoft SQL Server";
+    const conn = this.connection ?? this.admin;
+    if (conn === null) return "Microsoft SQL Server";
     try {
-      const result = await this.connection.promises.query(
-        "SELECT @@VERSION AS version",
-      );
+      const result = await conn.promises.query("SELECT @@VERSION AS version");
       const version = (
         result.results[0]?.[0] as { version?: string } | undefined
       )?.version;
@@ -534,12 +699,14 @@ export class SqlServerDriver implements EngineDriver {
 
 export const sqlServerInstance = INSTANCE;
 
-function normalizeDbName(name?: string): string {
-  if (name === undefined || name.trim().length === 0) return PRACTICE_DB;
+function normalizeDbName(name: string): string {
   const cleaned = name
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return cleaned.length > 0 ? cleaned : PRACTICE_DB;
+  if (cleaned.length === 0) {
+    throw new Error(`Invalid database name "${name}".`);
+  }
+  return cleaned;
 }

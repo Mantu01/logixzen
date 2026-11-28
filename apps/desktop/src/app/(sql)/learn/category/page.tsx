@@ -3,10 +3,11 @@
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { QuestionListContent } from "@/features/learn/QuestionListContent";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 
 export default function CategoryPage(): React.ReactElement {
   return (
-    <Suspense>
+    <Suspense fallback={<LoadingSpinner />}>
       <CategoryInner />
     </Suspense>
   );

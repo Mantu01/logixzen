@@ -1,4 +1,10 @@
 import type {
+  AddonInfo,
+  AddonInstallProgress,
+  AddonInstallResult,
+  AddonUpdateInfo,
+} from "./addons";
+import type {
   BridgeResult,
   EngineCatalogEntry,
   EngineOffer,
@@ -64,14 +70,9 @@ export interface TableInfo {
   foreignKeys: ForeignKeyInfo[];
 }
 
-export type AiProvider = "openai" | "anthropic" | "openrouter" | "custom";
-
-export interface AiCompletionRequest {
-  provider: AiProvider;
-  model: string;
-  baseUrl: string | null;
-  prompt: string;
-  maxTokens?: number;
+export interface EngineLifecycleApi {
+  start: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
+  stop: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
 }
 
 export interface SetupApi {
@@ -97,20 +98,27 @@ export interface SetupApi {
   switch: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
   getActiveEngine: () => Promise<BridgeResult<EngineOptionId | null>>;
   storageUsage: () => Promise<BridgeResult<Record<string, EngineStorageUsage>>>;
-  start: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
-  stop: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
-  restart: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
   repair: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
-  reset: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
   uninstall: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
   removeData: (optionId: EngineOptionId) => Promise<BridgeResult<void>>;
-  containerUpdateImage: (
-    optionId: EngineOptionId,
-  ) => Promise<BridgeResult<Job>>;
-  containerLogs: (
-    optionId: EngineOptionId,
-    tail?: number,
-  ) => Promise<BridgeResult<string[]>>;
+}
+
+export interface AddonsApi {
+  list: () => Promise<AddonInfo[]>;
+  install: () => Promise<AddonInstallResult | null>;
+  installFromUrl: (
+    url: string,
+    expectedSha256?: string,
+  ) => Promise<AddonInstallResult>;
+  enable: (id: string) => Promise<AddonInfo>;
+  disable: (id: string) => Promise<AddonInfo>;
+  uninstall: (id: string, purgeData?: boolean) => Promise<void>;
+  invoke: (id: string, channel: string, payload?: unknown) => Promise<unknown>;
+  onChanged: (callback: (addons: AddonInfo[]) => void) => () => void;
+  onProgress: (
+    callback: (progress: AddonInstallProgress) => void,
+  ) => () => void;
+  checkForUpdates: () => Promise<AddonUpdateInfo[]>;
 }
 
 export interface DesktopApi {
@@ -150,10 +158,9 @@ export interface DesktopApi {
     readText: (filePath: string) => Promise<string>;
     writeText: (filePath: string, content: string) => Promise<void>;
   };
+  engine: EngineLifecycleApi;
   setup: SetupApi;
-  ai: {
-    complete: (request: AiCompletionRequest) => Promise<string>;
-  };
+  addons: AddonsApi;
   notifications: {
     badge: (title: string, body: string) => Promise<void>;
     streak: (streak: number) => Promise<void>;

@@ -2,10 +2,8 @@
   "appId": "com.mantu.desktop-app",
   "productName": "LogixZen",
   "asar": true,
-  "asarUnpack": [
-    "**/*.node",
-    "node_modules/msnodesqlv8/**/*"
-  ],
+  "compression": "maximum",
+  "electronLanguages": ["en-US"],
   "npmRebuild": false,
   "directories": {
     "output": "release"
@@ -14,17 +12,11 @@
     "dist-electron/**/*",
     "out/**/*",
     "package.json",
-    "node_modules/msnodesqlv8/**/*",
-    "node_modules/tedious/**/*",
-    "node_modules/pg/**/*",
-    "node_modules/pg-protocol/**/*",
-    "node_modules/pg-types/**/*",
-    "node_modules/pgpass/**/*",
-    "node_modules/postgres-array/**/*",
-    "node_modules/postgres-bytea/**/*",
-    "node_modules/postgres-date/**/*",
-    "node_modules/postgres-interval/**/*",
-    "node_modules/mysql2/**/*",
+    "!node_modules/**/*",
+    "!**/node_modules/**/*",
+    "!addons/**",
+    "!drivers/**",
+    "!**/*.lzxaddon",
     "!**/*.map",
     "!**/test*/**",
     "!**/docs/**"
@@ -36,7 +28,7 @@
   },
   "win": {
     "icon": "logo.png",
-    "target": ["portable", "msi"]
+    "target": ["nsis"]
   },
   "mac": {
     "icon": "logo.png",

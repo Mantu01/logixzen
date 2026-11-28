@@ -126,18 +126,6 @@ export function EngineDetailsDialog({
                     <span className="text-muted-dim">Option ID:</span>{" "}
                     {record.optionId}
                   </div>
-                  {record.containerName ? (
-                    <div>
-                      <span className="text-muted-dim">Container:</span>{" "}
-                      {record.containerName}
-                    </div>
-                  ) : null}
-                  {record.resources.volume ? (
-                    <div>
-                      <span className="text-muted-dim">Volume:</span>{" "}
-                      {record.resources.volume}
-                    </div>
-                  ) : null}
                   {record.resources.service ? (
                     <div>
                       <span className="text-muted-dim">Service:</span>{" "}
@@ -148,12 +136,6 @@ export function EngineDetailsDialog({
                     <div>
                       <span className="text-muted-dim">Secret Ref:</span>{" "}
                       {record.secretRef}
-                    </div>
-                  ) : null}
-                  {entry.container?.image ? (
-                    <div>
-                      <span className="text-muted-dim">Image Ref:</span>{" "}
-                      {entry.container.image}:{entry.container.tag}
                     </div>
                   ) : null}
                 </div>

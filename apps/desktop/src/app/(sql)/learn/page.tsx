@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -13,6 +13,8 @@ import {
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { TopicRow } from "@logixzen/ui/components/topic-row";
 import { WorkspaceSwitcher } from "@/components/learn/WorkspaceSwitcher";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useWorkspaceParamSync } from "@/hooks/use-workspace-param-sync";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
 import { CategoriesSection } from "@/features/learn/categories";
@@ -34,31 +36,13 @@ function LearnContent(): React.ReactElement {
   const workspaces = usePackStore((state) => state.workspaces);
   const activeWorkspaceId =
     usePackStore((state) => state.activeWorkspaceId) || DEFAULT_WORKSPACE_ID;
-  const setActiveWorkspace = usePackStore((state) => state.setActiveWorkspace);
   const questionWorkspace = usePackStore((state) => state.questionWorkspace);
   const hydrated = usePackStore((state) => state.hydrated);
   const solved = useProgressStore((state) => state.solvedQuestions);
   const lastPosition = useProgressStore((state) => state.lastPosition);
   const activeDialect = useSqlStore((state) => state.activeDialect);
 
-  useEffect(() => {
-    if (!workspaceParam || !hydrated) return;
-    const direct = workspaces.find((w) => w.id === workspaceParam);
-    if (direct) {
-      if (direct.id !== activeWorkspaceId) setActiveWorkspace(direct.id);
-      return;
-    }
-    const active = workspaces.find((w) => w.id === activeWorkspaceId);
-    if (active && active.subjectId === workspaceParam) return;
-    const bySubject = workspaces.find((w) => w.subjectId === workspaceParam);
-    if (bySubject) setActiveWorkspace(bySubject.id);
-  }, [
-    workspaceParam,
-    hydrated,
-    workspaces,
-    activeWorkspaceId,
-    setActiveWorkspace,
-  ]);
+  useWorkspaceParamSync(workspaceParam);
 
   const activeWorkspace = useMemo(
     () =>
@@ -155,7 +139,7 @@ function LearnContent(): React.ReactElement {
           : undefined
       }
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <WorkspaceSwitcher />
           <Link
             href="/databases"
@@ -266,7 +250,7 @@ function LearnContent(): React.ReactElement {
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search topics"
                   aria-label="Search topics"
-                  className="h-8 w-64 pl-8"
+                  className="h-8 w-full pl-8 sm:w-64"
                 />
               </div>
               <div className="flex border border-border">
@@ -332,7 +316,7 @@ function LearnContent(): React.ReactElement {
 
 export default function LearnPage(): React.ReactElement {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<LoadingSpinner />}>
       <LearnContent />
     </Suspense>
   );

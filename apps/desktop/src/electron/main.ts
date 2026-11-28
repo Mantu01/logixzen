@@ -7,6 +7,8 @@ import { buildApplicationMenu } from "./menu";
 import { prepareInstallState } from "./state/startup";
 import { createTray, destroyTray } from "./tray";
 import { engineService } from "./engine/service";
+import { addonManager } from "./addons/manager";
+import { ADDON_SCHEME, registerAddonProtocol } from "./addons/protocol";
 
 const DEV_SERVER_URL = "http://localhost:3000";
 const APP_SCHEME = "logixzen";
@@ -20,6 +22,10 @@ let mainWindow: BrowserWindow | null = null;
 protocol.registerSchemesAsPrivileged([
   {
     scheme: APP_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true },
+  },
+  {
+    scheme: ADDON_SCHEME,
     privileges: { standard: true, secure: true, supportFetchAPI: true },
   },
 ]);
@@ -94,6 +100,15 @@ async function loadDevServer(window: BrowserWindow): Promise<void> {
 }
 
 function createWindow(): BrowserWindow {
+  if (mainWindow !== null && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+    return mainWindow;
+  }
+
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -111,6 +126,7 @@ function createWindow(): BrowserWindow {
     },
   });
 
+  window.webContents.setBackgroundThrottling(true);
   mainWindow = window;
 
   window.once("ready-to-show", () => {
@@ -129,7 +145,7 @@ function createWindow(): BrowserWindow {
         responseHeaders: {
           ...details.responseHeaders,
           "Content-Security-Policy": [
-            "default-src 'self' logixzen:; script-src 'self' 'unsafe-eval' 'unsafe-inline' logixzen:; style-src 'self' 'unsafe-inline' logixzen:; img-src 'self' data: logixzen:; font-src 'self' data: logixzen:; connect-src 'self' logixzen: ws://localhost:* http://localhost:*;",
+            "default-src 'self' logixzen:; script-src 'self' 'unsafe-eval' 'unsafe-inline' logixzen: logixzen-addon:; style-src 'self' 'unsafe-inline' logixzen: logixzen-addon:; img-src 'self' data: logixzen: logixzen-addon:; font-src 'self' data: logixzen: logixzen-addon:; connect-src 'self' logixzen: ws://localhost:* http://localhost:*;",
           ],
         },
       });
@@ -167,6 +183,8 @@ if (!instanceLock) {
 
   app.whenReady().then(async () => {
     registerAppProtocol();
+    registerAddonProtocol((id) => addonManager.getActiveVersion(id));
+    await addonManager.initialize();
     registerIpcHandlers(ipcMain);
     buildApplicationMenu(navigate);
     await engineService.initialize();
@@ -205,6 +223,7 @@ app.on("before-quit", (event) => {
 });
 
 app.on("window-all-closed", () => {
+  void engineService.stop().catch(() => undefined);
   if (process.platform !== "darwin") {
     app.quit();
   }

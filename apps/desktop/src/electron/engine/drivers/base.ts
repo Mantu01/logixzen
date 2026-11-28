@@ -25,7 +25,7 @@ export interface EngineDriver {
   getSchema(): Promise<TableInfo[]>;
   listDatabases(): Promise<string[]>;
   useDatabase(name: string): Promise<void>;
-  currentDatabase(): string;
+  currentDatabase(): string | null;
   healthCheck(): Promise<boolean>;
   getServerVersion(): Promise<string>;
 }

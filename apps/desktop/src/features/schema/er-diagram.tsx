@@ -346,7 +346,7 @@ function ErCanvas({
         />
       </ReactFlow>
 
-      <div className="pointer-events-auto absolute left-3 top-3 flex flex-wrap items-center gap-2 border border-border bg-surface/95 px-2.5 py-1.5 text-[10.5px] text-muted-dim backdrop-blur-xs">
+      <div className="pointer-events-auto absolute left-3 top-3 flex flex-wrap items-center gap-2 border border-border bg-surface px-2.5 py-1.5 text-[10.5px] text-muted-dim">
         <span className="flex items-center gap-1.5">
           <Table2 className="size-3 text-primary" />
           <span className="numeric font-medium text-foreground">
@@ -487,7 +487,7 @@ function TableCard({
   return (
     <div
       className={cn(
-        "animate-rise-in bg-surface transition-[opacity,transform,box-shadow,outline-color] duration-200",
+        "animate-rise-in bg-surface transition-[opacity,transform,outline-color] duration-200",
         data.dimmed ? "opacity-25" : "hover:-translate-y-0.5",
       )}
       style={{
@@ -496,9 +496,6 @@ function TableCard({
         outline: activeBorder
           ? `1.5px solid ${accent}`
           : `1px solid color-mix(in oklab, ${accent} 34%, var(--border))`,
-        boxShadow: activeBorder
-          ? `0 0 0 1px color-mix(in oklab, ${accent} 25%, transparent), 0 8px 20px -10px color-mix(in oklab, ${accent} 40%, transparent)`
-          : "var(--shadow-panel)",
       }}
     >
       <div
@@ -798,7 +795,7 @@ function RelationEdge({
               }}
             >
               <div
-                className="animate-rise-in flex select-none items-center gap-1.5 border bg-surface px-2 py-0.5 font-mono text-[10px] text-foreground shadow-sm"
+                className="animate-rise-in flex select-none items-center gap-1.5 border bg-surface px-2 py-0.5 font-mono text-[10px] text-foreground"
                 style={{ borderColor: stroke }}
               >
                 <span className="font-semibold" style={{ color: stroke }}>

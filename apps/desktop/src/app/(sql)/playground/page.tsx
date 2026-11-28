@@ -18,16 +18,21 @@ import {
   type PanelSize,
 } from "react-resizable-panels";
 import {
-  Database,
-  Download,
   FolderOpen,
-  Loader2,
   Plus,
-  X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import type { SqlResult } from "@/shared/desktop-api";
+import {
+  AddonAssistantControl,
+  ContextualAssistantDrawer,
+} from "@/components/addons/addon-assistant-control";
+import { EditorTabStrip } from "@/components/playground/editor-tab-strip";
+import { EmptyEditorState } from "@/components/playground/empty-editor-state";
+import { ResultTabs } from "@/components/playground/result-tabs";
 import { SchemaPanel } from "@/components/playground/SchemaPanel";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { ToolIconButton } from "@/components/ui/tool-icon-button";
+import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { PlaygroundResultPanel } from "@logixzen/ui/components/result-panel";
 import {
   HistoryDialog,
@@ -72,7 +77,7 @@ import { useQueryFilesStore, type QueryFile } from "@/stores/useQueryFilesStore"
 import { useSqlStore } from "@/sql/useSqlStore";
 import { exportToCsv, exportToJson } from "@/lib/exportUtils";
 import { saveTextFile, saveTextFileAs } from "@/lib/save-file";
-import { useEnsureActiveDataset } from "@/hooks/use-ensure-active-dataset";
+import { NoEngineBanner } from "@/components/databases/no-engine-banner";
 import { useFontZoom } from "@/hooks/use-font-zoom";
 import { cn } from "@logixzen/ui/lib/utils";
 import { dialectLabel, tableMapFrom } from "@/lib/sql-editor";
@@ -136,17 +141,9 @@ function extractStatementPreviews(sql: string): string[] {
 
 export default function PlaygroundPage(): React.ReactElement {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<LoadingSpinner />}>
       <PlaygroundInner />
     </Suspense>
-  );
-}
-
-function Loading(): React.ReactElement {
-  return (
-    <div className="flex h-full w-full items-center justify-center text-muted-dim">
-      <Loader2 className="size-4 animate-spin" />
-    </div>
   );
 }
 
@@ -161,8 +158,10 @@ function PlaygroundInner(): React.ReactElement {
   const activateDataset = useSqlStore((state) => state.activateDataset);
   const clearError = useSqlStore((state) => state.clearError);
   const activeDialect = useSqlStore((state) => state.activeDialect);
+  const activeEngineName = useSqlStore((state) => state.activeEngineName);
   const lastResult = useSqlStore((state) => state.lastResult);
   const resultVersion = useSqlStore((state) => state.resultVersion);
+  const history = useQueryHistoryStore((state) => state.history);
   const addToHistory = useQueryHistoryStore((state) => state.addToHistory);
   const editorFontSize = useProgressStore(
     (state) => state.settings.editorFontSize,
@@ -182,7 +181,13 @@ function PlaygroundInner(): React.ReactElement {
   const setActive = useQueryFilesStore((state) => state.setActive);
   const setContent = useQueryFilesStore((state) => state.setContent);
   const newFile = useQueryFilesStore((state) => state.newFile);
+  const duplicateFile = useQueryFilesStore((state) => state.duplicateFile);
   const closeFile = useQueryFilesStore((state) => state.closeFile);
+  const closeOtherFiles = useQueryFilesStore((state) => state.closeOtherFiles);
+  const closeFilesToRight = useQueryFilesStore(
+    (state) => state.closeFilesToRight,
+  );
+  const closeAllFiles = useQueryFilesStore((state) => state.closeAllFiles);
   const renameFile = useQueryFilesStore((state) => state.renameFile);
   const markSaved = useQueryFilesStore((state) => state.markSaved);
   const openFileTab = useQueryFilesStore((state) => state.openFile);
@@ -198,15 +203,15 @@ function PlaygroundInner(): React.ReactElement {
   const [diagramOpen, setDiagramOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const schemaPanelRef = usePanelRef();
+  const {
+    panelRef: schemaPanelRef,
+    collapsed: schemaCollapsed,
+    toggle: toggleSchemaRaw,
+    handleResize: handleSchemaResize,
+  } = usePanelCollapse(SCHEMA_COLLAPSED_KEY);
   const resultsPanelRef = usePanelRef();
-  const [schemaCollapsed, setSchemaCollapsed] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.localStorage.getItem(SCHEMA_COLLAPSED_KEY) === "true",
-  );
-  const collapsedRef = useRef(schemaCollapsed);
   const [resultsCollapsed, setResultsCollapsed] = useState(
     () => results.length === 0,
   );
@@ -294,8 +299,6 @@ function PlaygroundInner(): React.ReactElement {
     }
   }, [params, activeFile, setContent, newFile]);
 
-  useEnsureActiveDataset();
-
   const expandResultsPanel = useCallback((): void => {
     const panel = resultsPanelRef.current;
     const targetPct = savedOpenPctRef.current;
@@ -371,20 +374,24 @@ function PlaygroundInner(): React.ReactElement {
     [current],
   );
 
-  const exportSqlFile = useCallback(async () => {
-    if (!activeFile || activeFile.content.trim().length === 0) return;
-    const savedPath = await saveTextFileAs(
-      activeFile.filePath ?? activeFile.name,
-      activeFile.content,
-      [{ name: "SQL", extensions: ["sql"] }],
-    );
-    if (savedPath !== null) {
-      const savedName = savedPath.split(/[\\/]/).pop() ?? activeFile.name;
-      markSaved(activeFile.id, savedPath, savedName);
-      setSavedNotice(savedName);
-      window.setTimeout(() => setSavedNotice(null), 1600);
-    }
-  }, [activeFile, markSaved]);
+  const exportSqlFile = useCallback(
+    async (targetFile?: QueryFile) => {
+      const target = targetFile ?? activeFile;
+      if (!target || target.content.trim().length === 0) return;
+      const savedPath = await saveTextFileAs(
+        target.filePath ?? target.name,
+        target.content,
+        [{ name: "SQL", extensions: ["sql"] }],
+      );
+      if (savedPath !== null) {
+        const savedName = savedPath.split(/[\\/]/).pop() ?? target.name;
+        markSaved(target.id, savedPath, savedName);
+        setSavedNotice(savedName);
+        window.setTimeout(() => setSavedNotice(null), 1600);
+      }
+    },
+    [activeFile, markSaved],
+  );
 
   const openSqlFile = useCallback(async () => {
     const path = await window.logixzen?.dialog.openFile({
@@ -404,11 +411,8 @@ function PlaygroundInner(): React.ReactElement {
 
   const toggleSchemaPanel = useCallback((): void => {
     if (activeFile === null) return;
-    const panel = schemaPanelRef.current;
-    if (!panel) return;
-    if (panel.isCollapsed()) panel.expand();
-    else panel.collapse();
-  }, [activeFile, schemaPanelRef]);
+    toggleSchemaRaw();
+  }, [activeFile, toggleSchemaRaw]);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent): void => {
@@ -486,7 +490,7 @@ function PlaygroundInner(): React.ReactElement {
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-background">
-      <header className="grid h-10 shrink-0 grid-cols-[minmax(0,7fr)_minmax(max-content,3fr)] border-b border-border bg-surface">
+      <header className="flex shrink-0 flex-col border-b border-border bg-surface lg:grid lg:h-10 lg:grid-cols-[minmax(0,1fr)_auto]">
         <EditorTabStrip
           files={files}
           activeId={activeFile?.id ?? null}
@@ -494,9 +498,16 @@ function PlaygroundInner(): React.ReactElement {
           onSelect={setActive}
           onClose={closeFile}
           onRename={renameFile}
+          onExport={(file) => void exportSqlFile(file)}
+          onDuplicate={(id) => {
+            duplicateFile(id);
+          }}
+          onCloseOthers={closeOtherFiles}
+          onCloseToRight={closeFilesToRight}
+          onCloseAll={closeAllFiles}
         />
 
-        <div className="flex min-w-0 items-center gap-1 border-l border-border bg-surface px-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 border-t border-border bg-surface px-2 py-1 lg:flex-nowrap lg:border-l lg:border-t-0 lg:py-0">
           <RunButton
             onClick={() => void run()}
             isLoading={isLoading}
@@ -652,26 +663,25 @@ function PlaygroundInner(): React.ReactElement {
               <FolderOpen className="size-3.5" />
             </ToolIconButton>
 
-            <ToolIconButton
-              label="Export .sql file"
-              shortcut="Ctrl+S"
-              disabled={activeFile === null || sql.trim().length === 0}
-              onClick={() => void exportSqlFile()}
-            >
-              <Download className="size-3.5" />
-            </ToolIconButton>
+            <AddonAssistantControl
+              open={assistantOpen}
+              onToggle={() => setAssistantOpen((prev) => !prev)}
+            />
           </div>
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-hidden">
-        {activeFile === null ? (
-          <EmptyEditorState
-            onNew={() => newFile()}
-            onOpen={() => void openSqlFile()}
-          />
-        ) : (
-          <div className="flex h-full min-h-0">
+      <NoEngineBanner />
+
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          {activeFile === null ? (
+            <EmptyEditorState
+              onNew={() => newFile()}
+              onOpen={() => void openSqlFile()}
+            />
+          ) : (
+            <div className="flex h-full min-h-0">
             <Group
               id="playground-horizontal"
               defaultLayout={{ editor: 72, schema: 28 }}
@@ -779,21 +789,7 @@ function PlaygroundInner(): React.ReactElement {
                 collapsible
                 collapsedSize="4%"
                 panelRef={schemaPanelRef}
-                onResize={(size: PanelSize) => {
-                  const collapsed =
-                    schemaPanelRef.current?.isCollapsed() ??
-                    size.asPercentage <= 4.5;
-                  if (collapsed !== collapsedRef.current) {
-                    collapsedRef.current = collapsed;
-                    setSchemaCollapsed(collapsed);
-                    if (typeof window !== "undefined") {
-                      window.localStorage.setItem(
-                        SCHEMA_COLLAPSED_KEY,
-                        String(collapsed),
-                      );
-                    }
-                  }
-                }}
+                onResize={handleSchemaResize}
               >
                 <SchemaPanel
                   tables={schema}
@@ -805,7 +801,32 @@ function PlaygroundInner(): React.ReactElement {
               </Panel>
             </Group>
           </div>
-        )}
+          )}
+        </div>
+        <ContextualAssistantDrawer
+          context={{
+            page: "editor",
+            open: assistantOpen,
+            onClose: () => setAssistantOpen(false),
+            dialect: activeDialect,
+            engineName: activeEngineName,
+            databaseName: activeDataset?.name ?? activeDatasetId ?? null,
+            getSchemaSummary: () => schema,
+            editor: {
+              fileName: activeFile?.name ?? "untitled.sql",
+              sql,
+              lastError: current?.error ?? runError,
+              recentQueries: () => history.slice(0, 10).map((item) => item.query),
+              onInsertSql: (nextSql) => {
+                if (activeFile) {
+                  setContent(activeFile.id, nextSql);
+                } else {
+                  newFile(undefined, nextSql);
+                }
+              },
+            },
+          }}
+        />
       </div>
 
       <AlertDialog
@@ -872,249 +893,6 @@ function PlaygroundInner(): React.ReactElement {
   );
 }
 
-function EmptyEditorState({
-  onNew,
-  onOpen,
-}: {
-  onNew: () => void;
-  onOpen: () => void;
-}): React.ReactElement {
-  return (
-    <div className="flex h-full w-full items-center justify-center bg-editor p-6">
-      <div className="flex max-w-sm flex-col items-center gap-4 border border-border bg-surface px-8 py-8 text-center">
-        <span className="flex size-10 items-center justify-center border border-border bg-surface-alt text-muted-dim">
-          <Database className="size-5" />
-        </span>
-        <div className="flex flex-col gap-1">
-          <h2 className="text-[14px] font-semibold text-foreground">
-            No open SQL file
-          </h2>
-          <p className="text-[12px] leading-relaxed text-muted-dim">
-            Create a new query tab or open an existing .sql script from disk to
-            browse schema and execute queries.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button size="sm" onClick={onNew} className="h-8 px-3 text-[12px]">
-            <Plus data-icon="inline-start" />
-            New file
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpen}
-            className="h-8 border-border px-3 text-[12px]"
-          >
-            <FolderOpen data-icon="inline-start" />
-            Open .sql
-          </Button>
-        </div>
-        <div className="flex items-center gap-3 pt-1 font-mono text-[10px] text-muted-dim">
-          <span>Ctrl+N new</span>
-          <span>Ctrl+O open</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function EditorTabStrip({
-  files,
-  activeId,
-  savedNotice,
-  onSelect,
-  onClose,
-  onRename,
-}: {
-  files: QueryFile[];
-  activeId: string | null;
-  savedNotice: string | null;
-  onSelect: (id: string) => void;
-  onClose: (id: string) => void;
-  onRename: (id: string, name: string) => void;
-}): React.ReactElement {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  const commitRename = (id: string): void => {
-    const trimmed = draft.trim();
-    if (trimmed.length > 0) {
-      onRename(id, trimmed);
-    }
-    setEditingId(null);
-  };
-
-  const handleWheel = (event: React.WheelEvent<HTMLDivElement>): void => {
-    if (!scrollRef.current || Math.abs(event.deltaY) === 0) return;
-    scrollRef.current.scrollLeft += event.deltaY;
-  };
-
-  return (
-    <div className="flex min-w-0 items-center justify-between gap-2 bg-surface-alt/55 px-2">
-      {files.length === 0 ? (
-        <span className="px-1 text-[11.5px] text-muted-dim">
-          No open SQL files
-        </span>
-      ) : (
-        <div
-          ref={scrollRef}
-          onWheel={handleWheel}
-          className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
-        >
-          {files.map((file) => {
-            const active = file.id === activeId;
-            const isEditing = editingId === file.id;
-            const isDirty =
-              file.savedContent !== undefined
-                ? file.content !== file.savedContent
-                : file.content.length > 0;
-            return (
-              <div
-                key={file.id}
-                className={cn(
-                  "group relative flex h-7 min-w-[116px] max-w-[196px] shrink-0 items-center border transition-colors",
-                  active
-                    ? "border-border bg-surface text-foreground shadow-[inset_0_2px_0_0_var(--primary)]"
-                    : "border-transparent bg-transparent text-muted-dim hover:border-border/70 hover:bg-surface/60 hover:text-foreground",
-                )}
-              >
-                {isEditing ? (
-                  <div className="flex flex-1 items-center gap-1.5 px-2">
-                    <Database
-                      className={cn(
-                        "size-3.5 shrink-0",
-                        active ? "text-primary" : "text-muted-dim",
-                      )}
-                    />
-                    <input
-                      autoFocus
-                      value={draft}
-                      aria-label="Rename query file"
-                      onChange={(event) => setDraft(event.target.value)}
-                      onBlur={() => commitRename(file.id)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          commitRename(file.id);
-                        } else if (event.key === "Escape") {
-                          event.preventDefault();
-                          setEditingId(null);
-                        }
-                      }}
-                      className="h-5 w-28 min-w-0 flex-1 border border-primary bg-background px-1 font-sans text-[11.5px] text-foreground outline-none"
-                    />
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onSelect(file.id)}
-                    onDoubleClick={() => {
-                      setEditingId(file.id);
-                      setDraft(file.name);
-                    }}
-                    className="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-1 text-left"
-                  >
-                    <Database
-                      className={cn(
-                        "size-3.5 shrink-0 transition-colors",
-                        active
-                          ? "text-primary"
-                          : "text-muted-dim group-hover:text-foreground/80",
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        "truncate text-[11.5px]",
-                        active ? "font-medium text-foreground" : "font-normal",
-                      )}
-                    >
-                      {file.name}
-                    </span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  aria-label={`Close ${file.name}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onClose(file.id);
-                  }}
-                  className="mr-1 flex size-5 shrink-0 items-center justify-center text-muted-dim transition-colors hover:bg-surface-hover hover:text-foreground"
-                >
-                  {isDirty ? (
-                    <>
-                      <span
-                        className="size-1.5 bg-warning group-hover:hidden"
-                        aria-label="Unsaved changes"
-                      />
-                      <X className="hidden size-3 group-hover:block" />
-                    </>
-                  ) : (
-                    <X
-                      className={cn(
-                        "size-3 transition-opacity",
-                        active
-                          ? "opacity-65 group-hover:opacity-100"
-                          : "opacity-0 group-hover:opacity-100",
-                      )}
-                    />
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {savedNotice !== null ? (
-        <span className="shrink-0 border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-[10px] text-success">
-          exported {savedNotice}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-function ToolIconButton({
-  label,
-  shortcut,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  shortcut?: string;
-  disabled?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}): React.ReactElement {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={label}
-          disabled={disabled}
-          onClick={onClick}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>
-        {label}
-        {shortcut ? (
-          <kbd className="ml-1.5 border border-background/25 px-1 py-px font-mono text-[9px] text-background/85">
-            {shortcut}
-          </kbd>
-        ) : null}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
 function DiagramIcon(): React.ReactElement {
   return (
     <svg
@@ -1150,72 +928,5 @@ function DiagramIcon(): React.ReactElement {
       />
       <path d="M6 4h2M6 10h2" stroke="currentColor" strokeWidth="1.1" />
     </svg>
-  );
-}
-
-function ResultTabs({
-  results,
-  queries,
-  index,
-  onSelect,
-}: {
-  results: SqlResult[];
-  queries: string[];
-  index: number;
-  onSelect: (index: number) => void;
-}): React.ReactElement {
-  return (
-    <div className="flex h-7 shrink-0 items-stretch overflow-x-auto border-b border-border bg-surface-alt">
-      {results.map((result, i) => {
-        const previewText = queries[i] ?? `Statement ${i + 1}`;
-        const shortPreview =
-          previewText.length > 32
-            ? `${previewText.slice(0, 32)}…`
-            : previewText;
-        const duration =
-          result.executionTimeMs !== undefined
-            ? `${Math.round(result.executionTimeMs)}ms`
-            : null;
-        return (
-          <Tooltip key={i}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={() => onSelect(i)}
-                className={cn(
-                  "flex max-w-64 shrink-0 items-center gap-1.5 border-r border-border px-2.5 text-[10.5px] transition-colors",
-                  i === index
-                    ? "bg-surface text-foreground"
-                    : "text-muted-dim hover:text-foreground",
-                )}
-              >
-                <span className="font-mono text-muted-dim">#{i + 1}</span>
-                <span className="truncate font-mono">{shortPreview}</span>
-                {result.error !== undefined ? (
-                  <span className="size-1.5 shrink-0 bg-destructive" />
-                ) : result.isSelect ? (
-                  <span className="numeric shrink-0 text-muted-dim">
-                    {result.rows.length}r
-                  </span>
-                ) : (
-                  <span className="numeric shrink-0 text-muted-dim">
-                    {result.rowsAffected}w
-                  </span>
-                )}
-                {duration ? (
-                  <span className="numeric shrink-0 font-mono text-[9.5px] text-muted-dim">
-                    {duration}
-                  </span>
-                ) : null}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-sm font-mono text-[10.5px]">
-              {previewText}
-              {result.error ? ` — Error: ${result.error}` : ""}
-            </TooltipContent>
-          </Tooltip>
-        );
-      })}
-    </div>
   );
 }

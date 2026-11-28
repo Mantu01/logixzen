@@ -2,11 +2,7 @@
 
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import {
-  FEATURE_FLAGS,
-  type EngineOffer,
-  type PlatformSnapshot,
-} from "@/shared/engines";
+import type { EngineOffer, PlatformSnapshot } from "@/shared/engines";
 import { platformOf } from "@/shared/engine-catalog";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Panel } from "@logixzen/ui/components/panel";
@@ -23,10 +19,7 @@ export function AvailableEnginesSection({
   availableOffers,
   snapshot,
 }: AvailableEnginesSectionProps): React.ReactElement | null {
-  const visibleOffers = availableOffers.filter(
-    (offer) => FEATURE_FLAGS.docker || offer.entry.method !== "container",
-  );
-  if (visibleOffers.length === 0) return null;
+  if (availableOffers.length === 0) return null;
 
   const platform = snapshot ? platformOf(snapshot) : null;
 
@@ -44,7 +37,7 @@ export function AvailableEnginesSection({
       }
     >
       <ul className="divide-y divide-border">
-        {visibleOffers.map(({ entry }) => {
+        {availableOffers.map(({ entry }) => {
           const size =
             (platform ? entry.sizes[platform] : undefined) ??
             Object.values(entry.sizes)[0] ??

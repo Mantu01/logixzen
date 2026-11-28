@@ -12,10 +12,7 @@ import {
   AlertDialogTitle,
 } from "@logixzen/ui/components/ui/alert-dialog";
 
-export type ConfirmActionType = "reset" | "uninstall";
-
 interface ConfirmActionDialogProps {
-  type: ConfirmActionType;
   engineName: string;
   isOpen: boolean;
   onConfirm: () => Promise<void>;
@@ -24,25 +21,12 @@ interface ConfirmActionDialogProps {
 }
 
 export function ConfirmActionDialog({
-  type,
   engineName,
   isOpen,
   onConfirm,
   onCancel,
   isExecuting = false,
 }: ConfirmActionDialogProps): React.ReactElement {
-  const isReset = type === "reset";
-  const title = isReset
-    ? `Reset ${engineName} Practice Database?`
-    : `Uninstall ${engineName}?`;
-  const description = isReset
-    ? "Resetting will automatically create a timestamped backup snapshot in your app directory, restore all 14 canonical practice tables to their original 373 rows, and leave all your custom tables and data intact."
-    : "Uninstalling will stop the running service or container and unregister this engine from LogixZen. Your practice database and learner data will be kept intact in the application directory.";
-
-  const confirmLabel = isReset
-    ? "Reset Practice Database"
-    : "Uninstall Engine (Keep Data)";
-
   return (
     <AlertDialog open={isOpen} onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent>
@@ -52,8 +36,12 @@ export function ConfirmActionDialog({
               <AlertTriangle className="size-4" />
             </span>
             <div className="flex flex-col gap-1">
-              <AlertDialogTitle>{title}</AlertDialogTitle>
-              <AlertDialogDescription>{description}</AlertDialogDescription>
+              <AlertDialogTitle>Uninstall {engineName}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Uninstalling will stop the engine and unregister it from
+                LogixZen. Any databases and files you created remain intact in
+                the app data directory.
+              </AlertDialogDescription>
             </div>
           </div>
         </AlertDialogHeader>
@@ -62,11 +50,11 @@ export function ConfirmActionDialog({
             Cancel
           </AlertDialogCancel>
           <AlertDialogAction
-            variant={isReset ? "default" : "destructive"}
+            variant="destructive"
             onClick={() => void onConfirm()}
             disabled={isExecuting}
           >
-            {isExecuting ? "Processing..." : confirmLabel}
+            {isExecuting ? "Processing..." : "Uninstall Engine"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

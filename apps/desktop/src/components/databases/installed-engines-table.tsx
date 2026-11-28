@@ -6,7 +6,6 @@ import {
   Info,
   Play,
   RefreshCw,
-  RotateCcw,
   ShieldAlert,
   Square,
   Trash2,
@@ -42,7 +41,6 @@ interface InstalledEnginesTableProps {
     optionId: EngineOptionId,
     action: "start" | "stop",
   ) => Promise<void>;
-  onOpenResetConfirm: (record: InstallationRecord) => void;
   onOpenUninstallConfirm: (record: InstallationRecord) => void;
   onOpenDeleteDataConfirm: (record: InstallationRecord) => void;
   onOpenDetails: (record: InstallationRecord) => void;
@@ -56,6 +54,146 @@ function statusTone(status: InstallationRecord["status"]): StatusTone {
   return "info";
 }
 
+function EngineRowActions({
+  record,
+  displayName,
+  isActive,
+  supportsStartStop,
+  isActionExecuting,
+  onSwitch,
+  onStartStop,
+  onVerify,
+  onOpenDetails,
+  onOpenUninstallConfirm,
+  onOpenDeleteDataConfirm,
+}: {
+  record: InstallationRecord;
+  displayName: string;
+  isActive: boolean;
+  supportsStartStop: boolean;
+  isActionExecuting: boolean;
+  onSwitch: (optionId: EngineOptionId) => Promise<void>;
+  onStartStop: (
+    optionId: EngineOptionId,
+    action: "start" | "stop",
+  ) => Promise<void>;
+  onVerify: (optionId: EngineOptionId) => Promise<void>;
+  onOpenDetails: (record: InstallationRecord) => void;
+  onOpenUninstallConfirm: (record: InstallationRecord) => void;
+  onOpenDeleteDataConfirm: (record: InstallationRecord) => void;
+}): React.ReactElement {
+  const isReady = record.status === "ready";
+  const isStopped = record.status === "stopped";
+
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-1">
+      {!isActive && isReady ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void onSwitch(record.optionId)}
+          disabled={isActionExecuting}
+          className="h-6 border-border px-1.5 text-[10.5px]"
+        >
+          <ArrowRightLeft data-icon="inline-start" />
+          Switch
+        </Button>
+      ) : null}
+
+      {supportsStartStop ? (
+        isStopped ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void onStartStop(record.optionId, "start")}
+            disabled={isActionExecuting}
+            className="h-6 border-border px-1.5 text-[10.5px]"
+          >
+            <Play data-icon="inline-start" />
+            Start
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void onStartStop(record.optionId, "stop")}
+            disabled={isActionExecuting}
+            className="h-6 border-border px-1.5 text-[10.5px]"
+          >
+            <Square data-icon="inline-start" />
+            Stop
+          </Button>
+        )
+      ) : null}
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => void onVerify(record.optionId)}
+        disabled={isActionExecuting}
+        className="h-6 border-border px-1.5 text-[10.5px]"
+      >
+        <RefreshCw data-icon="inline-start" />
+        Verify
+      </Button>
+
+      <div className="ml-0.5 flex items-center border-l border-border pl-1">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => onOpenDetails(record)}
+              className="text-muted hover:text-foreground"
+              aria-label={`Details for ${displayName}`}
+            >
+              <Info />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Technical details & paths</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => onOpenUninstallConfirm(record)}
+              disabled={isActionExecuting}
+              className="text-muted-dim hover:text-foreground"
+              aria-label={`Uninstall ${displayName}`}
+            >
+              <Trash2 />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Uninstall engine</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => onOpenDeleteDataConfirm(record)}
+              disabled={isActionExecuting}
+              className="text-destructive/75 hover:text-destructive"
+              aria-label={`Delete data for ${displayName}`}
+            >
+              <ShieldAlert />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Delete all stored database files</TooltipContent>
+        </Tooltip>
+      </div>
+    </div>
+  );
+}
+
 export function InstalledEnginesTable({
   records,
   catalog,
@@ -66,7 +204,6 @@ export function InstalledEnginesTable({
   onSwitch,
   onVerify,
   onStartStop,
-  onOpenResetConfirm,
   onOpenUninstallConfirm,
   onOpenDeleteDataConfirm,
   onOpenDetails,
@@ -93,7 +230,87 @@ export function InstalledEnginesTable({
         </Button>
       }
     >
-      <div className="w-full overflow-x-auto">
+      <div className="divide-y divide-border md:hidden">
+        {records.map((record) => {
+          const entry = catalog.find((item) => item.id === record.optionId);
+          const displayName = entry?.displayName ?? record.optionId;
+          const isActive = record.optionId === activeOptionId;
+          const storage = storageUsage[record.optionId];
+          const supportsStartStop = entry?.capabilities.startStop ?? false;
+          const targetText =
+            record.port !== undefined
+              ? `127.0.0.1:${record.port}`
+              : (record.dataLocation ?? "—");
+
+          return (
+            <div
+              key={record.optionId}
+              className={cn(
+                "flex flex-col gap-2.5 p-3",
+                isActive && "bg-primary/[0.03]",
+              )}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[12.5px] font-semibold text-foreground">
+                      {displayName}
+                    </span>
+                    {isActive ? <StatusChip tone="info">Active</StatusChip> : null}
+                  </div>
+                  <div className="font-mono text-[10px] text-muted-dim">
+                    {record.optionId} · {methodLabel(record.method)} v
+                    {record.installedVersion ?? entry?.pin ?? "—"}
+                  </div>
+                </div>
+                <StatusChip tone={statusTone(record.status)}>
+                  {statusLabel(record.status)}
+                </StatusChip>
+              </div>
+
+              <div className="grid grid-cols-1 gap-1.5 border border-border bg-surface-alt/50 p-2 font-mono text-[10.5px] sm:grid-cols-2">
+                <div className="min-w-0">
+                  <span className="text-[9.5px] uppercase text-muted-dim">
+                    Target:{" "}
+                  </span>
+                  <span className="break-all text-foreground">{targetText}</span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] uppercase text-muted-dim">
+                    Storage:{" "}
+                  </span>
+                  <span className="numeric text-foreground">
+                    DB{" "}
+                    {storage?.practiceBytes !== undefined
+                      ? formatBytes(storage.practiceBytes)
+                      : "—"}{" "}
+                    · Total{" "}
+                    {storage?.dataBytes !== undefined
+                      ? formatBytes(storage.dataBytes)
+                      : "—"}
+                  </span>
+                </div>
+              </div>
+
+              <EngineRowActions
+                record={record}
+                displayName={displayName}
+                isActive={isActive}
+                supportsStartStop={supportsStartStop}
+                isActionExecuting={isActionExecuting}
+                onSwitch={onSwitch}
+                onStartStop={onStartStop}
+                onVerify={onVerify}
+                onOpenDetails={onOpenDetails}
+                onOpenUninstallConfirm={onOpenUninstallConfirm}
+                onOpenDeleteDataConfirm={onOpenDeleteDataConfirm}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="hidden w-full overflow-x-auto md:block">
         <table className="w-full table-auto border-collapse text-left text-[11.5px]">
           <thead>
             <tr className="border-b border-border bg-surface-alt/70 font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
@@ -108,9 +325,8 @@ export function InstalledEnginesTable({
           <tbody className="divide-y divide-border">
             {records.map((record) => {
               const entry = catalog.find((item) => item.id === record.optionId);
+              const displayName = entry?.displayName ?? record.optionId;
               const isActive = record.optionId === activeOptionId;
-              const isReady = record.status === "ready";
-              const isStopped = record.status === "stopped";
               const storage = storageUsage[record.optionId];
               const supportsStartStop = entry?.capabilities.startStop ?? false;
               const targetText =
@@ -129,7 +345,7 @@ export function InstalledEnginesTable({
                   <td className="px-3 py-2.5 align-middle">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-foreground">
-                        {entry?.displayName ?? record.optionId}
+                        {displayName}
                       </span>
                       {isActive ? (
                         <StatusChip tone="info">Active</StatusChip>
@@ -194,131 +410,19 @@ export function InstalledEnginesTable({
                   </td>
 
                   <td className="whitespace-nowrap px-3 py-2.5 align-middle">
-                    <div className="flex items-center justify-end gap-1">
-                      {!isActive && isReady ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void onSwitch(record.optionId)}
-                          disabled={isActionExecuting}
-                          className="h-6 border-border px-1.5 text-[10.5px]"
-                        >
-                          <ArrowRightLeft data-icon="inline-start" />
-                          Switch
-                        </Button>
-                      ) : null}
-
-                      {supportsStartStop ? (
-                        isStopped ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              void onStartStop(record.optionId, "start")
-                            }
-                            disabled={isActionExecuting}
-                            className="h-6 border-border px-1.5 text-[10.5px]"
-                          >
-                            <Play data-icon="inline-start" />
-                            Start
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              void onStartStop(record.optionId, "stop")
-                            }
-                            disabled={isActionExecuting}
-                            className="h-6 border-border px-1.5 text-[10.5px]"
-                          >
-                            <Square data-icon="inline-start" />
-                            Stop
-                          </Button>
-                        )
-                      ) : null}
-
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void onVerify(record.optionId)}
-                        disabled={isActionExecuting}
-                        className="h-6 border-border px-1.5 text-[10.5px]"
-                      >
-                        <RefreshCw data-icon="inline-start" />
-                        Verify
-                      </Button>
-
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => onOpenResetConfirm(record)}
-                        disabled={isActionExecuting}
-                        className="h-6 border-border px-1.5 text-[10.5px]"
-                      >
-                        <RotateCcw data-icon="inline-start" />
-                        Reset
-                      </Button>
-
-                      <div className="ml-0.5 flex items-center border-l border-border pl-1">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              onClick={() => onOpenDetails(record)}
-                              className="text-muted hover:text-foreground"
-                              aria-label={`Details for ${entry?.displayName ?? record.optionId}`}
-                            >
-                              <Info />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            Technical details & paths
-                          </TooltipContent>
-                        </Tooltip>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              onClick={() => onOpenUninstallConfirm(record)}
-                              disabled={isActionExecuting}
-                              className="text-muted-dim hover:text-foreground"
-                              aria-label={`Uninstall ${entry?.displayName ?? record.optionId}`}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>Uninstall engine</TooltipContent>
-                        </Tooltip>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              onClick={() => onOpenDeleteDataConfirm(record)}
-                              disabled={isActionExecuting}
-                              className="text-destructive/75 hover:text-destructive"
-                              aria-label={`Delete data for ${entry?.displayName ?? record.optionId}`}
-                            >
-                              <ShieldAlert />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            Delete all stored database files
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
-                    </div>
+                    <EngineRowActions
+                      record={record}
+                      displayName={displayName}
+                      isActive={isActive}
+                      supportsStartStop={supportsStartStop}
+                      isActionExecuting={isActionExecuting}
+                      onSwitch={onSwitch}
+                      onStartStop={onStartStop}
+                      onVerify={onVerify}
+                      onOpenDetails={onOpenDetails}
+                      onOpenUninstallConfirm={onOpenUninstallConfirm}
+                      onOpenDeleteDataConfirm={onOpenDeleteDataConfirm}
+                    />
                   </td>
                 </tr>
               );

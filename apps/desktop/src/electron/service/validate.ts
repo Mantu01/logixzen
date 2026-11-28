@@ -2,7 +2,6 @@ import { BrowserWindow } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import type {
   BridgeResult,
-  ContainerLifecycleAction,
   DocsTopicId,
   EngineOptionId,
   FailureCode,
@@ -25,26 +24,14 @@ const VALID_JOB_KINDS: ReadonlySet<JobKind> = new Set([
   "uninstall",
   "verify",
   "switch",
-  "reset-practice",
+  "start",
+  "stop",
   "backup",
   "restore",
   "repair",
-  "container-provision",
-  "container-start",
-  "container-stop",
-  "container-remove",
-  "container-update",
-]);
-
-const VALID_LIFECYCLE_ACTIONS: ReadonlySet<ContainerLifecycleAction> = new Set([
-  "start",
-  "stop",
-  "restart",
 ]);
 
 const VALID_DOC_TOPICS: ReadonlySet<DocsTopicId> = new Set([
-  "docker-install-windows",
-  "docker-install-macos",
   "sql-server-express",
   "sql-server-localdb",
   "sqlite",
@@ -97,15 +84,6 @@ export function isValidJobId(value: unknown): value is string {
     value.length > 0 &&
     value.length <= 64 &&
     /^[a-zA-Z0-9_-]+$/.test(value)
-  );
-}
-
-export function isValidLifecycleAction(
-  value: unknown,
-): value is ContainerLifecycleAction {
-  return (
-    typeof value === "string" &&
-    VALID_LIFECYCLE_ACTIONS.has(value as ContainerLifecycleAction)
   );
 }
 

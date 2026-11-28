@@ -47,7 +47,8 @@ export function StatusBar(): React.ReactElement {
   const isConnecting = connectionStatus === "connecting";
   const isReady = connectionStatus === "ready" && isInitialized;
   const isFailed =
-    connectionStatus === "failed" || connectionStatus === "needs-repair";
+    hasEngine &&
+    (connectionStatus === "failed" || connectionStatus === "needs-repair");
   const jobRunning =
     activeJobEvent !== null &&
     (activeJobEvent.status === "running" ||

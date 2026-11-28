@@ -23,13 +23,9 @@ import { ActiveConnectionCard } from "@/components/databases/active-connection-c
 import { InstalledEnginesTable } from "@/components/databases/installed-engines-table";
 import { AvailableEnginesSection } from "@/components/databases/available-engines-section";
 import { ContainerEnvironmentsSection } from "@/components/databases/container-environments-section";
-import {
-  ConfirmActionDialog,
-  type ConfirmActionType,
-} from "@/components/databases/confirm-action-dialog";
+import { ConfirmActionDialog } from "@/components/databases/confirm-action-dialog";
 import { DeleteDataDialog } from "@/components/databases/delete-data-dialog";
 import { EngineDetailsDialog } from "@/components/databases/engine-details-dialog";
-import { ContainerLogsDialog } from "@/components/databases/container-logs-dialog";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { cn } from "@logixzen/ui/lib/utils";
 import {
@@ -60,9 +56,8 @@ export default function DatabasesPage(): React.ReactElement {
 
   const [confirmModal, setConfirmModal] = useState<{
     open: boolean;
-    type: ConfirmActionType;
     record: InstallationRecord | null;
-  }>({ open: false, type: "reset", record: null });
+  }>({ open: false, record: null });
 
   const [deleteDataModal, setDeleteDataModal] = useState<{
     open: boolean;
@@ -74,11 +69,6 @@ export default function DatabasesPage(): React.ReactElement {
     record: InstallationRecord | null;
     entry: EngineCatalogEntry | null;
   }>({ open: false, record: null, entry: null });
-
-  const [logsModal, setLogsModal] = useState<{
-    open: boolean;
-    optionId: EngineOptionId | null;
-  }>({ open: false, optionId: null });
 
   const [isActionExecuting, setIsActionExecuting] = useState(false);
 
@@ -229,7 +219,9 @@ export default function DatabasesPage(): React.ReactElement {
           finished !== null &&
           finished.state === "succeeded" &&
           (finished.kind === "switch" ||
-            finished.kind === "reset-practice" ||
+            finished.kind === "start" ||
+            finished.kind === "stop" ||
+            finished.kind === "uninstall" ||
             finished.kind === "restore")
         ) {
           await useSqlStore.getState().autoConnect();
@@ -270,39 +262,21 @@ export default function DatabasesPage(): React.ReactElement {
     optionId: EngineOptionId,
     action: "start" | "stop",
   ): Promise<void> => {
-    const bridge = window.logixzen?.setup;
-    if (!bridge) return;
+    const engineBridge = window.logixzen?.engine;
+    if (!engineBridge) return;
     await trackJob(
       action === "start"
-        ? () => bridge.start(optionId)
-        : () => bridge.stop(optionId),
+        ? () => engineBridge.start(optionId)
+        : () => engineBridge.stop(optionId),
     );
-  };
-
-  const handleRestartContainer = async (
-    optionId: EngineOptionId,
-  ): Promise<void> => {
-    const bridge = window.logixzen?.setup;
-    if (!bridge) return;
-    await trackJob(() => bridge.restart(optionId));
-  };
-
-  const handleUpdateContainerImage = async (
-    optionId: EngineOptionId,
-  ): Promise<void> => {
-    const bridge = window.logixzen?.setup;
-    if (!bridge) return;
-    await trackJob(() => bridge.containerUpdateImage(optionId));
   };
 
   const handleConfirmAction = async (): Promise<void> => {
-    const { type, record } = confirmModal;
+    const { record } = confirmModal;
     const bridge = window.logixzen?.setup;
     if (!record || !bridge) return;
-    setConfirmModal({ open: false, type, record: null });
-    await trackJob(() =>
-      type === "reset" ? bridge.reset(record.optionId) : bridge.uninstall(record.optionId),
-    );
+    setConfirmModal({ open: false, record: null });
+    await trackJob(() => bridge.uninstall(record.optionId));
   };
 
   const handleDeleteData = async (): Promise<void> => {
@@ -320,6 +294,7 @@ export default function DatabasesPage(): React.ReactElement {
       }
       await loadData();
       await refreshStorage();
+      await useSqlStore.getState().autoConnect();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -359,27 +334,16 @@ export default function DatabasesPage(): React.ReactElement {
   const availableOffers = useMemo(() => {
     const installedIds = new Set(installations.map((i) => i.optionId));
     return compatibility.filter(
-      (o) =>
-        o.visible &&
-        !installedIds.has(o.entry.id) &&
-        o.entry.method !== "container",
+      (o) => o.visible && !installedIds.has(o.entry.id),
     );
   }, [compatibility, installations]);
-
-  const containerOffers = useMemo(
-    () =>
-      compatibility.filter(
-        (offer) => offer.visible && offer.entry.method === "container",
-      ),
-    [compatibility],
-  );
 
   return (
     <PageShell
       title="Databases"
-      subtitle="Engines, connections and practice data"
+      subtitle="Engines, connections and databases"
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -509,7 +473,7 @@ export default function DatabasesPage(): React.ReactElement {
             <Skeleton className="h-32 w-full" />
           </div>
         ) : installations.length === 0 ? (
-          <div className="flex flex-col gap-4 border border-border bg-surface p-8 text-center">
+          <div className="flex flex-col gap-4 border border-border bg-surface p-6 text-center sm:p-8">
             <div className="mx-auto flex size-12 items-center justify-center border border-border bg-surface-alt text-muted-dim">
               <Database className="size-6" />
             </div>
@@ -518,9 +482,8 @@ export default function DatabasesPage(): React.ReactElement {
                 No Database Engines Installed
               </h2>
               <p className="text-[11.5px] text-muted">
-                LogixZen requires at least one database engine to practice
-                queries and run lessons. Get started with bundled SQLite in
-                seconds.
+                Install SQLite, PostgreSQL, MySQL, or SQL Server to run queries
+                and manage databases locally.
               </p>
             </div>
             <div className="pt-2">
@@ -560,11 +523,8 @@ export default function DatabasesPage(): React.ReactElement {
               onSwitch={handleSwitch}
               onVerify={handleVerify}
               onStartStop={handleStartStop}
-              onOpenResetConfirm={(record) =>
-                setConfirmModal({ open: true, type: "reset", record })
-              }
               onOpenUninstallConfirm={(record) =>
-                setConfirmModal({ open: true, type: "uninstall", record })
+                setConfirmModal({ open: true, record })
               }
               onOpenDeleteDataConfirm={(record) =>
                 setDeleteDataModal({ open: true, record })
@@ -582,22 +542,12 @@ export default function DatabasesPage(): React.ReactElement {
               snapshot={snapshot}
             />
 
-            <ContainerEnvironmentsSection
-              offers={containerOffers}
-              installedRecords={installations}
-              snapshot={snapshot}
-              onLifecycle={handleStartStop}
-              onRestart={handleRestartContainer}
-              onUpdateImage={handleUpdateContainerImage}
-              onViewLogs={(optionId) => setLogsModal({ open: true, optionId })}
-              isActionExecuting={isActionExecuting}
-            />
+            <ContainerEnvironmentsSection />
           </div>
         )}
       </div>
 
       <ConfirmActionDialog
-        type={confirmModal.type}
         engineName={
           catalog.find((c) => c.id === confirmModal.record?.optionId)
             ?.displayName ??
@@ -606,9 +556,7 @@ export default function DatabasesPage(): React.ReactElement {
         }
         isOpen={confirmModal.open}
         onConfirm={handleConfirmAction}
-        onCancel={() =>
-          setConfirmModal({ open: false, type: "reset", record: null })
-        }
+        onCancel={() => setConfirmModal({ open: false, record: null })}
         isExecuting={isActionExecuting}
       />
 
@@ -632,12 +580,6 @@ export default function DatabasesPage(): React.ReactElement {
         onClose={() =>
           setDetailsModal({ open: false, record: null, entry: null })
         }
-      />
-
-      <ContainerLogsDialog
-        optionId={logsModal.optionId}
-        isOpen={logsModal.open}
-        onClose={() => setLogsModal({ open: false, optionId: null })}
       />
     </PageShell>
   );

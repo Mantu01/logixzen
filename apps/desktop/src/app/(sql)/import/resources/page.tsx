@@ -51,7 +51,7 @@ export default function ResourcesPage(): React.ReactElement {
           read back, and each question is checked against it before a single row
           is stored.
         </p>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {OFFICIAL_RESOURCES.map((resource) => (
             <ResourceCard key={resource.id} resource={resource} />
           ))}

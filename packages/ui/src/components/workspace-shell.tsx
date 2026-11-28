@@ -134,6 +134,7 @@ export function WorkspaceSidebar({
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={false}
                   aria-current={active ? "page" : undefined}
                   aria-label={item.label}
                   className={cn(
@@ -179,6 +180,7 @@ export function WorkspaceSidebar({
       <div className="border-t border-sidebar-border p-1.5">
         <Link
           href={settingsHref}
+          prefetch={false}
           aria-current={isActive(settingsHref) ? "page" : undefined}
           aria-label={settingsLabel}
           className={cn(
