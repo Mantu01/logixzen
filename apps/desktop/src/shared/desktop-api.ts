@@ -70,11 +70,6 @@ export interface TableInfo {
   foreignKeys: ForeignKeyInfo[];
 }
 
-export interface EngineLifecycleApi {
-  start: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
-  stop: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
-}
-
 export interface SetupApi {
   snapshot: () => Promise<BridgeResult<PlatformSnapshot>>;
   catalog: () => Promise<BridgeResult<EngineCatalogEntry[]>>;
@@ -158,7 +153,6 @@ export interface DesktopApi {
     readText: (filePath: string) => Promise<string>;
     writeText: (filePath: string, content: string) => Promise<void>;
   };
-  engine: EngineLifecycleApi;
   setup: SetupApi;
   addons: AddonsApi;
   notifications: {

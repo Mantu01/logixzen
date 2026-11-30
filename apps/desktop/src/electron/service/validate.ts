@@ -24,8 +24,6 @@ const VALID_JOB_KINDS: ReadonlySet<JobKind> = new Set([
   "uninstall",
   "verify",
   "switch",
-  "start",
-  "stop",
   "backup",
   "restore",
   "repair",

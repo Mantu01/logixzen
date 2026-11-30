@@ -302,7 +302,7 @@ function QuestionWorkspace({
       actions={
         <div className="flex items-center gap-1.5">
           <Link
-            href="/databases"
+            href="/engines"
             className="flex h-7 items-center gap-1.5 border border-border bg-surface-alt px-2.5 text-[10.5px] text-muted transition-colors hover:border-primary/50 hover:text-foreground"
           >
             <span className="size-1.5 bg-primary" />

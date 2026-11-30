@@ -189,8 +189,8 @@ export function OptionalAddonsSection(): React.ReactElement {
             </h2>
           </div>
           <p className="mt-0.5 text-[11.5px] text-muted">
-            Lightweight (~45 KB) OpenAI-compatible SQL assistant installed on
-            demand without bloating the base app.
+            Install an optional SQL assistant for query drafting, explanation,
+            and schema guidance.
           </p>
         </div>
         <Button asChild variant="outline" size="xs">
@@ -200,14 +200,11 @@ export function OptionalAddonsSection(): React.ReactElement {
 
       <div className="flex flex-col gap-3 p-4">
         <div className="flex flex-col gap-3 border border-border bg-surface-alt/50 p-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[13px] font-semibold text-foreground">
                 AI Assistant
               </span>
-              <Badge variant="outline" className="font-mono text-[10px]">
-                {ASSISTANT_ADDON_ID}
-              </Badge>
               <Badge
                 variant={
                   assistantAddon?.state === "failed"
@@ -222,18 +219,9 @@ export function OptionalAddonsSection(): React.ReactElement {
               </Badge>
             </div>
             <p className="text-[11.5px] leading-relaxed text-muted">
-              OpenAI, OpenRouter, Anthropic, and custom OpenAI Base URLs with
-              contextual drawer across Editor, Schema, Practice, and Notes.
+              Connect your preferred AI provider and use the assistant across
+              Editor, Schema, Practice, and Notes.
             </p>
-            {assistantAddon !== undefined ? (
-              <p className="font-mono text-[10.5px] text-muted-dim">
-                Disk usage: {formatBytes(assistantAddon.bytesOnDisk)} ·
-                Permissions:{" "}
-                {assistantAddon.permissions.length > 0
-                  ? assistantAddon.permissions.join(", ")
-                  : "none"}
-              </p>
-            ) : null}
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -268,7 +256,7 @@ export function OptionalAddonsSection(): React.ReactElement {
                   ) : (
                     <FolderOpen data-icon="inline-start" />
                   )}
-                  Install .lzxaddon file…
+                  Install from file…
                 </Button>
               </>
             ) : (
@@ -334,7 +322,7 @@ export function OptionalAddonsSection(): React.ReactElement {
         </div>
 
         {progress !== null ? (
-          <div className="space-y-1 border border-border bg-surface-alt p-2.5">
+          <div className="flex flex-col gap-1 border border-border bg-surface-alt p-2.5">
             <div className="flex items-center justify-between font-mono text-[10.5px] text-muted">
               <span className="uppercase">{progress.phase}</span>
               <span>

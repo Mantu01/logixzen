@@ -497,11 +497,18 @@ class MysqlFamilyDriver implements EngineDriver {
           if (created !== null && this.admin !== null) {
             try {
               const dbName = normalizeDbName(created.name);
+              const suffix = created.tail.length > 0 ? ` ${created.tail}` : "";
               await this.admin.query(
-                created.ifClause
+                (created.ifClause
                   ? `CREATE DATABASE IF NOT EXISTS \`${dbName}\``
-                  : `CREATE DATABASE \`${dbName}\``,
+                  : `CREATE DATABASE \`${dbName}\``) + suffix,
               );
+              if (this.session === null) {
+                await this.useDatabase(dbName);
+                if (this.session !== null) {
+                  currentConnection = this.session;
+                }
+              }
               results.push(
                 emptyResult(
                   results.length,

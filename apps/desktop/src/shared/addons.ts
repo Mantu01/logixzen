@@ -59,6 +59,8 @@ export interface AssistantPageContext {
   databaseName: string | null;
   getSchemaSummary: () => TableInfo[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
+  selectedModelId?: string;
+  hideModelPicker?: boolean;
   editor?: {
     fileName: string;
     sql: string;

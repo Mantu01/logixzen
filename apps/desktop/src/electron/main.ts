@@ -1,5 +1,6 @@
 import { BrowserWindow, app, ipcMain, net, protocol, shell } from "electron";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { registerIpcHandlers } from "./ipc";
@@ -79,17 +80,32 @@ function navigate(path: string): void {
   }
 }
 
+function isDevServerReady(url: string): Promise<boolean> {
+  return new Promise((done) => {
+    const request = http.get(url, (response) => {
+      response.resume();
+      done((response.statusCode ?? 500) < 500);
+    });
+    request.setTimeout(1000, () => {
+      request.destroy();
+      done(false);
+    });
+    request.on("error", () => done(false));
+  });
+}
+
 async function loadDevServer(window: BrowserWindow): Promise<void> {
   for (let attempt = 0; attempt < MAX_DEV_ATTEMPTS; attempt += 1) {
     if (window.isDestroyed()) {
       return;
     }
-    try {
-      await window.loadURL(DEV_SERVER_URL);
-      return;
-    } catch {
-      await delay(DEV_RETRY_MS);
+    if (await isDevServerReady(DEV_SERVER_URL)) {
+      try {
+        await window.loadURL(DEV_SERVER_URL);
+        return;
+      } catch {}
     }
+    await delay(DEV_RETRY_MS);
   }
 
   const message =
@@ -97,6 +113,33 @@ async function loadDevServer(window: BrowserWindow): Promise<void> {
   await window.loadURL(
     `data:text/html;charset=utf-8,${encodeURIComponent(message)}`,
   );
+}
+
+function sanitizeDevToolsPreferences(): void {
+  try {
+    const prefsPath = join(app.getPath("userData"), "Preferences");
+    if (!existsSync(prefsPath)) return;
+    const raw = JSON.parse(readFileSync(prefsPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    const electron = raw.electron as Record<string, unknown> | undefined;
+    const devtools = electron?.devtools as Record<string, unknown> | undefined;
+    const prefs = devtools?.preferences as Record<string, unknown> | undefined;
+    if (!prefs) return;
+    let changed = false;
+    if (prefs["panel-selected-tab"] === '"resources"') {
+      delete prefs["panel-selected-tab"];
+      changed = true;
+    }
+    if ("resources-last-selected-element-path" in prefs) {
+      delete prefs["resources-last-selected-element-path"];
+      changed = true;
+    }
+    if (changed) {
+      writeFileSync(prefsPath, JSON.stringify(raw), "utf8");
+    }
+  } catch {}
 }
 
 function createWindow(): BrowserWindow {
@@ -163,7 +206,9 @@ function createWindow(): BrowserWindow {
     void window.loadURL(`${APP_ORIGIN}/index.html`);
   } else {
     void loadDevServer(window);
-    window.webContents.openDevTools({ mode: "detach" });
+    if (process.env.LOGIXZEN_OPEN_DEVTOOLS === "1") {
+      window.webContents.openDevTools({ mode: "detach" });
+    }
   }
 
   return window;
@@ -174,6 +219,7 @@ const instanceLock = app.requestSingleInstanceLock();
 if (!instanceLock) {
   app.quit();
 } else {
+  sanitizeDevToolsPreferences();
   app.on("second-instance", () => {
     if (mainWindow === null) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -181,31 +227,36 @@ if (!instanceLock) {
     mainWindow.focus();
   });
 
-  app.whenReady().then(async () => {
-    registerAppProtocol();
-    registerAddonProtocol((id) => addonManager.getActiveVersion(id));
-    await addonManager.initialize();
-    registerIpcHandlers(ipcMain);
-    buildApplicationMenu(navigate);
-    await engineService.initialize();
-    await prepareInstallState();
-    createWindow();
-    createTray(
-      () => mainWindow,
-      (path) => {
-        if (mainWindow === null) {
-          mainWindow = createWindow();
-        }
-        navigate(path);
-      },
-    );
+  app.whenReady()
+    .then(async () => {
+      registerAppProtocol();
+      registerAddonProtocol((id) => addonManager.getActiveVersion(id));
+      registerIpcHandlers(ipcMain);
+      buildApplicationMenu(navigate);
+      await addonManager.initialize();
+      await engineService.initialize();
+      await prepareInstallState();
+      createWindow();
+      createTray(
+        () => mainWindow,
+        (path) => {
+          if (mainWindow === null) {
+            mainWindow = createWindow();
+          }
+          navigate(path);
+        },
+      );
+      void addonManager.activateDeferredDrivers();
 
-    app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
-        createWindow();
-      }
+      app.on("activate", () => {
+        if (BrowserWindow.getAllWindows().length === 0) {
+          createWindow();
+        }
+      });
+    })
+    .catch((error) => {
+      console.error("Failed to initialize application:", error);
     });
-  });
 }
 
 let shuttingDown = false;

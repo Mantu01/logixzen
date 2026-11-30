@@ -18,6 +18,7 @@ import { Label } from "@logixzen/ui/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -59,6 +60,7 @@ function ensureHostGlobal(): void {
       Label,
       Select,
       SelectContent,
+      SelectGroup,
       SelectItem,
       SelectTrigger,
       SelectValue,

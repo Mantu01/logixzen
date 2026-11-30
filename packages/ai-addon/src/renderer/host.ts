@@ -16,6 +16,7 @@ export interface HostUiPrimitives {
   Label: ReactType.ComponentType<Record<string, unknown>>;
   Select: ReactType.ComponentType<Record<string, unknown>>;
   SelectContent: ReactType.ComponentType<Record<string, unknown>>;
+  SelectGroup?: ReactType.ComponentType<Record<string, unknown>>;
   SelectItem: ReactType.ComponentType<Record<string, unknown>>;
   SelectTrigger: ReactType.ComponentType<Record<string, unknown>>;
   SelectValue: ReactType.ComponentType<Record<string, unknown>>;

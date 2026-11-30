@@ -19,22 +19,31 @@ export async function prepareInstallState(): Promise<InstallStateLoad> {
   mkdirSync(dirname(stateFile()), { recursive: true, mode: 0o700 });
 
   const known = new Set(ENGINE_CATALOG.map((item) => item.id));
-  const current = await loadInstallState();
-  if (current.state.installations.some((item) => !known.has(item.optionId))) {
-    await mutateInstallState((state) => {
-      state.installations = state.installations.filter((item) =>
-        known.has(item.optionId),
-      );
-      if (
-        state.activeOptionId !== undefined &&
-        !known.has(state.activeOptionId)
+  await mutateInstallState((state) => {
+    state.installations = state.installations.filter((item) =>
+      known.has(item.optionId),
+    );
+    if (
+      state.activeOptionId !== undefined &&
+      !state.installations.some((item) => item.optionId === state.activeOptionId)
+    ) {
+      state.activeOptionId = state.installations[0]?.optionId;
+    }
+    for (const item of state.installations) {
+      if (item.optionId === state.activeOptionId) {
+        if (item.status === "stopped" || item.status === "installed") {
+          item.status = "ready";
+        }
+      } else if (
+        item.status === "ready" ||
+        item.status === "installed" ||
+        item.status === "activating" ||
+        item.status === "verifying"
       ) {
-        state.activeOptionId = state.installations.find(
-          (item) => item.status === "ready",
-        )?.optionId;
+        item.status = "stopped";
       }
-    });
-  }
+    }
+  });
   const loaded = await loadInstallState();
 
   if (loaded.state.journal !== undefined) {

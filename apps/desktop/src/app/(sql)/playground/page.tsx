@@ -83,7 +83,7 @@ import { cn } from "@logixzen/ui/lib/utils";
 import { dialectLabel, tableMapFrom } from "@/lib/sql-editor";
 import { filterDatasetsForEngine } from "@/lib/dataset-from-sql";
 import { ENGINE_CATALOG } from "@/shared/engine-catalog";
-import { splitBatches, splitSqlStatements } from "@/shared/sql";
+import { extractStatementPreviews } from "@/shared/sql";
 import type { EngineOptionId, InstallationRecord } from "@/shared/engines";
 import { errorMessage, waitForJob } from "@/lib/engine-jobs";
 
@@ -127,16 +127,6 @@ function toEngineChoices(
           ?.displayName ?? record.optionId,
       status: record.status,
     }));
-}
-
-function extractStatementPreviews(sql: string): string[] {
-  const list: string[] = [];
-  for (const batch of splitBatches(sql)) {
-    for (const stmt of splitSqlStatements(batch.join("\n"))) {
-      list.push(stmt.sql.replace(/\s+/g, " ").trim());
-    }
-  }
-  return list;
 }
 
 export default function PlaygroundPage(): React.ReactElement {
@@ -328,7 +318,7 @@ function PlaygroundInner(): React.ReactElement {
       clearError();
       setRunError(null);
       expandResultsPanel();
-      setExecutedQueries(extractStatementPreviews(text));
+      setExecutedQueries(extractStatementPreviews(text, activeDialect));
       await execute(text);
       const state = useSqlStore.getState();
       setResultIndex(0);
@@ -339,7 +329,7 @@ function PlaygroundInner(): React.ReactElement {
       setRunError(failure);
       addToHistory(text, failure === null);
     },
-    [execute, clearError, addToHistory, expandResultsPanel],
+    [execute, clearError, addToHistory, expandResultsPanel, activeDialect],
   );
 
   const run = useCallback(async () => {

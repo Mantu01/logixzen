@@ -294,10 +294,21 @@ export class SqlServerDriver implements EngineDriver {
         if (created !== null && this.admin !== null) {
           try {
             const dbName = normalizeDbName(created.name);
-            const stmt = created.ifClause
-              ? `IF DB_ID(N'${dbName}') IS NULL CREATE DATABASE [${dbName}];`
-              : `CREATE DATABASE [${dbName}];`;
-            await this.admin.promises.query(stmt);
+            if (created.ifClause) {
+              throw new Error(
+                `Incorrect syntax near 'IF'. SQL Server uses: IF DB_ID(N'${dbName}') IS NULL CREATE DATABASE [${dbName}].`,
+              );
+            }
+            const suffix = created.tail.length > 0 ? ` ${created.tail}` : "";
+            await this.admin.promises.query(
+              `CREATE DATABASE [${dbName}]${suffix};`,
+            );
+            if (this.connection === null) {
+              await this.useDatabase(dbName);
+              if (this.connection !== null) {
+                currentConn = this.connection;
+              }
+            }
             results.push(
               emptyResult(
                 results.length,
@@ -354,7 +365,11 @@ export class SqlServerDriver implements EngineDriver {
           continue;
         }
 
-        if (this.connection === null && !isScalarReadOnly(batch)) {
+        if (
+          this.connection === null &&
+          !isScalarReadOnly(batch) &&
+          !/\b(?:CREATE|DROP|ALTER)\s+DATABASE\b/i.test(batch)
+        ) {
           results.push(
             emptyResult(results.length, batchStart, NO_DATABASE_ERROR),
           );

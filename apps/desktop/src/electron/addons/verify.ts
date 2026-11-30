@@ -47,3 +47,28 @@ export function verifyFileHashes(
     }
   }
 }
+
+export async function verifyFileHashesAsync(
+  manifest: AddonManifest,
+  readEntry: (relPath: string) => Promise<Buffer | undefined>,
+): Promise<void> {
+  const entries = Object.entries(manifest.files);
+  for (let i = 0; i < entries.length; i += 1) {
+    const [relPath, expectedDigest] = entries[i]!;
+    const content = await readEntry(relPath);
+    if (content === undefined) {
+      throw new Error(`Missing declared add-on file "${relPath}".`);
+    }
+    const actualDigest = sha256Hex(content);
+    if (actualDigest !== expectedDigest) {
+      throw new Error(
+        `SHA-256 mismatch for "${relPath}" (expected ${expectedDigest}, got ${actualDigest}).`,
+      );
+    }
+    if ((i + 1) % 32 === 0) {
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+    }
+  }
+}

@@ -62,6 +62,11 @@ export function buildApplicationMenu(navigate: (path: string) => void): void {
           click: () => navigate("/databases"),
         },
         {
+          label: "Engines",
+          accelerator: "CmdOrCtrl+Shift+E",
+          click: () => navigate("/engines"),
+        },
+        {
           label: "Schema",
           accelerator: "CmdOrCtrl+4",
           click: () => navigate("/schema"),

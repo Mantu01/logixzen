@@ -246,15 +246,19 @@ function isLocalhostEndpoint(urlString: string): boolean {
 
 export async function runConnectionTest(
   host: AddonMainHost,
-  config: AiConfig,
+  config: Pick<AiConfig, "provider" | "model" | "baseUrl">,
   apiKeyOverride?: string,
+  modelProfileId?: string,
+  allowLegacyFallback = true,
 ): Promise<{ ok: boolean; error?: string }> {
   const endpoint = resolveEndpointUrl(config.provider, config.baseUrl);
   const model = config.model.trim() || defaultModelForProvider(config.provider);
   if (model.length === 0) {
     return { ok: false, error: "Specify a model identifier." };
   }
-  const key = apiKeyOverride?.trim() || (await getApiKey(host));
+  const key =
+    apiKeyOverride?.trim() ||
+    (await getApiKey(host, modelProfileId, allowLegacyFallback));
   if (key === null && !isLocalhostEndpoint(endpoint)) {
     return { ok: false, error: "Configure an API key before testing." };
   }
@@ -315,8 +319,10 @@ export async function runConnectionTest(
 
 export async function executeChatStep(
   host: AddonMainHost,
-  config: AiConfig,
+  config: Pick<AiConfig, "provider" | "model" | "baseUrl">,
   request: ChatTurnRequest,
+  modelProfileId?: string,
+  allowLegacyFallback = true,
 ): Promise<ChatTurnResponse> {
   const endpoint = resolveEndpointUrl(config.provider, config.baseUrl);
   const model = config.model.trim() || defaultModelForProvider(config.provider);
@@ -324,7 +330,7 @@ export async function executeChatStep(
     throw new Error("Configure a model name in Settings -> Assistant.");
   }
 
-  const key = await getApiKey(host);
+  const key = await getApiKey(host, modelProfileId, allowLegacyFallback);
   if (key === null && !isLocalhostEndpoint(endpoint)) {
     throw new Error("Configure your API key in Settings -> Assistant.");
   }

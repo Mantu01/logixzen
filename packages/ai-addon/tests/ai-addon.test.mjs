@@ -334,6 +334,56 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
   assert.match(reply2, /SELECT id, email FROM users/);
   assert.ok(fallbackBadges.includes("compact fallback"));
 
+    await manager.invoke(ADDON_ID, "key.set", {
+      apiKey: "sk-second-model-key",
+      modelId: "second-model",
+    });
+    const multiCfg = await manager.invoke(ADDON_ID, "config.set", {
+      defaultModelId: "second-model",
+      models: [
+        {
+          id: "default",
+          name: "Primary",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          baseUrl,
+        },
+        {
+          id: "second-model",
+          name: "Secondary",
+          provider: "openai",
+          model: "gpt-4.1-mini",
+          baseUrl,
+        },
+      ],
+      privacySettings: cfg.privacySettings,
+    });
+    assert.equal(multiCfg.defaultModelId, "second-model");
+    assert.equal(multiCfg.model, "gpt-4.1-mini");
+    assert.equal(multiCfg.modelViews.length, 2);
+
+    const beforeSecondCount = capturedRequests.length;
+    await runAgentTurn({
+      userText: "Check second model",
+      history: [],
+      context: sampleContext,
+      privacy: multiCfg.privacySettings,
+      modelId: "second-model",
+      callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
+      onToolBadge: () => {},
+      isCancelled: () => false,
+    });
+    const secondReq = capturedRequests[beforeSecondCount];
+    assert.equal(secondReq.body.model, "gpt-4.1-mini");
+    assert.equal(secondReq.headers.authorization, "Bearer sk-second-model-key");
+
+    const trimmedCfg = await manager.invoke(ADDON_ID, "config.set", {
+      defaultModelId: "default",
+      models: [multiCfg.models[0]],
+      privacySettings: cfg.privacySettings,
+    });
+    assert.equal(trimmedCfg.modelViews.length, 1);
+
     await manager.uninstall(ADDON_ID, true);
   } finally {
     server.closeAllConnections();

@@ -4,6 +4,7 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  promises as fsPromises,
   readFileSync,
   readdirSync,
   renameSync,
@@ -49,7 +50,11 @@ import type {
   AddonRecord,
 } from "./types";
 import { verifyAndExtractAddon } from "./extract";
-import { sha256Hex, verifyFileHashes, verifyManifestSignature } from "./verify";
+import {
+  verifyFileHashes,
+  verifyFileHashesAsync,
+  verifyManifestSignature,
+} from "./verify";
 import {
   deleteStoredPrefix,
   deleteStoredValue,
@@ -75,27 +80,6 @@ const OFFICIAL_GITHUB_PREFIX =
 export const OFFICIAL_ADDONS_CATALOG_URL =
   process.env.LOGIXZEN_ADDONS_CATALOG_URL ||
   `${OFFICIAL_GITHUB_PREFIX}catalog.json`;
-
-function resolveLocalOfficialAsset(rawUrl: string): string | null {
-  if (isPackagedApp() || !rawUrl.startsWith(OFFICIAL_GITHUB_PREFIX)) {
-    return null;
-  }
-  const fileName = rawUrl.slice(OFFICIAL_GITHUB_PREFIX.length).split("?")[0] ?? "";
-  if (!/^[a-z0-9._-]+$/i.test(fileName)) return null;
-  const repoRoot = resolve(__dirname, "../../../../../..");
-  const candidates = [
-    join(repoRoot, "packages/ai-addon/build", fileName),
-    join(repoRoot, "packages/driver-packs/dist", fileName),
-    join(repoRoot, "docs/desktop/addons", fileName),
-    join(process.cwd(), "packages/ai-addon/build", fileName),
-    join(process.cwd(), "packages/driver-packs/dist", fileName),
-    join(process.cwd(), "docs/desktop/addons", fileName),
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
 
 const nodeRequire = createRequire(__filename);
 
@@ -294,6 +278,10 @@ function downloadToFile(
 
 export class AddonManager {
   private readonly loaded = new Map<string, LoadedAddon>();
+  private readonly deferredDrivers = new Map<
+    string,
+    { manifest: AddonManifest; dir: string; record: AddonRecord }
+  >();
   private readonly ipcHandlers = new Map<
     string,
     Map<string, (payload: unknown) => Promise<unknown> | unknown>
@@ -310,20 +298,55 @@ export class AddonManager {
       if (!record.enabled) {
         continue;
       }
+      if (record.kind === "driver") {
+        try {
+          const verified = this.readSignedManifest(record);
+          this.deferredDrivers.set(record.id, {
+            manifest: verified.manifest,
+            dir: verified.dir,
+            record,
+          });
+        } catch (error) {
+          this.recordActivationFailure(record.id, error);
+        }
+        continue;
+      }
       try {
         await this.activateFromDisk(record);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        mutateAddonsState((next) => {
-          const item = next.addons.find((entry) => entry.id === record.id);
-          if (item !== undefined) {
-            item.state = "failed";
-            item.error = message;
-            item.updatedAt = new Date().toISOString();
-          }
-        });
+        this.recordActivationFailure(record.id, error);
       }
     }
+  }
+
+  public async activateDeferredDrivers(): Promise<void> {
+    const pending = Array.from(this.deferredDrivers.values());
+    for (const item of pending) {
+      if (!this.deferredDrivers.has(item.record.id)) continue;
+      if (this.loaded.has(item.record.id)) {
+        this.deferredDrivers.delete(item.record.id);
+        continue;
+      }
+      try {
+        await this.verifyAndActivateAsync(item.manifest, item.dir);
+        this.deferredDrivers.delete(item.record.id);
+      } catch (error) {
+        this.deferredDrivers.delete(item.record.id);
+        this.recordActivationFailure(item.record.id, error);
+      }
+    }
+  }
+
+  private recordActivationFailure(id: string, error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    mutateAddonsState((next) => {
+      const item = next.addons.find((entry) => entry.id === id);
+      if (item !== undefined) {
+        item.state = "failed";
+        item.error = message;
+        item.updatedAt = new Date().toISOString();
+      }
+    });
   }
 
   private sweepPendingDeletions(): void {
@@ -430,7 +453,10 @@ export class AddonManager {
     };
   }
 
-  private async activateFromDisk(record: AddonRecord): Promise<void> {
+  private readSignedManifest(record: AddonRecord): {
+    manifest: AddonManifest;
+    dir: string;
+  } {
     let activeVersion = record.version;
     const pointer = currentFile(record.id);
     if (existsSync(pointer)) {
@@ -453,15 +479,27 @@ export class AddonManager {
       appVersionString(),
     );
     verifyManifestSignature(manifest, readFileSync(sigPath));
-    verifyFileHashes(manifest, (relPath) => {
-      const target = resolve(dir, ...relPath.split("/"));
-      if (!target.startsWith(`${resolve(dir)}${sep}`) || !existsSync(target)) {
+    return { manifest, dir };
+  }
+
+  private async verifyAndActivateAsync(
+    manifest: AddonManifest,
+    dir: string,
+  ): Promise<void> {
+    const baseDir = resolve(dir);
+    await verifyFileHashesAsync(manifest, async (relPath) => {
+      const target = resolve(baseDir, ...relPath.split("/"));
+      if (!target.startsWith(`${baseDir}${sep}`) || !existsSync(target)) {
         return undefined;
       }
-      return readFileSync(target);
+      return fsPromises.readFile(target);
     });
-
     await this.activateVerified(manifest, dir);
+  }
+
+  private async activateFromDisk(record: AddonRecord): Promise<void> {
+    const { manifest, dir } = this.readSignedManifest(record);
+    await this.verifyAndActivateAsync(manifest, dir);
   }
 
   private async activateVerified(
@@ -488,18 +526,27 @@ export class AddonManager {
       version: manifest.version,
     });
 
-    mutateAddonsState((state) => {
-      const item = state.addons.find((entry) => entry.id === manifest.id);
-      if (item !== undefined) {
-        item.state = "active";
-        item.error = undefined;
-        item.updatedAt = new Date().toISOString();
-      }
-    });
+    const current = loadAddonsState().addons.find(
+      (entry) => entry.id === manifest.id,
+    );
+    if (
+      current !== undefined &&
+      (current.state !== "active" || current.error !== undefined)
+    ) {
+      mutateAddonsState((state) => {
+        const item = state.addons.find((entry) => entry.id === manifest.id);
+        if (item !== undefined) {
+          item.state = "active";
+          item.error = undefined;
+          item.updatedAt = new Date().toISOString();
+        }
+      });
+    }
   }
 
   private async deactivateLoaded(id: string): Promise<void> {
     this.ipcHandlers.delete(id);
+    this.deferredDrivers.delete(id);
     const existing = this.loaded.get(id);
     if (existing !== undefined) {
       this.loaded.delete(id);
@@ -545,7 +592,34 @@ export class AddonManager {
   }
 
   public resolveDriverModule<T>(driverAddonId: string): T {
-    const entry = this.loaded.get(driverAddonId);
+    let entry = this.loaded.get(driverAddonId);
+    if (entry === undefined) {
+      const deferred = this.deferredDrivers.get(driverAddonId);
+      if (deferred !== undefined) {
+        const baseDir = resolve(deferred.dir);
+        verifyFileHashes(deferred.manifest, (relPath) => {
+          const target = resolve(baseDir, ...relPath.split("/"));
+          if (!target.startsWith(`${baseDir}${sep}`) || !existsSync(target)) {
+            return undefined;
+          }
+          return readFileSync(target);
+        });
+        if (deferred.manifest.main !== undefined) {
+          const entryPath = resolve(baseDir, ...deferred.manifest.main.split("/"));
+          const imported = nodeRequire(entryPath) as AddonMainModule;
+          const loadedModule =
+            imported !== null && typeof imported === "object" ? imported : {};
+          entry = {
+            manifest: deferred.manifest,
+            module: loadedModule,
+            dir: deferred.dir,
+            version: deferred.manifest.version,
+          };
+          this.loaded.set(driverAddonId, entry);
+          this.deferredDrivers.delete(driverAddonId);
+        }
+      }
+    }
     if (entry === undefined) {
       throw new Error(
         `Driver add-on "${driverAddonId}" is not installed or active. Re-install this engine from Engines to install the required driver pack.`,
@@ -748,21 +822,6 @@ export class AddonManager {
     onProgress?: (progress: AddonInstallProgress) => void,
     addonIdHint?: string,
   ): Promise<AddonInstallResult> {
-    const localAsset = resolveLocalOfficialAsset(url);
-    if (localAsset !== null) {
-      const archiveBytes = readFileSync(localAsset);
-      const actualSha256 = sha256Hex(archiveBytes);
-      if (
-        expectedSha256 !== undefined &&
-        actualSha256.toLowerCase() !== expectedSha256.toLowerCase()
-      ) {
-        throw new Error(
-          `Local add-on SHA-256 mismatch (expected ${expectedSha256}, got ${actualSha256}).`,
-        );
-      }
-      return this.installFromBuffer(archiveBytes, addonIdHint, url);
-    }
-
     const tempFile = join(
       addonsStagingDir(),
       `download-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}${ADDON_ARCHIVE_EXTENSION}`,
@@ -957,17 +1016,11 @@ export class AddonManager {
     catalogUrl = OFFICIAL_ADDONS_CATALOG_URL,
   ): Promise<AddonCatalogEntry[]> {
     const validated = validateRemoteUrl(catalogUrl);
-    let parsed: unknown;
-    const localCatalog = resolveLocalOfficialAsset(catalogUrl);
-    if (localCatalog !== null && catalogUrl.endsWith("/catalog.json")) {
-      parsed = JSON.parse(readFileSync(localCatalog, "utf8")) as unknown;
-    } else {
-      const response = await fetch(validated.toString(), { cache: "no-store" });
-      if (!response.ok) {
-        throw new Error(`Catalog request failed with HTTP ${response.status}.`);
-      }
-      parsed = (await response.json()) as unknown;
+    const response = await fetch(validated.toString(), { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(`Catalog request failed with HTTP ${response.status}.`);
     }
+    const parsed = (await response.json()) as unknown;
     if (!Array.isArray(parsed)) {
       throw new Error("Invalid add-on catalog format.");
     }

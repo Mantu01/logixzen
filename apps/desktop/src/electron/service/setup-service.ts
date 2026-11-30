@@ -1,10 +1,8 @@
-import { app } from "electron";
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { addonManager } from "../addons/manager";
 import { addonDir } from "../addons/paths";
-import { ADDON_ARCHIVE_EXTENSION } from "../addons/trust";
 import type {
   BridgeResult,
   EngineCatalogEntry,
@@ -125,6 +123,18 @@ async function recordReady(optionId: EngineOptionId): Promise<void> {
   });
   await mutateInstallState((state) => {
     state.activeOptionId = optionId;
+    for (const inst of state.installations) {
+      if (inst.optionId === optionId) {
+        inst.status = "ready";
+      } else if (
+        inst.status === "ready" ||
+        inst.status === "installed" ||
+        inst.status === "activating" ||
+        inst.status === "verifying"
+      ) {
+        inst.status = "stopped";
+      }
+    }
   });
 }
 
@@ -217,22 +227,6 @@ async function ensureDriverAddon(
     }
   }
 
-  let packaged = false;
-  try {
-    packaged = Boolean(app && app.isPackaged);
-  } catch {}
-
-  if (!packaged) {
-    const devPack = join(
-      resolve(__dirname, "../../../../../packages/driver-packs/dist"),
-      `${driverAddonId}${ADDON_ARCHIVE_EXTENSION}`,
-    );
-    if (existsSync(devPack)) {
-      await addonManager.installFromFile(devPack);
-      return;
-    }
-  }
-
   try {
     const catalog = await addonManager.fetchCatalog();
     const entry = catalog.find((item) => item.id === driverAddonId);
@@ -281,10 +275,6 @@ function stagesForKind(
       return installStages(optionId);
     case "switch":
       return [{ id: "switch", label: "Switching active engine", weight: 1 }];
-    case "start":
-      return [{ id: "start", label: "Starting engine", weight: 1 }];
-    case "stop":
-      return [{ id: "stop", label: "Stopping engine", weight: 1 }];
     case "verify":
       return [{ id: "verify", label: "Testing connection", weight: 1 }];
     case "repair":
@@ -459,12 +449,17 @@ class SetupService {
       if (ok && previousOptionId === null) {
         await mutateInstallState((state) => {
           state.activeOptionId = optionId;
+          for (const inst of state.installations) {
+            if (inst.optionId !== optionId && inst.status === "ready") {
+              inst.status = "stopped";
+            }
+          }
         });
       }
       if (previousOptionId !== null && previousOptionId !== optionId) {
         try {
           await engineService.select(previousOptionId);
-          if (catalogEntry(optionId).capabilities.startStop) {
+          if (ok) {
             await updateInstallationStatus(optionId, "stopped");
           }
         } catch {}
@@ -522,7 +517,7 @@ class SetupService {
       return;
     }
 
-    if (request.kind === "switch" || request.kind === "start") {
+    if (request.kind === "switch") {
       jobManager.setStage(record, 0);
       context.updateProgress(
         { determinate: false },
@@ -533,28 +528,18 @@ class SetupService {
       await mutateInstallState((state) => {
         state.activeOptionId = optionId;
         for (const inst of state.installations) {
-          if (
-            inst.optionId !== optionId &&
-            inst.status === "ready" &&
-            catalogEntry(inst.optionId).capabilities.startStop
+          if (inst.optionId === optionId) {
+            inst.status = "ready";
+          } else if (
+            inst.status === "ready" ||
+            inst.status === "installed" ||
+            inst.status === "activating" ||
+            inst.status === "verifying"
           ) {
             inst.status = "stopped";
           }
         }
       });
-      return;
-    }
-
-    if (request.kind === "stop") {
-      jobManager.setStage(record, 0);
-      context.updateProgress(
-        { determinate: false },
-        `Stopping ${entry.displayName}`,
-      );
-      if (engineService.activeEngineId() === optionId) {
-        await engineService.stop();
-      }
-      await updateInstallationStatus(optionId, "stopped");
       return;
     }
 
@@ -593,16 +578,25 @@ class SetupService {
       }
       await uninstallDriverAddonIfPresent(optionId);
       await engineService.removePack(optionId);
+      let promotedId: EngineOptionId | undefined;
       await mutateInstallState((state) => {
         state.installations = state.installations.filter(
           (item) => item.optionId !== optionId,
         );
         if (state.activeOptionId === optionId) {
-          state.activeOptionId = state.installations.find(
-            (item) => item.status === "ready",
-          )?.optionId;
+          const next = state.installations[0];
+          state.activeOptionId = next?.optionId;
+          promotedId = next?.optionId;
+          if (next !== undefined && next.status === "stopped") {
+            next.status = "ready";
+          }
         }
       });
+      if (promotedId !== undefined) {
+        try {
+          await engineService.select(promotedId);
+        } catch {}
+      }
       return;
     }
 
@@ -765,16 +759,25 @@ class SetupService {
     }
     await engineService.removeInstance(optionId);
     await uninstallDriverAddonIfPresent(optionId);
+    let promotedId: EngineOptionId | undefined;
     await mutateInstallState((state) => {
       state.installations = state.installations.filter(
         (item) => item.optionId !== optionId,
       );
       if (state.activeOptionId === optionId) {
-        state.activeOptionId = state.installations.find(
-          (item) => item.status === "ready",
-        )?.optionId;
+        const next = state.installations[0];
+        state.activeOptionId = next?.optionId;
+        promotedId = next?.optionId;
+        if (next !== undefined && next.status === "stopped") {
+          next.status = "ready";
+        }
       }
     });
+    if (promotedId !== undefined) {
+      try {
+        await engineService.select(promotedId);
+      } catch {}
+    }
     return { ok: true, data: undefined };
   }
 

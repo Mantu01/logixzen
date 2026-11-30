@@ -118,12 +118,6 @@ export function registerIpcHandlers(ipc: IpcMain): void {
   optionHandler("setup:switch", (optionId) =>
     setupService.startJob({ optionId, kind: "switch" }),
   );
-  optionHandler("engine:start", (optionId) =>
-    setupService.startJob({ optionId, kind: "start" }),
-  );
-  optionHandler("engine:stop", (optionId) =>
-    setupService.startJob({ optionId, kind: "stop" }),
-  );
   optionHandler("setup:repair", (optionId) =>
     setupService.startJob({ optionId, kind: "repair" }),
   );

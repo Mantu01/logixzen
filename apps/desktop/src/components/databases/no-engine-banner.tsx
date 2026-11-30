@@ -21,7 +21,7 @@ export function NoEngineBanner(): React.ReactElement | null {
       <div className="flex min-w-0 items-center gap-2 text-foreground">
         <AlertTriangle className="size-3.5 shrink-0 text-warning" />
         <span>
-          No SQL engine installed — open Databases or Engine Setup to install
+          No SQL engine installed — open Engines or Engine Setup to install
           SQLite, PostgreSQL, MySQL, or SQL Server.
         </span>
       </div>
@@ -32,7 +32,7 @@ export function NoEngineBanner(): React.ReactElement | null {
           size="sm"
           className="h-6 border-border px-2 text-[11px]"
         >
-          <Link href="/databases">Databases</Link>
+          <Link href="/engines">Engines</Link>
         </Button>
         <Button asChild size="sm" className="h-6 px-2 text-[11px]">
           <Link href="/setup">Engine Setup</Link>

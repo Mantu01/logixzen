@@ -58,8 +58,6 @@ const JOB_KINDS: JobKind[] = [
   "uninstall",
   "verify",
   "switch",
-  "start",
-  "stop",
   "backup",
   "restore",
   "repair",

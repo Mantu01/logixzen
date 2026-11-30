@@ -56,10 +56,6 @@ const api: DesktopApi = {
     writeText: (filePath, content) =>
       ipcRenderer.invoke("files:write-text", filePath, content),
   },
-  engine: {
-    start: (optionId) => ipcRenderer.invoke("engine:start", optionId),
-    stop: (optionId) => ipcRenderer.invoke("engine:stop", optionId),
-  },
   setup: {
     snapshot: () => ipcRenderer.invoke("setup:snapshot"),
     catalog: () => ipcRenderer.invoke("setup:catalog"),

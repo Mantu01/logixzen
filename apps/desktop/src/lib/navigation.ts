@@ -5,6 +5,7 @@ import {
   GraduationCap,
   Import,
   Network,
+  Server,
   Settings,
   Terminal,
 } from "lucide-react";
@@ -51,7 +52,7 @@ export function getSubjectNavGroups(subjectId: SubjectId): NavGroup[] {
       activeMatch: "/databases",
       label: "Databases",
       shortcut: "Ctrl+Shift+D",
-      description: "Install, start, stop and verify database engines",
+      description: "Browse created databases, tables and live row data",
       icon: Database,
     });
   }
@@ -63,6 +64,16 @@ export function getSubjectNavGroups(subjectId: SubjectId): NavGroup[] {
       shortcut: "Ctrl+4",
       description: "Inspect tables, foreign keys and ER diagrams",
       icon: Network,
+    });
+  }
+  if (subject.features.engines) {
+    subjectItems.push({
+      href: "/engines",
+      activeMatch: "/engines",
+      label: "Engines",
+      shortcut: "Ctrl+Shift+E",
+      description: "Install, start, stop and verify database engines",
+      icon: Server,
     });
   }
   if (subject.features.dataHub) {

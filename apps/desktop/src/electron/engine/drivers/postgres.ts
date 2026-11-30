@@ -421,8 +421,19 @@ export class PostgresDriver implements EngineDriver {
       for (const statement of statements) {
         const stmtStart = performance.now();
         if (allowControl) {
-          const useTarget =
-            parseConnectStatement(statement) ?? parseUseStatement(statement);
+          const invalidUse = parseUseStatement(statement);
+          if (invalidUse !== null) {
+            results.push(
+              emptyResult(
+                results.length,
+                stmtStart,
+                `PostgreSQL does not support USE. Use \\c ${invalidUse} or \\connect ${invalidUse}.`,
+              ),
+            );
+            continue;
+          }
+
+          const useTarget = parseConnectStatement(statement);
           if (useTarget !== null) {
             try {
               await this.useDatabase(useTarget);
@@ -452,40 +463,35 @@ export class PostgresDriver implements EngineDriver {
           const created = parseCreateDatabase(statement);
           if (created !== null && this.admin !== null) {
             try {
+              if (created.ifClause) {
+                throw new Error(
+                  `syntax error at or near "NOT": PostgreSQL does not support CREATE DATABASE IF NOT EXISTS. Use CREATE DATABASE ${created.name}.`,
+                );
+              }
               const dbName = normalizeDbName(created.name);
               const exists = await this.admin.query(
                 "SELECT 1 FROM pg_database WHERE datname = $1",
                 [dbName],
               );
               if (exists.rows.length > 0) {
-                if (!created.ifClause) {
-                  throw new Error(`Database "${dbName}" already exists.`);
-                }
-                results.push(
-                  emptyResult(
-                    results.length,
-                    stmtStart,
-                    undefined,
-                    `Database "${dbName}" already exists.`,
-                  ),
-                );
-              } else {
-                await this.admin.query(`CREATE DATABASE "${dbName}"`);
-                if (this.session === null) {
-                  await this.useDatabase(dbName);
-                  if (this.session !== null) {
-                    currentClient = this.session;
-                  }
-                }
-                results.push(
-                  emptyResult(
-                    results.length,
-                    stmtStart,
-                    undefined,
-                    `Database "${dbName}" created.`,
-                  ),
-                );
+                throw new Error(`Database "${dbName}" already exists.`);
               }
+              const suffix = created.tail.length > 0 ? ` ${created.tail}` : "";
+              await this.admin.query(`CREATE DATABASE "${dbName}"${suffix}`);
+              if (this.session === null) {
+                await this.useDatabase(dbName);
+                if (this.session !== null) {
+                  currentClient = this.session;
+                }
+              }
+              results.push(
+                emptyResult(
+                  results.length,
+                  stmtStart,
+                  undefined,
+                  `Database "${dbName}" created.`,
+                ),
+              );
             } catch (error) {
               results.push(
                 emptyResult(
@@ -509,10 +515,11 @@ export class PostgresDriver implements EngineDriver {
                 await this.closeSession();
                 currentClient = this.admin;
               }
+              const suffix = dropped.tail.length > 0 ? ` ${dropped.tail}` : "";
               await this.admin.query(
-                dropped.ifClause
+                (dropped.ifClause
                   ? `DROP DATABASE IF EXISTS "${dbName}"`
-                  : `DROP DATABASE "${dbName}"`,
+                  : `DROP DATABASE "${dbName}"`) + suffix,
               );
               results.push(
                 emptyResult(

@@ -8,7 +8,6 @@ import {
   Info,
   Monitor,
   Moon,
-  Package,
   Palette,
   SlidersHorizontal,
   Sparkles,
@@ -47,9 +46,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@logixzen/ui/components/ui/toggle-group";
-import { AddonSlot } from "@/components/addons/addon-slot";
-import { AddonsTab } from "@/app/settings/addons-tab";
-import { OptionalAddonsSection } from "@/components/addons/optional-addons-section";
+import { AiAssistantSettings } from "@/components/addons/ai-assistant-settings";
 import { useDesktopBridge } from "@/hooks/use-desktop-bridge";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePackStore } from "@/stores/usePackStore";
@@ -70,18 +67,12 @@ const THEME_OPTIONS: Array<{
 
 type SettingsTabValue =
   | "appearance"
-  | "addons"
   | "assistant"
   | "engines"
   | "about";
 
 function normalizeTabParam(raw: string | null): SettingsTabValue {
-  if (
-    raw === "addons" ||
-    raw === "assistant" ||
-    raw === "engines" ||
-    raw === "about"
-  ) {
+  if (raw === "assistant" || raw === "engines" || raw === "about") {
     return raw;
   }
   return "appearance";
@@ -155,10 +146,6 @@ function SettingsContent(): React.ReactElement {
             <TabsTrigger value="assistant">
               <Sparkles data-icon="inline-start" />
               AI Assistant
-            </TabsTrigger>
-            <TabsTrigger value="addons">
-              <Package data-icon="inline-start" />
-              Add-ons
             </TabsTrigger>
             <TabsTrigger value="engines">
               <Database data-icon="inline-start" />
@@ -291,15 +278,8 @@ function SettingsContent(): React.ReactElement {
             </Card>
           </TabsContent>
 
-          <TabsContent value="addons">
-            <AddonsTab />
-          </TabsContent>
-
           <TabsContent value="assistant" className="flex flex-col gap-4">
-            <AddonSlot
-              name="settings.sections"
-              fallback={<OptionalAddonsSection />}
-            />
+            <AiAssistantSettings />
           </TabsContent>
 
           <TabsContent value="engines" className="flex flex-col gap-4">
@@ -324,7 +304,7 @@ function SettingsContent(): React.ReactElement {
                       <FieldDescription>{activeEngineName}</FieldDescription>
                     </FieldContent>
                     <Button asChild size="sm" variant="outline">
-                      <Link href="/databases">Manage Engines</Link>
+                      <Link href="/engines">Manage Engines</Link>
                     </Button>
                   </Field>
                   <Separator />

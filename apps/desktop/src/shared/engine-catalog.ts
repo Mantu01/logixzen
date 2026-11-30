@@ -40,7 +40,6 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     restart: "never",
     recommended: true,
     capabilities: {
-      startStop: false,
       backup: true,
       portConfig: false,
       introspection: true,
@@ -74,7 +73,6 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     restart: "never",
     recommended: false,
     capabilities: {
-      startStop: true,
       backup: true,
       portConfig: true,
       introspection: true,
@@ -108,7 +106,6 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     restart: "never",
     recommended: false,
     capabilities: {
-      startStop: true,
       backup: true,
       portConfig: true,
       introspection: true,
@@ -140,7 +137,6 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     restart: "never",
     recommended: false,
     capabilities: {
-      startStop: true,
       backup: true,
       portConfig: false,
       introspection: true,

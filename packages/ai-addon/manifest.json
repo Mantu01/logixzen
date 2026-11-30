@@ -1,8 +1,8 @@
 {
   "id": "com.logixzen.ai-assistant",
   "name": "AI Assistant",
-  "description": "Contextual SQL assistant add-on with minimum-token tool-calling agent, encrypted API key storage, and OpenAI Base URL support.",
-  "version": "1.0.0",
+  "description": "Contextual SQL assistant add-on with multi-model profiles, Markdown output, encrypted API key storage, and OpenAI Base URL support.",
+  "version": "1.1.0",
   "apiVersion": 1,
   "minAppVersion": "0.1.0",
   "kind": "feature",

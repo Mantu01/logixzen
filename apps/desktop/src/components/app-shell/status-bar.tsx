@@ -92,15 +92,15 @@ export function StatusBar(): React.ReactElement {
             <Tooltip>
               <TooltipTrigger asChild>
                 <Link
-                  href="/databases"
+                  href="/engines"
                   className="flex items-center gap-1 border-l border-border pl-3 text-destructive hover:underline"
                 >
                   <AlertTriangle className="size-2.5" />
-                  Repair in Databases
+                  Repair in Engines
                 </Link>
               </TooltipTrigger>
               <TooltipContent side="top">
-                Open Databases to diagnose and repair engine connection
+                Open Engines to diagnose and repair engine connection
               </TooltipContent>
             </Tooltip>
           ) : null}
@@ -126,7 +126,7 @@ export function StatusBar(): React.ReactElement {
             <Tooltip>
               <TooltipTrigger asChild>
                 <Link
-                  href="/databases"
+                  href="/engines"
                   className="flex min-w-0 items-center gap-1.5 border-l border-border pl-3 text-primary hover:underline"
                 >
                   <Loader2 className="size-2.5 shrink-0 animate-spin" />

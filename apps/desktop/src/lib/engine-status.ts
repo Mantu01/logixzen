@@ -7,7 +7,7 @@ const STATUS_LABELS: Record<LifecycleStatus, string> = {
   installing: "Installing",
   installed: "Installed",
   verifying: "Verifying",
-  ready: "Ready",
+  ready: "Running",
   stopped: "Stopped",
   "needs-repair": "Needs repair",
   uninstalling: "Uninstalling",

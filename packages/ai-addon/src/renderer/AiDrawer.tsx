@@ -12,6 +12,7 @@ import type {
   ChatTurnResponse,
 } from "../shared/types";
 import { getAddonHost, invokeAi } from "./host";
+import { MarkdownMessage } from "./markdown";
 
 interface ThreadItem {
   id: string;
@@ -82,42 +83,6 @@ function chipsForPage(context: AssistantPageContext): QuickChip[] {
   }
 }
 
-interface MessageSegment {
-  kind: "text" | "code";
-  content: string;
-  lang: string;
-}
-
-function parseMessageSegments(raw: string): MessageSegment[] {
-  const segments: MessageSegment[] = [];
-  const regex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(raw)) !== null) {
-    if (match.index > lastIndex) {
-      const text = raw.slice(lastIndex, match.index).trim();
-      if (text.length > 0) {
-        segments.push({ kind: "text", content: text, lang: "" });
-      }
-    }
-    segments.push({
-      kind: "code",
-      content: (match[2] ?? "").trim(),
-      lang: (match[1] ?? "sql").toLowerCase() || "sql",
-    });
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (lastIndex < raw.length) {
-    const tail = raw.slice(lastIndex).trim();
-    if (tail.length > 0) {
-      segments.push({ kind: "text", content: tail, lang: "" });
-    }
-  }
-  return segments;
-}
-
 export function AiDrawer({
   context,
 }: {
@@ -130,20 +95,22 @@ export function AiDrawer({
     Label,
     Select,
     SelectContent,
+    SelectGroup,
     SelectItem,
     SelectTrigger,
     SelectValue,
     Textarea,
   } = getAddonHost().ui;
+  const GroupComp = SelectGroup ?? React.Fragment;
 
   const [config, setConfig] = useState<AiConfigView | null>(null);
-  const [input, setInput] = useState("");
+  const [selectedModelId, setSelectedModelId] = useState<string>("");
   const [thread, setThread] = useState<ThreadItem[]>([]);
   const [agentHistory, setAgentHistory] = useState<AgentMessage[]>([]);
-  const [liveTools, setLiveTools] = useState<string[]>([]);
+  const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
+  const [liveTools, setLiveTools] = useState<string[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-
   const [setupProvider, setSetupProvider] = useState<AiProvider>("openai");
   const [setupModel, setSetupModel] = useState(PROVIDER_DEFAULTS.openai);
   const [setupBaseUrl, setSetupBaseUrl] = useState("");
@@ -154,33 +121,53 @@ export function AiDrawer({
   const cancelledRef = useRef(false);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
-  const onClose = context.onClose;
   useEffect(() => {
-    void invokeAi<AiConfigView>("config.get")
-      .then((res) => {
-        setConfig(res);
-        setSetupProvider(res.provider);
-        setSetupModel(res.model || PROVIDER_DEFAULTS[res.provider]);
-        setSetupBaseUrl(res.baseUrl ?? "");
-      })
-      .catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape" && context.open) {
-        onClose();
-      }
+    let active = true;
+    const syncConfig = (): void => {
+      void invokeAi<AiConfigView>("config.get")
+        .then((res) => {
+          if (!active) return;
+          setConfig(res);
+          setSetupProvider(res.provider);
+          setSetupModel(res.model || PROVIDER_DEFAULTS[res.provider]);
+          setSetupBaseUrl(res.baseUrl ?? "");
+          const preferred =
+            context.selectedModelId &&
+            res.modelViews.some((m) => m.id === context.selectedModelId)
+              ? context.selectedModelId
+              : "";
+          const fallbackId = res.defaultModelId || res.modelViews[0]?.id || "";
+          setSelectedModelId((prev) =>
+            preferred ||
+            (prev && res.modelViews.some((m) => m.id === prev) ? prev : fallbackId),
+          );
+        })
+        .catch(() => {});
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [context.open, onClose]);
+    syncConfig();
+    const onModelChanged = (): void => syncConfig();
+    window.addEventListener("logixzen:ai-model-changed", onModelChanged);
+    return () => {
+      active = false;
+      window.removeEventListener("logixzen:ai-model-changed", onModelChanged);
+    };
+  }, [context.open, context.selectedModelId]);
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [thread.length, liveTools.length]);
 
   const chips = useMemo(() => chipsForPage(context), [context]);
+
+  const activeProfile = useMemo(() => {
+    if (!config || config.modelViews.length === 0) return null;
+    return (
+      config.modelViews.find((item) => item.id === selectedModelId) ??
+      config.modelViews.find((item) => item.id === config.defaultModelId) ??
+      config.modelViews[0] ??
+      null
+    );
+  }, [config, selectedModelId]);
 
   const insertHandler =
     context.page === "editor"
@@ -194,15 +181,41 @@ export function AiDrawer({
     setSavingSetup(true);
     setSetupError(null);
     try {
+      const targetId = activeProfile?.id ?? config?.defaultModelId ?? "default";
       if (setupKey.trim().length > 0) {
         await invokeAi<{ hasKey: boolean }>("key.set", {
           apiKey: setupKey.trim(),
+          modelId: targetId,
         });
       }
+      const nextModel = setupModel.trim() || PROVIDER_DEFAULTS[setupProvider];
+      const existingModels = config?.models ?? [];
+      const hasExisting = existingModels.some((m) => m.id === targetId);
+      const nextModels = hasExisting
+        ? existingModels.map((m) =>
+            m.id === targetId
+              ? {
+                  ...m,
+                  name: nextModel,
+                  provider: setupProvider,
+                  model: nextModel,
+                  baseUrl: setupBaseUrl.trim() || null,
+                }
+              : m,
+          )
+        : [
+            ...existingModels,
+            {
+              id: targetId,
+              name: nextModel,
+              provider: setupProvider,
+              model: nextModel,
+              baseUrl: setupBaseUrl.trim() || null,
+            },
+          ];
       const saved = await invokeAi<AiConfigView>("config.set", {
-        provider: setupProvider,
-        model: setupModel.trim() || PROVIDER_DEFAULTS[setupProvider],
-        baseUrl: setupBaseUrl.trim() || null,
+        defaultModelId: targetId,
+        models: nextModels,
         privacySettings: config?.privacySettings ?? {
           sendSchemaOnly: true,
           sendHistory: true,
@@ -210,6 +223,7 @@ export function AiDrawer({
         },
       });
       setConfig(saved);
+      setSelectedModelId(saved.defaultModelId || targetId);
       setSetupKey("");
     } catch (error) {
       setSetupError(error instanceof Error ? error.message : String(error));
@@ -239,12 +253,18 @@ export function AiDrawer({
     ]);
 
     const usedTools: string[] = [];
+    const chosenId =
+      context.selectedModelId ||
+      activeProfile?.id ||
+      (currentConfig.defaultModelId || undefined);
+
     try {
       const reply = await runAgentTurn({
         userText: trimmed,
         history: agentHistory,
         context,
         privacy: currentConfig.privacySettings,
+        modelId: chosenId,
         callMainTurn: (req: ChatTurnRequest) =>
           invokeAi<ChatTurnResponse>("chat.turn", req),
         onToolBadge: (label) => {
@@ -279,11 +299,15 @@ export function AiDrawer({
 
   const contextTag = `${context.page.charAt(0).toUpperCase()}${context.page.slice(1)} · ${context.dialect.toUpperCase()}`;
 
+  const effectiveBaseUrl = activeProfile?.baseUrl ?? config?.baseUrl;
+  const effectiveHasKey = activeProfile?.hasKey ?? config?.hasKey ?? false;
   const isLocalCustom =
-    config?.baseUrl !== null &&
-    config?.baseUrl !== undefined &&
-    /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(config.baseUrl);
-  const readyToChat = config === null || config.hasKey || isLocalCustom;
+    effectiveBaseUrl !== null &&
+    effectiveBaseUrl !== undefined &&
+    /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(effectiveBaseUrl);
+  const hasModels = (config?.modelViews.length ?? 0) > 0;
+  const readyToChat =
+    config === null || (hasModels && (effectiveHasKey || isLocalCustom));
 
   const openAssistantSettings = (): void => {
     window.dispatchEvent(
@@ -339,13 +363,15 @@ export function AiDrawer({
           onSubmit={(e) => void saveQuickSetup(e)}
           className="flex flex-1 flex-col gap-3 overflow-y-auto p-4"
         >
-          <div className="space-y-1">
+          <div className="flex flex-col gap-1">
             <p className="text-[12.5px] font-semibold text-foreground">
-              Connect an OpenAI-compatible model
+              {activeProfile
+                ? `Configure credentials for ${activeProfile.name}`
+                : "Connect an AI model"}
             </p>
             <p className="text-[11px] leading-relaxed text-muted">
               Enter your API key and optional Base URL to start right away. Keys
-              stay in your OS keychain.
+              stay encrypted in your OS keychain.
             </p>
           </div>
 
@@ -368,10 +394,12 @@ export function AiDrawer({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="openai">OpenAI</SelectItem>
-                <SelectItem value="custom">OpenAI-compatible Base URL</SelectItem>
-                <SelectItem value="openrouter">OpenRouter</SelectItem>
-                <SelectItem value="anthropic">Anthropic</SelectItem>
+                <GroupComp>
+                  <SelectItem value="openai">OpenAI</SelectItem>
+                  <SelectItem value="custom">OpenAI-compatible Base URL</SelectItem>
+                  <SelectItem value="openrouter">OpenRouter</SelectItem>
+                  <SelectItem value="anthropic">Anthropic</SelectItem>
+                </GroupComp>
               </SelectContent>
             </Select>
           </div>
@@ -385,60 +413,51 @@ export function AiDrawer({
               onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                 setSetupModel(e.target.value)
               }
+              className="font-mono text-[12px]"
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="drawer-base-url">Base URL (optional)</Label>
+            <Label htmlFor="drawer-baseurl">
+              Base URL{" "}
+              <span className="font-normal text-muted-dim">
+                {setupProvider === "custom" ? "(required)" : "(optional)"}
+              </span>
+            </Label>
             <Input
-              id="drawer-base-url"
+              id="drawer-baseurl"
               value={setupBaseUrl}
-              placeholder={
-                setupProvider === "custom"
-                  ? "http://localhost:11434/v1"
-                  : "https://api.openai.com/v1"
-              }
+              placeholder="http://localhost:11434/v1/chat/completions"
               onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                 setSetupBaseUrl(e.target.value)
               }
+              className="font-mono text-[12px]"
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="drawer-api-key">API Key</Label>
+            <Label htmlFor="drawer-apikey">API Key</Label>
             <Input
-              id="drawer-api-key"
+              id="drawer-apikey"
               type="password"
-              autoComplete="off"
               value={setupKey}
-              placeholder={
-                /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(setupBaseUrl)
-                  ? "Optional for localhost"
-                  : "sk-..."
-              }
+              placeholder="sk-... (leave empty for local server)"
               onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                 setSetupKey(e.target.value)
               }
+              className="font-mono text-[12px]"
             />
           </div>
 
           {setupError !== null ? (
-            <p className="border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 font-mono text-[10.5px] text-destructive">
+            <p className="border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
               {setupError}
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button
-              type="submit"
-              size="sm"
-              disabled={
-                savingSetup ||
-                (setupKey.trim().length === 0 &&
-                  !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(setupBaseUrl))
-              }
-            >
-              {savingSetup ? "Saving…" : "Save & Connect"}
+          <div className="flex items-center gap-2 pt-1">
+            <Button type="submit" size="sm" disabled={savingSetup}>
+              {savingSetup ? "Saving…" : "Save & Open Chat"}
             </Button>
             <Button
               type="button"
@@ -446,7 +465,7 @@ export function AiDrawer({
               size="sm"
               onClick={openAssistantSettings}
             >
-              Full settings
+              Manage models
             </Button>
           </div>
         </form>
@@ -501,47 +520,23 @@ export function AiDrawer({
                       </div>
                     ) : null}
 
-                    {parseMessageSegments(item.text).map((seg, idx) =>
-                      seg.kind === "code" ? (
-                        <div key={idx} className="my-1.5">
-                          <pre className="lzx-ai-pre">{seg.content}</pre>
-                          <div className="flex items-center gap-1.5 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(seg.content);
-                                setCopiedKey(`${item.id}-${idx}`);
-                                window.setTimeout(() => setCopiedKey(null), 1200);
-                              }}
-                              className="border border-border bg-surface-alt px-2 py-0.5 font-mono text-[10px] text-muted hover:text-foreground"
-                            >
-                              {copiedKey === `${item.id}-${idx}`
-                                ? "Copied"
-                                : "Copy"}
-                            </button>
-                            {insertHandler !== undefined &&
-                            (seg.lang === "sql" ||
-                              seg.lang === context.dialect ||
-                              seg.lang === "tsql" ||
-                              seg.lang === "postgresql") ? (
-                              <button
-                                type="button"
-                                onClick={() => insertHandler(seg.content)}
-                                className="border border-primary/50 bg-primary/10 px-2 py-0.5 font-mono text-[10px] text-primary hover:bg-primary/20"
-                              >
-                                Insert into editor
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
-                      ) : (
-                        <p
-                          key={idx}
-                          className="whitespace-pre-wrap leading-relaxed"
-                        >
-                          {seg.content}
-                        </p>
-                      ),
+                    {item.role === "assistant" ? (
+                      <MarkdownMessage
+                        text={item.text}
+                        messageId={item.id}
+                        dialect={context.dialect}
+                        copiedKey={copiedKey}
+                        onCopyCode={(key, content) => {
+                          void navigator.clipboard.writeText(content);
+                          setCopiedKey(key);
+                          window.setTimeout(() => setCopiedKey(null), 1200);
+                        }}
+                        onInsertSql={insertHandler}
+                      />
+                    ) : (
+                      <p className="whitespace-pre-wrap leading-relaxed">
+                        {item.text}
+                      </p>
                     )}
                   </div>
                 ))}
@@ -592,9 +587,38 @@ export function AiDrawer({
               }}
             />
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-mono text-[10px] text-muted-dim">
-                {config?.model || "Default model"}
-              </span>
+              {!context.hideModelPicker && config && config.modelViews.length > 0 ? (
+                <Select
+                  value={activeProfile?.id ?? selectedModelId}
+                  onValueChange={(nextId: string) => setSelectedModelId(nextId)}
+                  disabled={running}
+                >
+                  <SelectTrigger
+                    aria-label="Select AI model"
+                    className="h-6 max-w-48 border-border bg-surface-alt px-2 font-mono text-[10.5px]"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    <GroupComp>
+                      {config.modelViews.map((entry) => (
+                        <SelectItem
+                          key={entry.id}
+                          value={entry.id}
+                          className="font-mono text-[11px]"
+                        >
+                          {entry.name || entry.model}
+                          {entry.isDefault ? " (Default)" : ""}
+                        </SelectItem>
+                      ))}
+                    </GroupComp>
+                  </SelectContent>
+                </Select>
+              ) : (
+                <span className="truncate font-mono text-[10px] text-muted-dim">
+                  {activeProfile?.name || config?.model || "Default model"}
+                </span>
+              )}
               {running ? (
                 <Button
                   type="button"

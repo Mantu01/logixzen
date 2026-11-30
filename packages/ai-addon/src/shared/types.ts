@@ -6,15 +6,31 @@ export interface PrivacySettings {
   sendProgress: boolean;
 }
 
+export interface AiModelProfile {
+  id: string;
+  name: string;
+  provider: AiProvider;
+  model: string;
+  baseUrl: string | null;
+}
+
+export interface AiModelProfileView extends AiModelProfile {
+  hasKey: boolean;
+  isDefault: boolean;
+}
+
 export interface AiConfig {
   provider: AiProvider;
   model: string;
   baseUrl: string | null;
+  defaultModelId: string;
+  models: AiModelProfile[];
   privacySettings: PrivacySettings;
 }
 
 export interface AiConfigView extends AiConfig {
   hasKey: boolean;
+  modelViews: AiModelProfileView[];
 }
 
 export interface AgentToolParameterSchema {
@@ -49,6 +65,7 @@ export interface ChatTurnRequest {
   tools: AgentToolDefinition[];
   useTools: boolean;
   maxTokens?: number;
+  modelId?: string;
 }
 
 export type ChatTurnResponse =

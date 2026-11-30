@@ -359,14 +359,14 @@ function SetupContent(): React.ReactElement {
   useEffect(() => {
     if (step !== "done") return;
     const timer = window.setTimeout(() => {
-      router.push("/databases");
+      router.push("/engines");
     }, 1400);
     return () => window.clearTimeout(timer);
   }, [step, router]);
 
   const resetToSelect = (): void => {
     if (directEngineMode) {
-      router.push("/databases");
+      router.push("/engines");
       return;
     }
     setStep("select");
@@ -385,7 +385,7 @@ function SetupContent(): React.ReactElement {
       title="Engine setup"
       subtitle="Choose and install the SQL engines you want to use"
       showBack
-      breadcrumbs={[{ label: "Databases", href: "/databases" }, { label: "Setup" }]}
+      breadcrumbs={[{ label: "Engines", href: "/engines" }, { label: "Setup" }]}
     >
       <div className="mx-auto w-full max-w-4xl px-4 py-4 text-[12px]">
         <StepBar step={step} />
@@ -440,7 +440,7 @@ function SetupContent(): React.ReactElement {
                               size="sm"
                               className="h-6 px-2 text-[11px] text-muted-dim hover:text-foreground"
                             >
-                              <Link href="/databases">Manage</Link>
+                              <Link href="/engines">Manage</Link>
                             </Button>
                             <Button
                               type="button"
@@ -679,19 +679,19 @@ function SetupContent(): React.ReactElement {
                       className="h-7 gap-1.5 px-2 text-[11px] text-muted-dim hover:text-foreground"
                       onClick={() => {
                         if (directEngineMode) {
-                          router.push("/databases");
+                          router.push("/engines");
                         } else {
                           setStep("select");
                         }
                       }}
                     >
                       <ArrowLeft className="size-3" />
-                      {directEngineMode ? "Back to Databases" : "Back"}
+                      {directEngineMode ? "Back to Engines" : "Back"}
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
                     {directEngineMode
-                      ? "Return to Databases page"
+                      ? "Return to Engines page"
                       : "Choose another engine"}
                   </TooltipContent>
                 </Tooltip>
@@ -892,7 +892,7 @@ function SetupContent(): React.ReactElement {
                   size="sm"
                   className="h-7 border-border px-2.5 text-[11px]"
                 >
-                  <Link href="/databases">Manage engines</Link>
+                  <Link href="/engines">Manage engines</Link>
                 </Button>
                 <Button
                   type="button"
@@ -1005,7 +1005,6 @@ function EngineDetails({
   const download = downloadBytesFor(entry, snapshot);
   const status = statusLabel(record);
   const capabilities = [
-    entry.capabilities.startStop && "Start / Stop",
     entry.capabilities.backup && "Backup",
     entry.capabilities.portConfig && "Port config",
     entry.capabilities.introspection && "Schema introspection",

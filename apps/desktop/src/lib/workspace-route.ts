@@ -4,6 +4,7 @@ export const DEFAULT_APP_ROUTE = "/playground";
 const RESTORABLE_PREFIXES = [
   "/playground",
   "/databases",
+  "/engines",
   "/schema",
   "/import",
   "/learn",

@@ -4,10 +4,8 @@ import {
   ArrowRightLeft,
   HardDrive,
   Info,
-  Play,
   RefreshCw,
   ShieldAlert,
-  Square,
   Trash2,
 } from "lucide-react";
 import type {
@@ -37,10 +35,6 @@ interface InstalledEnginesTableProps {
   onRefreshStorage: () => Promise<void>;
   onSwitch: (optionId: EngineOptionId) => Promise<void>;
   onVerify: (optionId: EngineOptionId) => Promise<void>;
-  onStartStop: (
-    optionId: EngineOptionId,
-    action: "start" | "stop",
-  ) => Promise<void>;
   onOpenUninstallConfirm: (record: InstallationRecord) => void;
   onOpenDeleteDataConfirm: (record: InstallationRecord) => void;
   onOpenDetails: (record: InstallationRecord) => void;
@@ -58,10 +52,8 @@ function EngineRowActions({
   record,
   displayName,
   isActive,
-  supportsStartStop,
   isActionExecuting,
   onSwitch,
-  onStartStop,
   onVerify,
   onOpenDetails,
   onOpenUninstallConfirm,
@@ -70,24 +62,22 @@ function EngineRowActions({
   record: InstallationRecord;
   displayName: string;
   isActive: boolean;
-  supportsStartStop: boolean;
   isActionExecuting: boolean;
   onSwitch: (optionId: EngineOptionId) => Promise<void>;
-  onStartStop: (
-    optionId: EngineOptionId,
-    action: "start" | "stop",
-  ) => Promise<void>;
   onVerify: (optionId: EngineOptionId) => Promise<void>;
   onOpenDetails: (record: InstallationRecord) => void;
   onOpenUninstallConfirm: (record: InstallationRecord) => void;
   onOpenDeleteDataConfirm: (record: InstallationRecord) => void;
 }): React.ReactElement {
-  const isReady = record.status === "ready";
-  const isStopped = record.status === "stopped";
+  const canSwitch =
+    !isActive &&
+    (record.status === "ready" ||
+      record.status === "stopped" ||
+      record.status === "installed");
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
-      {!isActive && isReady ? (
+      {canSwitch ? (
         <Button
           type="button"
           variant="outline"
@@ -99,34 +89,6 @@ function EngineRowActions({
           <ArrowRightLeft data-icon="inline-start" />
           Switch
         </Button>
-      ) : null}
-
-      {supportsStartStop ? (
-        isStopped ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void onStartStop(record.optionId, "start")}
-            disabled={isActionExecuting}
-            className="h-6 border-border px-1.5 text-[10.5px]"
-          >
-            <Play data-icon="inline-start" />
-            Start
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void onStartStop(record.optionId, "stop")}
-            disabled={isActionExecuting}
-            className="h-6 border-border px-1.5 text-[10.5px]"
-          >
-            <Square data-icon="inline-start" />
-            Stop
-          </Button>
-        )
       ) : null}
 
       <Button
@@ -203,7 +165,6 @@ export function InstalledEnginesTable({
   onRefreshStorage,
   onSwitch,
   onVerify,
-  onStartStop,
   onOpenUninstallConfirm,
   onOpenDeleteDataConfirm,
   onOpenDetails,
@@ -236,7 +197,6 @@ export function InstalledEnginesTable({
           const displayName = entry?.displayName ?? record.optionId;
           const isActive = record.optionId === activeOptionId;
           const storage = storageUsage[record.optionId];
-          const supportsStartStop = entry?.capabilities.startStop ?? false;
           const targetText =
             record.port !== undefined
               ? `127.0.0.1:${record.port}`
@@ -296,10 +256,8 @@ export function InstalledEnginesTable({
                 record={record}
                 displayName={displayName}
                 isActive={isActive}
-                supportsStartStop={supportsStartStop}
                 isActionExecuting={isActionExecuting}
                 onSwitch={onSwitch}
-                onStartStop={onStartStop}
                 onVerify={onVerify}
                 onOpenDetails={onOpenDetails}
                 onOpenUninstallConfirm={onOpenUninstallConfirm}
@@ -328,7 +286,6 @@ export function InstalledEnginesTable({
               const displayName = entry?.displayName ?? record.optionId;
               const isActive = record.optionId === activeOptionId;
               const storage = storageUsage[record.optionId];
-              const supportsStartStop = entry?.capabilities.startStop ?? false;
               const targetText =
                 record.port !== undefined
                   ? `127.0.0.1:${record.port}`
@@ -414,10 +371,8 @@ export function InstalledEnginesTable({
                       record={record}
                       displayName={displayName}
                       isActive={isActive}
-                      supportsStartStop={supportsStartStop}
                       isActionExecuting={isActionExecuting}
                       onSwitch={onSwitch}
-                      onStartStop={onStartStop}
                       onVerify={onVerify}
                       onOpenDetails={onOpenDetails}
                       onOpenUninstallConfirm={onOpenUninstallConfirm}

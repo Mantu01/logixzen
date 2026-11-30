@@ -1,6 +1,11 @@
 import * as React from "react";
 import { useEffect, useState } from "react";
-import type { AiConfigView, AiProvider } from "../shared/types";
+import type {
+  AiConfigView,
+  AiModelProfile,
+  AiModelProfileView,
+  AiProvider,
+} from "../shared/types";
 import { getAddonHost, invokeAi } from "./host";
 
 const PROVIDER_DEFAULTS: Record<AiProvider, string> = {
@@ -14,6 +19,27 @@ const EMPTY_CONFIG: AiConfigView = {
   provider: "openai",
   model: PROVIDER_DEFAULTS.openai,
   baseUrl: null,
+  defaultModelId: "default",
+  models: [
+    {
+      id: "default",
+      name: PROVIDER_DEFAULTS.openai,
+      provider: "openai",
+      model: PROVIDER_DEFAULTS.openai,
+      baseUrl: null,
+    },
+  ],
+  modelViews: [
+    {
+      id: "default",
+      name: PROVIDER_DEFAULTS.openai,
+      provider: "openai",
+      model: PROVIDER_DEFAULTS.openai,
+      baseUrl: null,
+      hasKey: false,
+      isDefault: true,
+    },
+  ],
   privacySettings: {
     sendSchemaOnly: true,
     sendHistory: true,
@@ -21,6 +47,46 @@ const EMPTY_CONFIG: AiConfigView = {
   },
   hasKey: false,
 };
+
+interface ModelDraft {
+  id: string;
+  name: string;
+  provider: AiProvider;
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+  setAsDefault: boolean;
+  isNew: boolean;
+  hasExistingKey: boolean;
+}
+
+function makeDraftFromView(view: AiModelProfileView): ModelDraft {
+  return {
+    id: view.id,
+    name: view.name,
+    provider: view.provider,
+    model: view.model,
+    baseUrl: view.baseUrl ?? "",
+    apiKey: "",
+    setAsDefault: view.isDefault,
+    isNew: false,
+    hasExistingKey: view.hasKey,
+  };
+}
+
+function makeNewDraft(makeDefault: boolean): ModelDraft {
+  return {
+    id: `model-${Date.now().toString(36)}`,
+    name: "",
+    provider: "openai",
+    model: PROVIDER_DEFAULTS.openai,
+    baseUrl: "",
+    apiKey: "",
+    setAsDefault: makeDefault,
+    isNew: true,
+    hasExistingKey: false,
+  };
+}
 
 export function AiSettingsSection(): React.ReactElement {
   const {
@@ -36,19 +102,19 @@ export function AiSettingsSection(): React.ReactElement {
     Label,
     Select,
     SelectContent,
+    SelectGroup,
     SelectItem,
     SelectTrigger,
     SelectValue,
-    Separator,
     Switch,
   } = getAddonHost().ui;
+  const GroupComp = SelectGroup ?? React.Fragment;
 
   const [config, setConfig] = useState<AiConfigView>(EMPTY_CONFIG);
   const [loaded, setLoaded] = useState(false);
-  const [apiKeyDraft, setApiKeyDraft] = useState("");
-  const [baseUrlDraft, setBaseUrlDraft] = useState("");
+  const [draft, setDraft] = useState<ModelDraft | null>(null);
   const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
+  const [testingId, setTestingId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(
     null,
@@ -58,33 +124,28 @@ export function AiSettingsSection(): React.ReactElement {
     void invokeAi<AiConfigView>("config.get")
       .then((res) => {
         setConfig(res);
-        setBaseUrlDraft(res.baseUrl ?? "");
         setLoaded(true);
       })
       .catch(() => setLoaded(true));
   }, []);
 
-  const persistConfig = async (next: AiConfigView): Promise<AiConfigView | null> => {
+  const persistFullConfig = async (
+    nextModels: AiModelProfile[],
+    nextDefaultId: string,
+    privacySettings = config.privacySettings,
+    message?: string,
+  ): Promise<AiConfigView | null> => {
     setSaving(true);
     setStatusMessage(null);
     try {
-      let hasKey = next.hasKey;
-      if (apiKeyDraft.trim().length > 0) {
-        await invokeAi<{ hasKey: boolean }>("key.set", { apiKey: apiKeyDraft.trim() });
-        setApiKeyDraft("");
-        hasKey = true;
-      }
       const saved = await invokeAi<AiConfigView>("config.set", {
-        provider: next.provider,
-        model: next.model,
-        baseUrl: next.baseUrl,
-        privacySettings: next.privacySettings,
+        defaultModelId: nextDefaultId,
+        models: nextModels,
+        privacySettings,
       });
-      const updated = { ...saved, hasKey: saved.hasKey || hasKey };
-      setConfig(updated);
-      setBaseUrlDraft(updated.baseUrl ?? "");
-      setStatusMessage(hasKey && apiKeyDraft.trim().length > 0 ? "Saved settings and API key." : "Saved assistant settings.");
-      return updated;
+      setConfig(saved);
+      if (message) setStatusMessage(message);
+      return saved;
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : String(error));
       return null;
@@ -93,55 +154,116 @@ export function AiSettingsSection(): React.ReactElement {
     }
   };
 
-  const handleSaveKey = async (): Promise<void> => {
-    if (apiKeyDraft.trim().length === 0) return;
+  const handleSaveDraft = async (): Promise<void> => {
+    if (!draft) return;
     setSaving(true);
     setStatusMessage(null);
-    try {
-      await invokeAi<{ hasKey: boolean }>("key.set", { apiKey: apiKeyDraft });
-      setApiKeyDraft("");
-      setConfig((prev) => ({ ...prev, hasKey: true }));
-      setStatusMessage("API key stored in encrypted system keychain.");
-    } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : String(error));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleClearKey = async (): Promise<void> => {
-    setSaving(true);
-    setStatusMessage(null);
-    try {
-      await invokeAi<{ hasKey: boolean }>("key.clear");
-      setConfig((prev) => ({ ...prev, hasKey: false }));
-      setTestResult(null);
-      setStatusMessage("Stored API key cleared.");
-    } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : String(error));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleTest = async (): Promise<void> => {
-    setTesting(true);
     setTestResult(null);
     try {
-      const candidate: AiConfigView = {
-        ...config,
-        baseUrl: baseUrlDraft.trim() || null,
+      const cleanModel = draft.model.trim() || PROVIDER_DEFAULTS[draft.provider];
+      const cleanName = draft.name.trim() || cleanModel || draft.provider.toUpperCase();
+      const profile: AiModelProfile = {
+        id: draft.id,
+        name: cleanName,
+        provider: draft.provider,
+        model: cleanModel,
+        baseUrl: draft.baseUrl.trim() || null,
       };
-      const result = await invokeAi<{ ok: boolean; error?: string }>(
+      if (draft.apiKey.trim().length > 0) {
+        await invokeAi<{ hasKey: boolean }>("key.set", {
+          apiKey: draft.apiKey.trim(),
+          modelId: profile.id,
+        });
+      }
+      const nextModels = draft.isNew
+        ? [...config.models, profile]
+        : config.models.map((item) => (item.id === profile.id ? profile : item));
+      const nextDefaultId = draft.setAsDefault
+        ? profile.id
+        : config.defaultModelId || profile.id;
+
+      const saved = await invokeAi<AiConfigView>("config.set", {
+        defaultModelId: nextDefaultId,
+        models: nextModels,
+        privacySettings: config.privacySettings,
+      });
+      setConfig(saved);
+      setDraft(null);
+      setStatusMessage(
+        draft.isNew ? `Added model "${cleanName}".` : `Updated model "${cleanName}".`,
+      );
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClearDraftKey = async (): Promise<void> => {
+    if (!draft) return;
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      await invokeAi<{ hasKey: boolean }>("key.clear", { modelId: draft.id });
+      setDraft({ ...draft, apiKey: "", hasExistingKey: false });
+      const refreshed = await invokeAi<AiConfigView>("config.get");
+      setConfig(refreshed);
+      setStatusMessage("Cleared stored API key.");
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveModel = async (target: AiModelProfileView): Promise<void> => {
+    const remaining = config.models.filter((item) => item.id !== target.id);
+    const nextDefault =
+      config.defaultModelId === target.id
+        ? (remaining[0]?.id ?? "")
+        : config.defaultModelId;
+    if (draft?.id === target.id) setDraft(null);
+    await persistFullConfig(
+      remaining,
+      nextDefault,
+      config.privacySettings,
+      `Removed "${target.name}".`,
+    );
+  };
+
+  const handleSetDefault = async (target: AiModelProfileView): Promise<void> => {
+    await persistFullConfig(
+      config.models,
+      target.id,
+      config.privacySettings,
+      `Default model set to "${target.name}".`,
+    );
+  };
+
+  const handleTestDraft = async (): Promise<void> => {
+    if (!draft) return;
+    setTestingId(draft.id);
+    setTestResult(null);
+    try {
+      const res = await invokeAi<{ ok: boolean; error?: string }>(
         "connection.test",
         {
-          config: candidate,
-          apiKey: apiKeyDraft.trim() || undefined,
+          modelId: draft.isNew ? undefined : draft.id,
+          config: {
+            id: draft.id,
+            name: draft.name.trim() || draft.model.trim(),
+            provider: draft.provider,
+            model: draft.model.trim(),
+            baseUrl: draft.baseUrl.trim() || null,
+          },
+          apiKey: draft.apiKey.trim() || undefined,
         },
       );
       setTestResult({
-        ok: result.ok,
-        text: result.ok ? "Connected" : (result.error ?? "Connection failed."),
+        ok: res.ok,
+        text: res.ok
+          ? `Connected cleanly (${draft.model.trim() || draft.provider}).`
+          : (res.error ?? "Connection test failed."),
       });
     } catch (error) {
       setTestResult({
@@ -149,188 +271,350 @@ export function AiSettingsSection(): React.ReactElement {
         text: error instanceof Error ? error.message : String(error),
       });
     } finally {
-      setTesting(false);
+      setTestingId(null);
     }
   };
 
-  const showBaseUrl =
-    config.provider === "openai" ||
-    config.provider === "custom" ||
-    config.provider === "anthropic" ||
-    config.provider === "openrouter";
+  const handleTestSavedModel = async (profile: AiModelProfileView): Promise<void> => {
+    setTestingId(profile.id);
+    setTestResult(null);
+    try {
+      const res = await invokeAi<{ ok: boolean; error?: string }>(
+        "connection.test",
+        { modelId: profile.id },
+      );
+      setTestResult({
+        ok: res.ok,
+        text: res.ok
+          ? `"${profile.name}" connected cleanly.`
+          : `"${profile.name}": ${res.error ?? "Connection test failed."}`,
+      });
+    } catch (error) {
+      setTestResult({
+        ok: false,
+        text: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setTestingId(null);
+    }
+  };
 
-  if (!loaded) {
-    return (
-      <div className="border border-border bg-surface p-4 font-mono text-[11px] text-muted">
-        Loading assistant configuration…
-      </div>
-    );
-  }
+  const draftBaseUrl = draft?.baseUrl.trim() ?? "";
+  const isLocalDraft = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(
+    draftBaseUrl,
+  );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <Card>
         <CardHeader className="border-b border-border">
-          <CardTitle>AI Provider & Credentials</CardTitle>
+          <CardTitle>AI Assistant Models</CardTitle>
           <CardDescription>
-            Bring your own API key and Base URL. Credentials remain isolated
-            in OS encrypted storage inside the main process.
+            Configure one or more AI models, edit endpoints and keys, choose a
+            default model, and switch between them inside the chat drawer.
           </CardDescription>
           <CardAction>
-            <Badge
-              variant={config.hasKey ? "default" : "outline"}
-              className="font-mono text-[10px]"
+            <Button
+              type="button"
+              size="sm"
+              disabled={!loaded || saving}
+              onClick={() => {
+                setTestResult(null);
+                setDraft(makeNewDraft(config.modelViews.length === 0));
+              }}
             >
-              {config.hasKey ? "Key configured" : "No key stored"}
-            </Badge>
+              Add model
+            </Button>
           </CardAction>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4 pt-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ai-provider-select">Provider</Label>
-              <Select
-                value={config.provider}
-                onValueChange={(next: string) => {
-                  const provider = next as AiProvider;
-                  const nextModel =
-                    config.model.trim() === "" ||
-                    Object.values(PROVIDER_DEFAULTS).includes(config.model)
-                      ? PROVIDER_DEFAULTS[provider]
-                      : config.model;
-                  const updated: AiConfigView = {
-                    ...config,
-                    provider,
-                    model: nextModel,
-                    baseUrl: provider === "custom" ? baseUrlDraft.trim() || null : config.baseUrl,
-                  };
-                  setConfig(updated);
-                }}
-              >
-                <SelectTrigger id="ai-provider-select" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="openai">OpenAI</SelectItem>
-                  <SelectItem value="anthropic">Anthropic</SelectItem>
-                  <SelectItem value="openrouter">OpenRouter</SelectItem>
-                  <SelectItem value="custom">Custom (OpenAI-compatible)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ai-model-input">Model</Label>
-              <Input
-                id="ai-model-input"
-                value={config.model}
-                placeholder={PROVIDER_DEFAULTS[config.provider] || "llama3.2"}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                  setConfig((prev) => ({ ...prev, model: e.target.value }))
-                }
-              />
+        <CardContent className="flex flex-col gap-4">
+          {config.modelViews.length === 0 ? (
+            <div className="border border-dashed border-border bg-surface-alt/40 px-4 py-6 text-center text-[12px] text-muted">
+              No models configured. Click Add model to connect OpenAI,
+              Anthropic, OpenRouter, or a local endpoint.
             </div>
-          </div>
+          ) : (
+            <div className="flex flex-col divide-y divide-border border border-border">
+              {config.modelViews.map((entry) => {
+                const localEndpoint = Boolean(
+                  entry.baseUrl &&
+                    /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(entry.baseUrl),
+                );
+                return (
+                  <div
+                    key={entry.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[12.5px] font-semibold text-foreground">
+                          {entry.name}
+                        </span>
+                        <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                          {entry.provider}
+                        </Badge>
+                        {entry.isDefault ? (
+                          <Badge variant="default" className="font-mono text-[10px]">
+                            Default
+                          </Badge>
+                        ) : null}
+                        <Badge
+                          variant={
+                            entry.hasKey || localEndpoint ? "secondary" : "outline"
+                          }
+                          className="font-mono text-[10px]"
+                        >
+                          {entry.hasKey
+                            ? "Key saved"
+                            : localEndpoint
+                              ? "Local"
+                              : "No key"}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-muted">
+                        {entry.model}
+                        {entry.baseUrl ? ` · ${entry.baseUrl}` : ""}
+                      </p>
+                    </div>
 
-          {showBaseUrl ? (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ai-base-url-input">
-                Base URL{" "}
-                {config.provider === "custom" ? "(required)" : "(optional override)"}
-              </Label>
-              <Input
-                id="ai-base-url-input"
-                value={baseUrlDraft}
-                placeholder={
-                  config.provider === "openai"
-                    ? "https://api.openai.com/v1"
-                    : config.provider === "anthropic"
-                      ? "https://api.anthropic.com/v1"
-                      : config.provider === "openrouter"
-                        ? "https://openrouter.ai/api/v1"
-                        : "http://localhost:11434/v1"
-                }
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                  setBaseUrlDraft(e.target.value)
-                }
-              />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {!entry.isDefault ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={saving}
+                          onClick={() => void handleSetDefault(entry)}
+                        >
+                          Set default
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        disabled={saving || testingId === entry.id}
+                        onClick={() => void handleTestSavedModel(entry)}
+                      >
+                        {testingId === entry.id ? "Testing…" : "Test"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        disabled={saving}
+                        onClick={() => {
+                          setTestResult(null);
+                          setDraft(makeDraftFromView(entry));
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        disabled={saving}
+                        onClick={() => void handleRemoveModel(entry)}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {draft ? (
+            <div className="flex flex-col gap-3 border border-border bg-surface-alt/40 p-4">
+              <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
+                <span className="text-[12.5px] font-semibold text-foreground">
+                  {draft.isNew ? "New model profile" : `Edit "${draft.name}"`}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setDraft(null)}
+                >
+                  Cancel
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="ai-draft-name">Display name</Label>
+                  <Input
+                    id="ai-draft-name"
+                    value={draft.name}
+                    placeholder="e.g. Fast SQL Helper"
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setDraft({ ...draft, name: e.target.value })
+                    }
+                    className="text-[12.5px]"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="ai-draft-provider">Provider</Label>
+                  <Select
+                    value={draft.provider}
+                    onValueChange={(next: string) => {
+                      const nextProvider = next as AiProvider;
+                      const currentWasDefault =
+                        draft.model.trim() === "" ||
+                        Object.values(PROVIDER_DEFAULTS).includes(draft.model);
+                      setDraft({
+                        ...draft,
+                        provider: nextProvider,
+                        model: currentWasDefault
+                          ? PROVIDER_DEFAULTS[nextProvider]
+                          : draft.model,
+                      });
+                    }}
+                  >
+                    <SelectTrigger id="ai-draft-provider" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <GroupComp>
+                        <SelectItem value="openai">OpenAI</SelectItem>
+                        <SelectItem value="anthropic">Anthropic</SelectItem>
+                        <SelectItem value="openrouter">OpenRouter</SelectItem>
+                        <SelectItem value="custom">Custom OpenAI Base URL</SelectItem>
+                      </GroupComp>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="ai-draft-model">Model ID</Label>
+                  <Input
+                    id="ai-draft-model"
+                    value={draft.model}
+                    placeholder={PROVIDER_DEFAULTS[draft.provider] || "llama3.2"}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setDraft({ ...draft, model: e.target.value })
+                    }
+                    className="font-mono text-[12.5px]"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="ai-draft-baseurl">
+                    Base URL{" "}
+                    <span className="font-normal text-muted-dim">
+                      {draft.provider === "custom" ? "(required)" : "(optional)"}
+                    </span>
+                  </Label>
+                  <Input
+                    id="ai-draft-baseurl"
+                    value={draft.baseUrl}
+                    placeholder={
+                      draft.provider === "custom"
+                        ? "http://localhost:11434/v1/chat/completions"
+                        : "Leave blank for official endpoint"
+                    }
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setDraft({ ...draft, baseUrl: e.target.value })
+                    }
+                    className="font-mono text-[12px]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ai-draft-key">
+                  API Key{" "}
+                  <span className="font-normal text-muted-dim">
+                    {draft.hasExistingKey
+                      ? "(saved — enter a new key to replace)"
+                      : isLocalDraft
+                        ? "(optional for localhost)"
+                        : ""}
+                  </span>
+                </Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id="ai-draft-key"
+                    type="password"
+                    value={draft.apiKey}
+                    placeholder={
+                      draft.hasExistingKey
+                        ? "••••••••••••••••••••"
+                        : "Paste secret key…"
+                    }
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setDraft({ ...draft, apiKey: e.target.value })
+                    }
+                    className="min-w-48 flex-1 font-mono text-[12px]"
+                  />
+                  {draft.hasExistingKey ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={saving}
+                      onClick={() => void handleClearDraftKey()}
+                      className="text-destructive hover:text-destructive"
+                    >
+                      Clear key
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-border pt-2.5">
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-foreground">
+                  <Switch
+                    checked={draft.setAsDefault}
+                    onCheckedChange={(checked: boolean) =>
+                      setDraft({ ...draft, setAsDefault: checked })
+                    }
+                  />
+                  Use as default model
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={saving || testingId !== null}
+                    onClick={() => void handleTestDraft()}
+                  >
+                    {testingId === draft.id ? "Testing…" : "Test connection"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={saving || draft.model.trim().length === 0}
+                    onClick={() => void handleSaveDraft()}
+                  >
+                    {saving ? "Saving…" : "Save model"}
+                  </Button>
+                </div>
+              </div>
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              disabled={saving}
-              onClick={() =>
-                void persistConfig({
-                  ...config,
-                  baseUrl: baseUrlDraft.trim() || null,
-                })
+          {testResult !== null ? (
+            <p
+              className={
+                testResult.ok
+                  ? "border border-success/40 bg-success/10 px-3 py-2 text-[11.5px] text-success"
+                  : "border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11.5px] text-destructive"
               }
             >
-              Save settings
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={testing || saving}
-              onClick={() => void handleTest()}
-            >
-              {testing ? "Testing…" : "Test connection"}
-            </Button>
-            {testResult !== null ? (
-              <Badge
-                variant={testResult.ok ? "default" : "destructive"}
-                className="font-mono text-[10px]"
-              >
-                {testResult.text}
-              </Badge>
-            ) : null}
-          </div>
-
-          <Separator />
-
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="ai-api-key-input">API Key</Label>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                id="ai-api-key-input"
-                type="password"
-                autoComplete="off"
-                value={apiKeyDraft}
-                placeholder={
-                  config.hasKey
-                    ? "•••••••••••••••• (stored cleanly — enter to replace)"
-                    : "sk-..."
-                }
-                className="min-w-0 flex-1"
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                  setApiKeyDraft(e.target.value)
-                }
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={saving || apiKeyDraft.trim().length === 0}
-                onClick={() => void handleSaveKey()}
-              >
-                Save key
-              </Button>
-              {config.hasKey ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => void handleClearKey()}
-                >
-                  Clear key
-                </Button>
-              ) : null}
-            </div>
-          </div>
+              {testResult.text}
+            </p>
+          ) : null}
 
           {statusMessage !== null ? (
-            <p className="font-mono text-[11px] text-muted">{statusMessage}</p>
+            <p className="text-[11.5px] text-muted">{statusMessage}</p>
           ) : null}
         </CardContent>
       </Card>
@@ -351,12 +635,9 @@ export function AiSettingsSection(): React.ReactElement {
             disabled={saving}
             SwitchComp={Switch}
             onChange={(checked) =>
-              void persistConfig({
-                ...config,
-                privacySettings: {
-                  ...config.privacySettings,
-                  sendSchemaOnly: checked,
-                },
+              void persistFullConfig(config.models, config.defaultModelId, {
+                ...config.privacySettings,
+                sendSchemaOnly: checked,
               })
             }
           />
@@ -367,12 +648,9 @@ export function AiSettingsSection(): React.ReactElement {
             disabled={saving}
             SwitchComp={Switch}
             onChange={(checked) =>
-              void persistConfig({
-                ...config,
-                privacySettings: {
-                  ...config.privacySettings,
-                  sendHistory: checked,
-                },
+              void persistFullConfig(config.models, config.defaultModelId, {
+                ...config.privacySettings,
+                sendHistory: checked,
               })
             }
           />
@@ -383,12 +661,9 @@ export function AiSettingsSection(): React.ReactElement {
             disabled={saving}
             SwitchComp={Switch}
             onChange={(checked) =>
-              void persistConfig({
-                ...config,
-                privacySettings: {
-                  ...config.privacySettings,
-                  sendProgress: checked,
-                },
+              void persistFullConfig(config.models, config.defaultModelId, {
+                ...config.privacySettings,
+                sendProgress: checked,
               })
             }
           />

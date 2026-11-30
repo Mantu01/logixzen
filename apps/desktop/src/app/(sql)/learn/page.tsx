@@ -142,7 +142,7 @@ function LearnContent(): React.ReactElement {
         <div className="flex flex-wrap items-center gap-2">
           <WorkspaceSwitcher />
           <Link
-            href="/databases"
+            href="/engines"
             className="flex h-7 items-center gap-1.5 border border-border bg-surface-alt px-2 font-mono text-[10px] uppercase tracking-wider text-muted transition-colors hover:border-primary/50 hover:text-foreground"
           >
             <span className="size-1.5 bg-primary" />

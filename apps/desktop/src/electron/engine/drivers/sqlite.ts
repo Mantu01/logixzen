@@ -306,6 +306,14 @@ class SqliteEngine {
       if (useTarget !== null) {
         try {
           this.use(useTarget);
+          results.push(
+            emptyResult(
+              index,
+              started,
+              undefined,
+              `Switched database to "${useTarget}".`,
+            ),
+          );
         } catch (error) {
           results.push(
             emptyResult(index, started, (error as Error).message),
@@ -320,6 +328,11 @@ class SqliteEngine {
       const created = parseCreateDatabase(statement);
       if (created !== null) {
         try {
+          if (created.tail.length > 0) {
+            throw new Error(
+              `SQLite CREATE DATABASE does not accept trailing options (${created.tail}).`,
+            );
+          }
           results.push(
             emptyResult(
               index,

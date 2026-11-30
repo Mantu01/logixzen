@@ -52,8 +52,6 @@ export type JobKind =
   | "uninstall"
   | "verify"
   | "switch"
-  | "start"
-  | "stop"
   | "backup"
   | "restore"
   | "repair";
@@ -362,7 +360,6 @@ interface PackageSize {
 }
 
 interface EngineCapabilities {
-  startStop: boolean;
   backup: boolean;
   portConfig: boolean;
   introspection: boolean;

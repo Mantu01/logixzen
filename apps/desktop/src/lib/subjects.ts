@@ -10,6 +10,7 @@ export type ServiceState = "available" | "coming";
 export interface SubjectFeatureFlags {
   editor: boolean;
   databases: boolean;
+  engines: boolean;
   schema: boolean;
   dataHub: boolean;
   practice: boolean;
@@ -57,6 +58,7 @@ export const SUBJECT_REGISTRY: SubjectDefinition[] = [
     features: {
       editor: true,
       databases: true,
+      engines: true,
       schema: true,
       dataHub: true,
       practice: true,
@@ -77,6 +79,7 @@ export const SUBJECT_REGISTRY: SubjectDefinition[] = [
     features: {
       editor: true,
       databases: false,
+      engines: false,
       schema: false,
       dataHub: false,
       practice: true,
@@ -97,6 +100,7 @@ export const SUBJECT_REGISTRY: SubjectDefinition[] = [
     features: {
       editor: false,
       databases: false,
+      engines: false,
       schema: false,
       dataHub: false,
       practice: true,
@@ -117,6 +121,7 @@ export const SUBJECT_REGISTRY: SubjectDefinition[] = [
     features: {
       editor: true,
       databases: false,
+      engines: false,
       schema: false,
       dataHub: false,
       practice: true,
@@ -137,6 +142,7 @@ export const SUBJECT_REGISTRY: SubjectDefinition[] = [
     features: {
       editor: false,
       databases: false,
+      engines: false,
       schema: true,
       dataHub: false,
       practice: true,

@@ -35,6 +35,8 @@ export interface AssistantPageContext {
   databaseName: string | null;
   getSchemaSummary: () => TableSnapshot[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
+  selectedModelId?: string;
+  hideModelPicker?: boolean;
   editor?: {
     fileName: string;
     sql: string;
@@ -379,6 +381,7 @@ export async function runAgentTurn(params: {
   history: AgentMessage[];
   context: AssistantPageContext;
   privacy: PrivacySettings;
+  modelId?: string;
   callMainTurn: (req: ChatTurnRequest) => Promise<ChatTurnResponse>;
   onToolBadge: (label: string) => void;
   isCancelled: () => boolean;
@@ -388,6 +391,7 @@ export async function runAgentTurn(params: {
     history,
     context,
     privacy,
+    modelId,
     callMainTurn,
     onToolBadge,
     isCancelled,
@@ -411,6 +415,7 @@ export async function runAgentTurn(params: {
       messages: working,
       tools: useTools ? AGENT_TOOL_DEFINITIONS : [],
       useTools,
+      modelId,
     });
 
     if (isCancelled()) {
@@ -430,6 +435,7 @@ export async function runAgentTurn(params: {
         messages: working,
         tools: [],
         useTools: false,
+        modelId,
       });
       if (fallbackResponse.type === "final") {
         return fallbackResponse.text;
