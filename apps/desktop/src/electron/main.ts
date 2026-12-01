@@ -8,6 +8,7 @@ import { buildApplicationMenu } from "./menu";
 import { prepareInstallState } from "./state/startup";
 import { createTray, destroyTray } from "./tray";
 import { engineService } from "./engine/service";
+import { delay } from "./engine/util";
 import { addonManager } from "./addons/manager";
 import { ADDON_SCHEME, registerAddonProtocol } from "./addons/protocol";
 
@@ -30,12 +31,6 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true },
   },
 ]);
-
-function delay(ms: number): Promise<void> {
-  return new Promise((done) => {
-    setTimeout(done, ms);
-  });
-}
 
 function resolveExportFile(pathname: string): string {
   const decoded = decodeURIComponent(pathname);

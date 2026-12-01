@@ -5,7 +5,7 @@ export type EngineId =
   | "sqlserver";
 
 export type InstallMethod =
-  | "bundled"
+  | "driver"
   | "native"
   | "native-windows"
   | "native-macos";
@@ -149,21 +149,6 @@ export interface EngineStorageUsage {
   dataBytes?: number;
 }
 
-export interface BackupManifest {
-  manifestVersion: number;
-  engine: EngineId;
-  optionId: EngineOptionId;
-  dialect: EngineDialect;
-  practiceSchemaVersion: string;
-  createdAt: string;
-  isAutomatic: boolean;
-  artifactFile: string;
-  artifactSizeBytes: number;
-  sha256: string;
-  tableCount: number;
-  rowCount: number;
-}
-
 interface OwnedResources {
   service?: string;
   instance?: string;
@@ -188,15 +173,6 @@ export interface InstallationRecord {
   lastVerification?: VerificationResult;
   resources: OwnedResources;
 }
-
-export type RepairReason =
-  | "data-missing"
-  | "service-missing"
-  | "service-stopped"
-  | "port-closed"
-  | "secret-unreadable"
-  | "practice-missing"
-  | "state-recovered";
 
 export interface JournalResourceRecord {
   files?: string[];
@@ -234,7 +210,6 @@ export interface InstallStateLoad {
   state: InstallState;
   issues: InstallStateIssue[];
   readOnly: boolean;
-  repairs: Array<{ optionId: EngineOptionId; reason: RepairReason }>;
 }
 
 type JobStageStatus =
@@ -292,33 +267,6 @@ export interface Job {
   queuePosition?: number;
   rollbackResources?: JournalResourceRecord;
 }
-
-export interface LogFileSummary {
-  name: string;
-  sizeBytes: number;
-  updatedAt: string;
-}
-
-export interface DiagnosticsSummary {
-  platform: {
-    osFamily: OsFamily;
-    arch: CpuArch;
-    osVersion: string;
-    totalMemoryBytes: number;
-  };
-  activeEngine: EngineOptionId | null;
-  installedCount: number;
-  readyCount: number;
-  issues: InstallStateIssue[];
-  logCount: number;
-}
-
-export type DocsTopicId =
-  | "sql-server-express"
-  | "sql-server-localdb"
-  | "sqlite"
-  | "postgres"
-  | "mysql";
 
 export interface StartJobRequest {
   optionId: EngineOptionId;
@@ -412,23 +360,4 @@ export interface EngineOffer {
   entry: EngineCatalogEntry;
   visible: boolean;
   checks: RequirementCheck[];
-}
-
-export interface DoctorCheckResult {
-  id: string;
-  name: string;
-  ok: boolean;
-  detail: string;
-  autoFixable: boolean;
-}
-
-export interface EngineDoctorReport {
-  optionId: EngineOptionId;
-  checks: DoctorCheckResult[];
-  healthy: boolean;
-}
-
-export interface SupportBundleSummary {
-  bundlePath: string;
-  checksum: string;
 }

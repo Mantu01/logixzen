@@ -160,6 +160,181 @@ function buildRowPredicate(
   return clauses.join(" AND ");
 }
 
+export type ColumnInputKind =
+  | "boolean"
+  | "integer"
+  | "decimal"
+  | "date"
+  | "time"
+  | "datetime"
+  | "uuid"
+  | "json"
+  | "binary"
+  | "text";
+
+const BINARY_TYPES = new Set([
+  "binary",
+  "varbinary",
+  "blob",
+  "tinyblob",
+  "mediumblob",
+  "longblob",
+  "bytea",
+  "image",
+]);
+
+const INTEGER_TYPES = new Set([
+  "tinyint",
+  "smallint",
+  "mediumint",
+  "int",
+  "integer",
+  "bigint",
+  "int2",
+  "int4",
+  "int8",
+  "smallserial",
+  "serial",
+  "bigserial",
+]);
+
+const DECIMAL_TYPES = new Set([
+  "decimal",
+  "numeric",
+  "number",
+  "dec",
+  "float",
+  "float4",
+  "float8",
+  "double",
+  "double precision",
+  "real",
+  "money",
+  "smallmoney",
+]);
+
+const DATETIME_TYPES = new Set([
+  "timestamp",
+  "timestamptz",
+  "datetime",
+  "datetime2",
+  "smalldatetime",
+  "datetimeoffset",
+]);
+
+export function columnInputKind(columnType: string): ColumnInputKind {
+  const normalized = columnType.trim().toLowerCase();
+  const base = normalized
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\b(unsigned|zerofill|without time zone|with time zone)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (base === "bool" || base === "boolean") return "boolean";
+  if (base === "bit" && !/\(\s*[2-9]\d*\s*\)/.test(normalized)) return "boolean";
+  if (base === "tinyint" && /^tinyint\s*\(\s*1\s*\)/.test(normalized)) return "boolean";
+  if (INTEGER_TYPES.has(base) || base === "year") return "integer";
+  if (DECIMAL_TYPES.has(base)) return "decimal";
+  if (base === "date") return "date";
+  if (base === "time" || base === "timetz") return "time";
+  if (DATETIME_TYPES.has(base)) return "datetime";
+  if (base === "uuid" || base === "uniqueidentifier") return "uuid";
+  if (base === "json" || base === "jsonb") return "json";
+  if (BINARY_TYPES.has(base)) return "binary";
+  return "text";
+}
+
+export function validateColumnValue(
+  kind: ColumnInputKind,
+  raw: string,
+): string | null {
+  const value = raw.trim();
+  if (kind === "integer") {
+    return /^[+-]?\d+$/.test(value) ? null : "Enter a whole number.";
+  }
+  if (kind === "decimal") {
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)
+      ? null
+      : "Enter a valid number.";
+  }
+  if (kind === "boolean") {
+    return /^(true|false|1|0)$/i.test(value) ? null : "Choose true or false.";
+  }
+  if (kind === "date") {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? null : "Choose a date.";
+  }
+  if (kind === "time") {
+    return /^\d{2}:\d{2}(?::\d{2})?$/.test(value) ? null : "Choose a time.";
+  }
+  if (kind === "datetime") {
+    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)
+      ? null
+      : "Choose a date and time.";
+  }
+  if (kind === "uuid") {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value,
+    )
+      ? null
+      : "Enter a valid UUID.";
+  }
+  if (kind === "json") {
+    try {
+      JSON.parse(value);
+      return null;
+    } catch {
+      return "Enter valid JSON.";
+    }
+  }
+  if (kind === "binary") {
+    return /^(?:[0-9a-f]{2})+$/i.test(value.replace(/\s+/g, ""))
+      ? null
+      : "Enter an even number of hexadecimal digits.";
+  }
+  return null;
+}
+
+export function formatColumnLiteral(
+  raw: string,
+  columnType: string,
+  useNull: boolean,
+  dialect: EngineDialect,
+): string {
+  if (useNull) return "NULL";
+  const kind = columnInputKind(columnType);
+  const value = raw.trim();
+  const quote = (text: string): string =>
+    dialect === "mysql"
+      ? `'${text.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`
+      : `'${text.replace(/'/g, "''")}'`;
+
+  if (kind === "boolean") {
+    const truthy = /^(true|1)$/i.test(value);
+    if (dialect === "postgres" || dialect === "sqlite") {
+      return truthy ? "TRUE" : "FALSE";
+    }
+    return truthy ? "1" : "0";
+  }
+  if (kind === "integer" || kind === "decimal") return value;
+  if (kind === "date") {
+    return dialect === "postgres" ? `DATE ${quote(value)}` : quote(value);
+  }
+  if (kind === "time") {
+    return dialect === "postgres" ? `TIME ${quote(value)}` : quote(value);
+  }
+  if (kind === "datetime") {
+    const normalized = value.replace("T", " ");
+    if (dialect === "postgres") return `TIMESTAMP ${quote(normalized)}`;
+    return dialect === "tsql" ? `N'${normalized.replace(/'/g, "''")}'` : quote(normalized);
+  }
+  if (kind === "binary") {
+    const hex = value.replace(/\s+/g, "").toUpperCase();
+    if (dialect === "postgres") return quote("\\x" + hex);
+    if (dialect === "tsql") return `0x${hex}`;
+    return `X'${hex}'`;
+  }
+  return quoteSqlLiteral(value, dialect);
+}
+
 export function buildInsertRowQuery(
   table: TableInfo,
   values: Array<{ column: string; useNull: boolean; raw: string; omit?: boolean }>,
@@ -176,20 +351,13 @@ export function buildInsertRowQuery(
   const colList = included.map((entry) => quoteIdent(entry.column, dialect)).join(", ");
   const valList = included
     .map((entry) => {
-      if (entry.useNull) return "NULL";
       const col = table.columns.find((c) => c.name === entry.column);
-      const t = (col?.type ?? "").toLowerCase();
-      if (/^(bool|boolean)\b/.test(t) && (entry.raw === "true" || entry.raw === "false")) {
-        return quoteSqlLiteral(entry.raw === "true", dialect);
-      }
-      if (
-        /^(int|integer|bigint|smallint|tinyint|decimal|numeric|float|double|real)\b/.test(t) &&
-        entry.raw.trim() !== "" &&
-        !Number.isNaN(Number(entry.raw))
-      ) {
-        return String(Number(entry.raw));
-      }
-      return quoteSqlLiteral(entry.raw, dialect);
+      return formatColumnLiteral(
+        entry.raw,
+        col?.type ?? "",
+        entry.useNull,
+        dialect,
+      );
     })
     .join(", ");
 
@@ -206,24 +374,12 @@ export function buildUpdateCellQuery(
   const where = buildRowPredicate(row, table, dialect);
   if (where === null) return null;
   const col = table.columns.find((c) => c.name === columnName);
-  const t = (col?.type ?? "").toLowerCase();
-  let literal: string;
-  if (nextValue.useNull) {
-    literal = "NULL";
-  } else if (
-    /^(bool|boolean)\b/.test(t) &&
-    (nextValue.raw === "true" || nextValue.raw === "false")
-  ) {
-    literal = quoteSqlLiteral(nextValue.raw === "true", dialect);
-  } else if (
-    /^(int|integer|bigint|smallint|tinyint|decimal|numeric|float|double|real)\b/.test(t) &&
-    nextValue.raw.trim() !== "" &&
-    !Number.isNaN(Number(nextValue.raw))
-  ) {
-    literal = String(Number(nextValue.raw));
-  } else {
-    literal = quoteSqlLiteral(nextValue.raw, dialect);
-  }
+  const literal = formatColumnLiteral(
+    nextValue.raw,
+    col?.type ?? "",
+    nextValue.useNull,
+    dialect,
+  );
 
   return `UPDATE ${quoteIdent(table.name, dialect)} SET ${quoteIdent(columnName, dialect)} = ${literal} WHERE ${where};`;
 }

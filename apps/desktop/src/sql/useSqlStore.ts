@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { errorMessage } from "@logixzen/ui/lib/utils";
+import { quoteIdent } from "@/lib/studio-sql";
 import type { SqlResult, TableInfo } from "@/shared/desktop-api";
 import type { Dataset } from "@logixzen/shared/content";
 import type { EngineDialect, EngineOptionId } from "@/shared/engines";
@@ -291,7 +293,7 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
         await get().refreshSchema();
       } catch (error: unknown) {
         set({
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
           isLoading: false,
           isInitialized: false,
         });
@@ -329,7 +331,7 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
           syncDatasetTables(activeDatasetId, tables);
         }
       } catch (error: unknown) {
-        set({ error: error instanceof Error ? error.message : String(error) });
+        set({ error: errorMessage(error) });
       }
     },
 
@@ -364,13 +366,9 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
         );
         if (exists) {
           const quoted =
-            activeDialect === "postgres"
-              ? `"${targetName.replace(/"/g, '""')}"`
-              : activeDialect === "mysql"
-                ? `\`${targetName.replace(/`/g, "``")}\``
-                : activeDialect === "tsql"
-                  ? `[${targetName.replace(/\]/g, "]]")}]`
-                  : targetName;
+            activeDialect === "sqlite"
+              ? targetName
+              : quoteIdent(targetName, activeDialect);
           const dropSql =
             activeDialect === "postgres"
               ? `DROP DATABASE IF EXISTS ${quoted} WITH (FORCE)`
@@ -425,7 +423,7 @@ async function runSql(sql: string): Promise<{ results: SqlResult[] } | null> {
     return { results };
   } catch (error: unknown) {
     useSqlStore.setState({
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
       isLoading: false,
       lastResult: null,
       resultVersion: useSqlStore.getState().resultVersion + 1,

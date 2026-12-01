@@ -36,23 +36,7 @@ export interface AddonManifest {
   files: Record<string, string>;
 }
 
-export interface AddonRecord {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  kind: AddonKind;
-  enabled: boolean;
-  state: AddonLifecycleState;
-  error?: string;
-  slots: SlotName[];
-  permissions: AddonPermission[];
-  renderer?: string;
-  styles: string[];
-  installedAt: string;
-  updatedAt: string;
-  bytesOnDisk: number;
-}
+export type AddonRecord = AddonInfo;
 
 export interface AddonStateFile {
   schemaVersion: 1;

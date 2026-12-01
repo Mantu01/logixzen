@@ -1,6 +1,8 @@
 import { app, safeStorage } from "electron";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { deleteKvKey, deleteKvPrefix, readKvFile, writeKvFile } from "./storage";
+
+const SECRETS_MODE = 0o600;
 
 function secretsFile(): string {
   if (app && typeof app.getPath === "function") {
@@ -16,39 +18,6 @@ function secretsFile(): string {
   );
 }
 
-function readAll(): Record<string, string> {
-  try {
-    const raw = readFileSync(secretsFile(), "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      parsed === null ||
-      typeof parsed !== "object" ||
-      Array.isArray(parsed)
-    ) {
-      return {};
-    }
-
-    const entries: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === "string") {
-        entries[key] = value;
-      }
-    }
-    return entries;
-  } catch {
-    return {};
-  }
-}
-
-function writeAll(entries: Record<string, string>): void {
-  const file = secretsFile();
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-}
-
 export function secretStorageAvailable(): Promise<boolean> {
   if (
     !safeStorage ||
@@ -59,9 +28,9 @@ export function secretStorageAvailable(): Promise<boolean> {
   return safeStorage.isAsyncEncryptionAvailable();
 }
 
-function requireEncryption(): void {
-  if (safeStorage && typeof safeStorage.isEncryptionAvailable === "function") {
-    if (!safeStorage.isEncryptionAvailable()) {
+async function requireEncryption(): Promise<void> {
+  if (safeStorage && typeof safeStorage.isAsyncEncryptionAvailable === "function") {
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) {
       throw new Error(
         "OS encryption is unavailable; secrets cannot be stored on this machine.",
       );
@@ -69,47 +38,47 @@ function requireEncryption(): void {
   }
 }
 
-export function storeSecret(key: string, value: string): void {
-  requireEncryption();
-  const entries = readAll();
-  if (safeStorage && typeof safeStorage.encryptString === "function") {
-    entries[key] = safeStorage.encryptString(value).toString("base64");
+export async function storeSecret(key: string, value: string): Promise<void> {
+  await requireEncryption();
+  const file = secretsFile();
+  const entries = readKvFile(file);
+  if (safeStorage && typeof safeStorage.encryptStringAsync === "function") {
+    const encrypted = await safeStorage.encryptStringAsync(value);
+    entries[key] = encrypted.toString("base64");
   } else {
     entries[key] = Buffer.from(value).toString("base64");
   }
-  writeAll(entries);
+  writeKvFile(file, entries, SECRETS_MODE);
 }
 
-export function retrieveSecret(key: string): string | null {
-  const entries = readAll();
+export async function retrieveSecret(key: string): Promise<string | null> {
+  const file = secretsFile();
+  const entries = readKvFile(file);
   const encoded = entries[key];
   if (encoded === undefined) {
     return null;
   }
 
-  requireEncryption();
-  if (safeStorage && typeof safeStorage.decryptString === "function") {
-    return safeStorage.decryptString(Buffer.from(encoded, "base64"));
+  await requireEncryption();
+  if (safeStorage && typeof safeStorage.decryptStringAsync === "function") {
+    const decrypted = await safeStorage.decryptStringAsync(
+      Buffer.from(encoded, "base64"),
+    );
+    if (decrypted.shouldReEncrypt && typeof safeStorage.encryptStringAsync === "function") {
+      entries[key] = (await safeStorage.encryptStringAsync(decrypted.result)).toString(
+        "base64",
+      );
+      writeKvFile(file, entries, SECRETS_MODE);
+    }
+    return decrypted.result;
   }
   return Buffer.from(encoded, "base64").toString("utf8");
 }
 
 export function deleteSecret(key: string): void {
-  const entries = readAll();
-  delete entries[key];
-  writeAll(entries);
+  deleteKvKey(secretsFile(), key, SECRETS_MODE);
 }
 
 export function deleteSecretPrefix(prefix: string): void {
-  const entries = readAll();
-  let changed = false;
-  for (const key of Object.keys(entries)) {
-    if (key.startsWith(prefix)) {
-      delete entries[key];
-      changed = true;
-    }
-  }
-  if (changed) {
-    writeAll(entries);
-  }
+  deleteKvPrefix(secretsFile(), prefix, SECRETS_MODE);
 }

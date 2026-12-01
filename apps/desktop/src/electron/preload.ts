@@ -13,7 +13,7 @@ async function invokeAddon<T>(channel: string, ...args: unknown[]): Promise<T> {
     ...args,
   )) as AddonIpcEnvelope<T>;
   if (!result || result.ok !== true) {
-    throw new Error(result?.error ?? "Add-on operation failed.");
+    throw new Error(result?.error ?? "Extension operation failed.");
   }
   return result.data as T;
 }
@@ -99,7 +99,6 @@ const api: DesktopApi = {
   },
   addons: {
     list: () => invokeAddon("addons:list"),
-    install: () => invokeAddon("addons:install"),
     installFromUrl: (url, expectedSha256) =>
       invokeAddon("addons:install-url", url, expectedSha256),
     enable: (id) => invokeAddon("addons:enable", id),

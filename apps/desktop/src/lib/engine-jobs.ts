@@ -1,4 +1,4 @@
-import type { BridgeResult, Job } from "@/shared/engines";
+import type { Job } from "@/shared/engines";
 
 const FINISHED_STATES = new Set([
   "succeeded",
@@ -56,16 +56,4 @@ export async function waitForJob(
   }
 
   return latest;
-}
-
-export async function runEngineJob(
-  start: () => Promise<BridgeResult<Job>>,
-): Promise<Job> {
-  const started = await start();
-  if (!started.ok) throw new Error(started.failure.cause);
-  return (await waitForJob(started.data.id)) ?? started.data;
-}
-
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

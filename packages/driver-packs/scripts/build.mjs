@@ -46,6 +46,17 @@ const SKIP_FILE_RE = /\.(map|d\.ts|d\.mts|d\.cts|md|markdown)$/i;
 
 const PACK_SPECS = [
   {
+    id: "com.logixzen.driver-sqlite",
+    name: "SQLite Runtime Pack",
+    description:
+      "Signed SQLite embedded runtime module loaded lazily on connect.",
+    version: "1.0.0",
+    minAppVersion: "0.1.0",
+    packages: [],
+    entryCode:
+      'const sqlite = require("node:sqlite");\nmodule.exports = { load: () => sqlite };\n',
+  },
+  {
     id: "com.logixzen.driver-postgres",
     name: "PostgreSQL Driver Pack",
     description:
@@ -297,11 +308,14 @@ function build() {
   for (const spec of PACK_SPECS) {
     const packStage = join(STAGE_DIR, spec.id);
     const mainDir = join(packStage, "main");
-    const nodeModulesDest = join(mainDir, "node_modules");
-    mkdirSync(nodeModulesDest, { recursive: true });
+    mkdirSync(mainDir, { recursive: true });
     writeFileSync(join(mainDir, "index.js"), spec.entryCode, "utf8");
 
-    collectDependencies(spec.packages, PACKAGES_DIR, nodeModulesDest);
+    if (spec.packages.length > 0) {
+      const nodeModulesDest = join(mainDir, "node_modules");
+      mkdirSync(nodeModulesDest, { recursive: true });
+      collectDependencies(spec.packages, PACKAGES_DIR, nodeModulesDest);
+    }
 
     const relFiles = listFilesRelative(packStage).sort();
     const filesMap = {};

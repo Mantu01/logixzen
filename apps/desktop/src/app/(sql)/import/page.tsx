@@ -119,39 +119,27 @@ function Section({
 
 function ResourceCta({ installed }: { installed: number }): React.ReactElement {
   return (
-    <div className="flex items-center justify-between gap-4 border border-primary/40 bg-primary/5 px-4 py-3.5">
+    <div className="flex flex-col items-start justify-between gap-4 border border-primary/40 bg-primary/5 px-4 py-3.5 sm:flex-row sm:items-center">
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <Package className="size-4 text-primary" />
-          <h2 className="text-[13.5px] font-semibold">Install our resources</h2>
+          <Package className="size-4 shrink-0 text-primary" />
+          <h2 className="text-[13.5px] font-semibold">Install curated resources</h2>
         </div>
         <p className="mt-1 max-w-xl text-[11.5px] leading-relaxed text-muted">
-          Ready-made tracks such as Basic SQL and Interview SQL. Each install
-          brings the database, its questions and its notes together, validated
-          as one unit.
+          Download official study tracks from GitHub, including Basic SQL and
+          Interview SQL. Each track validates its database, questions, and notes
+          together.
         </p>
         <p className="numeric mt-1 text-[10.5px] text-muted-dim">
           {installed} of {OFFICIAL_RESOURCES.length} resources installed
         </p>
       </div>
-      <LinkButton href="/import/resources" label="Browse resources" />
-    </div>
-  );
-}
-
-function LinkButton({
-  href,
-  label,
-}: {
-  href: string;
-  label: string;
-}): React.ReactElement {
-  return (
-    <Link href={href}>
-      <Button size="sm" className="gap-1.5">
-        {label} <ArrowRight className="size-3.5" />
+      <Button asChild size="sm" className="shrink-0 gap-1.5">
+        <Link href="/import/resources">
+          Browse resources <ArrowRight className="size-3.5" />
+        </Link>
       </Button>
-    </Link>
+    </div>
   );
 }
 

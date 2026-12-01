@@ -48,9 +48,9 @@ import { Button } from "@logixzen/ui/components/ui/button";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { exportToCsv, exportToJson } from "@/lib/exportUtils";
+import { exportToCsv, exportToJson } from "@logixzen/shared/utils";
 import { saveTextFile } from "@/lib/save-file";
-import { MarkdownContent } from "@/components/notes/note-markdown";
+import { Markdown } from "@/components/markdown";
 import { tableMapFrom } from "@/lib/sql-editor";
 import { cn } from "@logixzen/ui/lib/utils";
 
@@ -371,10 +371,7 @@ function QuestionWorkspace({
                   </span>
                 </div>
 
-                <MarkdownContent
-                  content={question.description}
-                  activeDialect={dialect}
-                />
+                <Markdown text={question.description} />
 
                 {question.type === "debug-query" ? (
                   <div className="border border-error/30 bg-error/5 p-3">
@@ -424,9 +421,7 @@ function QuestionWorkspace({
                     question={question}
                     open={showSolution}
                     onOpen={() => setShowSolution(true)}
-                    renderExplanation={(text) => (
-                      <MarkdownContent content={text} activeDialect={dialect} />
-                    )}
+                    renderExplanation={(text) => <Markdown text={text} />}
                   />
                 ) : null}
               </div>
@@ -657,7 +652,6 @@ function QuestionWorkspace({
                 errorMessage: practiceErrorMessage,
                 hintsRevealed,
                 attemptCount,
-                onInsertSql: isSqlQuestion ? setAnswer : undefined,
               },
             }}
           />

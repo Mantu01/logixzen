@@ -5,24 +5,8 @@ export const ADDON_ID = "com.logixzen.ai-assistant";
 
 export interface HostUiPrimitives {
   Button: ReactType.ComponentType<Record<string, unknown>>;
-  Badge: ReactType.ComponentType<Record<string, unknown>>;
-  Card: ReactType.ComponentType<Record<string, unknown>>;
-  CardAction: ReactType.ComponentType<Record<string, unknown>>;
-  CardContent: ReactType.ComponentType<Record<string, unknown>>;
-  CardDescription: ReactType.ComponentType<Record<string, unknown>>;
-  CardHeader: ReactType.ComponentType<Record<string, unknown>>;
-  CardTitle: ReactType.ComponentType<Record<string, unknown>>;
-  Input: ReactType.ComponentType<Record<string, unknown>>;
-  Label: ReactType.ComponentType<Record<string, unknown>>;
-  Select: ReactType.ComponentType<Record<string, unknown>>;
-  SelectContent: ReactType.ComponentType<Record<string, unknown>>;
-  SelectGroup?: ReactType.ComponentType<Record<string, unknown>>;
-  SelectItem: ReactType.ComponentType<Record<string, unknown>>;
-  SelectTrigger: ReactType.ComponentType<Record<string, unknown>>;
-  SelectValue: ReactType.ComponentType<Record<string, unknown>>;
-  Separator: ReactType.ComponentType<Record<string, unknown>>;
-  Switch: ReactType.ComponentType<Record<string, unknown>>;
   Textarea: ReactType.ComponentType<Record<string, unknown>>;
+  Markdown: ReactType.ComponentType<{ text: string; className?: string }>;
 }
 
 export interface AddonHostGlobal {
@@ -35,7 +19,7 @@ export interface AddonHostGlobal {
     id: string,
     reactVersion: string,
     registrations: Array<{
-      slot: "ai.drawer" | "settings.sections";
+      slot: "ai.drawer";
       order?: number;
       render: (context: AssistantPageContext) => ReactType.ReactNode;
     }>,
@@ -44,14 +28,18 @@ export interface AddonHostGlobal {
 }
 
 export function getAddonHost(): AddonHostGlobal {
-  const host = (window as unknown as { __LOGIXZEN_ADDON_HOST__?: AddonHostGlobal })
-    .__LOGIXZEN_ADDON_HOST__;
+  const host = (
+    window as unknown as { __LOGIXZEN_ADDON_HOST__?: AddonHostGlobal }
+  ).__LOGIXZEN_ADDON_HOST__;
   if (host === undefined) {
     throw new Error("LogixZen add-on host is unavailable.");
   }
   return host;
 }
 
-export function invokeAi<T = unknown>(channel: string, payload?: unknown): Promise<T> {
+export function invokeAi<T = unknown>(
+  channel: string,
+  payload?: unknown,
+): Promise<T> {
   return getAddonHost().invoke<T>(ADDON_ID, channel, payload);
 }

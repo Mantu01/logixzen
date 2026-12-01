@@ -1,24 +1,22 @@
 import { join } from "node:path";
+import { ADDON_ID_RE, SEMVER_RE } from "./manifest";
 import { dataDir } from "../paths";
 
-const SAFE_ID_RE = /^[a-z0-9]+(\.[a-z0-9-]+)+$/;
-const SAFE_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-
 function assertAddonId(id: string): string {
-  if (!SAFE_ID_RE.test(id) || id.length > 64) {
+  if (!ADDON_ID_RE.test(id) || id.length > 64) {
     throw new Error(`Invalid add-on identifier "${id}".`);
   }
   return id;
 }
 
 function assertVersion(version: string): string {
-  if (!SAFE_VERSION_RE.test(version)) {
+  if (!SEMVER_RE.test(version)) {
     throw new Error(`Invalid add-on version "${version}".`);
   }
   return version;
 }
 
-export function addonsRoot(): string {
+function addonsRoot(): string {
   return join(dataDir(), "addons");
 }
 

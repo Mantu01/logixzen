@@ -42,11 +42,7 @@ import {
   NoteInlineEditor,
   NoteListItem,
 } from "@/components/notes/note-dialogs";
-import {
-  NoteBlock,
-  splitNoteBlocks,
-  type NoteMarkdownBlock,
-} from "@/components/notes/note-markdown";
+import { Markdown } from "@/components/markdown";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { useWorkspaceParamSync } from "@/hooks/use-workspace-param-sync";
@@ -113,7 +109,6 @@ function NotesContent(): React.ReactElement {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [copiedBlock, setCopiedBlock] = useState<number | null>(null);
   const [newCategoryDraft, setNewCategoryDraft] = useState("");
   const [renamingCat, setRenamingCat] = useState<{
     oldName: string;
@@ -183,11 +178,6 @@ function NotesContent(): React.ReactElement {
   const selected =
     visible.find((note) => note.id === selectedId) ?? visible[0] ?? null;
 
-  const blocks = useMemo(
-    () => (selected ? splitNoteBlocks(selected.content) : []),
-    [selected],
-  );
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       const mod = event.ctrlKey || event.metaKey;
@@ -202,13 +192,6 @@ function NotesContent(): React.ReactElement {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleSidebar]);
-
-  const copyCode = (block: NoteMarkdownBlock, index: number): void => {
-    if (block.kind !== "code") return;
-    void navigator.clipboard.writeText(block.text);
-    setCopiedBlock(index);
-    window.setTimeout(() => setCopiedBlock(null), 1200);
-  };
 
   if (hydrated && allNotes.length === 0) {
     return (
@@ -465,19 +448,11 @@ function NotesContent(): React.ReactElement {
                         </div>
                       ) : null}
                     </header>
-                    <div className="flex flex-col gap-4 pt-5">
-                      {blocks.map((block, index) => (
-                        <NoteBlock
-                          key={index}
-                          block={block}
-                          activeDialect={activeDialect}
-                          copied={copiedBlock === index}
-                          onCopy={() => copyCode(block, index)}
-                        />
-                      ))}
+                    <div className="pt-5">
+                      <Markdown text={selected.content} />
                     </div>
                     <footer className="mt-10 border-t border-border pt-4 text-[10px] text-muted-dim">
-                      {notes.length} notes in {activeWorkspace?.name ?? "workspace"} · offline markdown library
+                      {notes.length} notes in {activeWorkspace?.name ?? "workspace"} · Markdown preview
                     </footer>
                   </article>
                 )

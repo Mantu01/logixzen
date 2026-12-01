@@ -12,7 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { BrandMark } from "./brand-mark";
-import { DONATE_URL, openDonateUrl } from "./top-bar";
+import { openDonateUrl } from "./top-bar";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import {
@@ -196,13 +196,13 @@ export function AboutSection({
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 text-[11.5px]">
-              <span>Donation link</span>
+              <span>Support LogixZen</span>
               <button
                 type="button"
                 onClick={openDonateUrl}
                 className="font-mono text-primary hover:underline"
               >
-                {DONATE_URL.replace("https://", "")}
+                Open donation page
               </button>
             </div>
           </CardContent>

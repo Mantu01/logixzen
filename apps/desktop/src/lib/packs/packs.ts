@@ -3,6 +3,7 @@ import {
   QuestionSchema,
   TopicSchema,
 } from "@logixzen/shared/content";
+import { errorMessage } from "@logixzen/ui/lib/utils";
 import type { Dataset, Question, Topic } from "@logixzen/shared/content";
 import type {
   BundlePack,
@@ -30,7 +31,7 @@ function readObject(
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     return {
       ok: false,
       issues: [{ path: "$", message: `Invalid JSON: ${message}` }],

@@ -1,4 +1,5 @@
 @import "@logixzen/ui/styles/globals.css";
+@import "../components/markdown.css";
 @import "@xyflow/react/dist/style.css";
 
 .react-flow__controls,

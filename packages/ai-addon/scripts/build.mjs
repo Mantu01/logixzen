@@ -17,7 +17,7 @@ const ADDON_ROOT = resolve(SCRIPT_DIR, "..");
 const REPO_ROOT = resolve(ADDON_ROOT, "../..");
 const BUILD_DIR = join(ADDON_ROOT, "build");
 const STAGE_DIR = join(BUILD_DIR, "stage");
-const MAX_PACK_BYTES = 80 * 1024;
+const MAX_PACK_BYTES = 1024 * 1024;
 const ADDON_BASE_URL =
   process.env.LOGIXZEN_ADDON_BASE_URL ||
   "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons";
@@ -169,9 +169,16 @@ async function build() {
     outfile: join(STAGE_DIR, "renderer/index.js"),
   });
 
+  const emittedCssPath = join(STAGE_DIR, "renderer/index.css");
+  const vendorCss = existsSync(emittedCssPath)
+    ? readFileSync(emittedCssPath, "utf8")
+    : "";
   const cssRaw = readFileSync(join(ADDON_ROOT, "src/renderer/styles.css"), "utf8");
-  const cssMin = await esbuild.transform(cssRaw, { loader: "css", minify: true });
-  writeFileSync(join(STAGE_DIR, "renderer/index.css"), cssMin.code, "utf8");
+  const cssMin = await esbuild.transform(`${vendorCss}\n${cssRaw}`, {
+    loader: "css",
+    minify: true,
+  });
+  writeFileSync(emittedCssPath, cssMin.code, "utf8");
 
   const template = JSON.parse(
     readFileSync(join(ADDON_ROOT, "manifest.json"), "utf8"),
@@ -210,7 +217,7 @@ async function build() {
 
   if (totalBytes >= MAX_PACK_BYTES) {
     throw new Error(
-      `AI add-on archive exceeds 80 KB cap (${totalBytes} bytes).`,
+      `AI add-on archive exceeds 1 MB cap (${totalBytes} bytes).`,
     );
   }
 

@@ -20,17 +20,16 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { EngineDialect, EngineOptionId } from "@/shared/engines";
+import type { EngineDialect } from "@/shared/engines";
 import type { TableInfo } from "@/shared/desktop-api";
-import { ENGINE_CATALOG } from "@/shared/engine-catalog";
-import { dialectLabel } from "@/lib/sql-editor";
+import { SchemaPanel } from "@/components/playground/SchemaPanel";
+import { InsertRowDialog } from "@/components/databases/insert-row-dialog";
+import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { isDatasetForEngine } from "@/lib/dataset-from-sql";
-import { waitForJob } from "@/lib/engine-jobs";
 import {
   buildBrowseQuery,
   buildCountQuery,
   buildDeleteRowsQuery,
-  buildInsertRowQuery,
   buildUpdateCellQuery,
   quoteIdent,
   serializeRowsToCsv,
@@ -48,12 +47,6 @@ import {
 import { Badge } from "@logixzen/ui/components/ui/badge";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Checkbox } from "@logixzen/ui/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@logixzen/ui/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -80,7 +73,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@logixzen/ui/components/ui/tooltip";
-import { NewDatabaseDialog } from "@/components/databases/new-database-dialog";
 import { cn } from "@logixzen/ui/lib/utils";
 import {
   Group,
@@ -90,16 +82,7 @@ import {
 
 type StudioView = "data" | "structure";
 
-function isEngineOptionId(value: string | undefined): value is EngineOptionId {
-  return value !== undefined && ENGINE_CATALOG.some((item) => item.id === value);
-}
-
-function engineBadgeLabel(dialect?: EngineDialect, engineId?: string): string {
-  if (dialect) return dialectLabel(dialect);
-  if (!engineId) return "Universal";
-  const match = ENGINE_CATALOG.find((item) => item.id === engineId);
-  return match ? dialectLabel(match.dialect) : engineId.toUpperCase();
-}
+const DATABASES_SIDEBAR_KEY = "logixzen.databasesPanel.collapsed";
 
 function downloadTextFile(filename: string, content: string, mime: string): void {
   const blob = new Blob([content], { type: mime });
@@ -114,7 +97,6 @@ function downloadTextFile(filename: string, content: string, mime: string): void
 export default function DatabasesPage(): React.ReactElement {
   const router = useRouter();
   const databases = usePackStore((state) => state.databases);
-  const hydrated = usePackStore((state) => state.hydrated);
 
   const schema = useSqlStore((state) => state.schema);
   const activeDatasetId = useSqlStore((state) => state.activeDatasetId);
@@ -124,19 +106,17 @@ export default function DatabasesPage(): React.ReactElement {
   const engineInstalled = useSqlStore((state) => state.engineInstalled);
   const isInitialized = useSqlStore((state) => state.isInitialized);
   const activateDataset = useSqlStore((state) => state.activateDataset);
-  const syncCreatedDataset = useSqlStore((state) => state.syncCreatedDataset);
   const dropDatabase = useSqlStore((state) => state.dropDatabase);
+  const refreshSchema = useSqlStore((state) => state.refreshSchema);
   const autoConnect = useSqlStore((state) => state.autoConnect);
   const newQueryFile = useQueryFilesStore((state) => state.newFile);
 
-  const [installedIds, setInstalledIds] = useState<Set<EngineOptionId>>(
-    () => new Set(),
-  );
-  const [engineFilter, setEngineFilter] = useState<"all" | EngineOptionId>("all");
-  const [dbSearch, setDbSearch] = useState("");
-  const [tableSearch, setTableSearch] = useState("");
-  const [switchingEngine, setSwitchingEngine] = useState<string | null>(null);
-  const [switchError, setSwitchError] = useState<string | null>(null);
+  const {
+    panelRef: sidebarRef,
+    collapsed: sidebarCollapsed,
+    toggle: toggleSidebar,
+    handleResize: handleSidebarResize,
+  } = usePanelCollapse(DATABASES_SIDEBAR_KEY);
 
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   const [view, setView] = useState<StudioView>("data");
@@ -157,35 +137,6 @@ export default function DatabasesPage(): React.ReactElement {
   );
   const [insertOpen, setInsertOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    const setupApi = window.logixzen?.setup;
-    if (!setupApi) return;
-    void setupApi
-      .installations()
-      .then((res) => {
-        if (!active || !res.ok) return;
-        setInstalledIds(
-          new Set(
-            res.data
-              .filter(
-                (rec) =>
-                  rec.status === "installed" ||
-                  rec.status === "ready" ||
-                  rec.status === "stopped" ||
-                  rec.status === "verifying" ||
-                  rec.status === "needs-repair",
-              )
-              .map((rec) => rec.optionId),
-          ),
-        );
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [activeOptionId]);
-
   const activeDataset = useMemo(
     () =>
       databases.find(
@@ -196,38 +147,10 @@ export default function DatabasesPage(): React.ReactElement {
     [databases, activeDatasetId, activeOptionId],
   );
 
-  const visibleDatabases = useMemo(() => {
-    const q = dbSearch.trim().toLowerCase();
-    return databases.filter((db) => {
-      if (engineFilter !== "all") {
-        if (db.engineId && db.engineId !== engineFilter) return false;
-        if (!db.engineId && engineFilter !== activeOptionId) return false;
-      }
-      if (q && !db.name.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [databases, engineFilter, activeOptionId, dbSearch]);
-
-  const engineFilterOptions = useMemo(() => {
-    const seen = new Set<EngineOptionId>();
-    for (const id of installedIds) seen.add(id);
-    for (const db of databases) {
-      if (isEngineOptionId(db.engineId)) seen.add(db.engineId);
-    }
-    return ENGINE_CATALOG.filter((entry) => seen.has(entry.id));
-  }, [installedIds, databases]);
-
   const activeTables = useMemo<TableInfo[]>(() => {
     if (isInitialized && activeDatasetId !== null) return schema;
     return [];
   }, [isInitialized, activeDatasetId, schema]);
-
-  const filteredTables = useMemo(() => {
-    const q = tableSearch.trim().toLowerCase();
-    return q
-      ? activeTables.filter((table) => table.name.toLowerCase().includes(q))
-      : activeTables;
-  }, [activeTables, tableSearch]);
 
   const resolvedTable = useMemo<TableInfo | null>(() => {
     if (activeTables.length === 0) return null;
@@ -352,51 +275,7 @@ export default function DatabasesPage(): React.ReactElement {
     refreshTick,
   ]);
 
-  const handleSelectDatabase = async (
-    datasetId: string,
-    targetEngineRaw?: string,
-  ): Promise<void> => {
-    const targetEngineId = isEngineOptionId(targetEngineRaw)
-      ? targetEngineRaw
-      : undefined;
-    setSwitchError(null);
-    if (targetEngineId && targetEngineId !== activeOptionId) {
-      if (!installedIds.has(targetEngineId) && installedIds.size > 0) {
-        const entry = ENGINE_CATALOG.find((item) => item.id === targetEngineId);
-        setSwitchError(
-          `${entry?.displayName ?? targetEngineId} is not installed. Reinstall it in Engines to open this database.`,
-        );
-        return;
-      }
-      const setupApi = window.logixzen?.setup;
-      if (!setupApi) return;
-      const entry = ENGINE_CATALOG.find((item) => item.id === targetEngineId);
-      setSwitchingEngine(entry?.displayName ?? targetEngineId);
-      try {
-        const started = await setupApi.switch(targetEngineId);
-        if (!started.ok) {
-          setSwitchError(started.failure.cause);
-          return;
-        }
-        const finished = await waitForJob(started.data.id);
-        if (finished?.state !== "succeeded") {
-          setSwitchError(
-            finished?.failure?.cause ?? `Failed to switch to ${targetEngineId}.`,
-          );
-          return;
-        }
-        await autoConnect();
-        await activateDataset(datasetId);
-        setSelectedTable(null);
-        resetTableControls();
-      } catch (caught) {
-        setSwitchError(caught instanceof Error ? caught.message : String(caught));
-      } finally {
-        setSwitchingEngine(null);
-      }
-      return;
-    }
-
+  const handleSelectDatabase = async (datasetId: string): Promise<void> => {
     await activateDataset(datasetId);
     setSelectedTable(null);
     resetTableControls();
@@ -512,267 +391,84 @@ export default function DatabasesPage(): React.ReactElement {
               Engines
             </Link>
           </Button>
-          <NewDatabaseDialog
-            disabled={!engineInstalled}
-            onCreate={async (dataset) => {
-              await syncCreatedDataset(dataset);
-              setSelectedTable(null);
-              resetTableControls();
-            }}
-          />
+          {activeDataset ? (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                >
+                  <Trash2 data-icon="inline-start" />
+                  Drop database
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    Drop database {activeDataset.name}?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Deletes {activeDataset.name} and removes all of its tables
+                    and rows from {activeEngineName}.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    onClick={() => {
+                      void dropDatabase(activeDataset.id);
+                      setSelectedTable(null);
+                      resetTableControls();
+                    }}
+                  >
+                    Drop database
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          ) : null}
+          <Button asChild size="sm">
+            <Link href="/playground">
+              <Plus data-icon="inline-start" />
+              New database
+            </Link>
+          </Button>
         </div>
       }
       bodyClassName="overflow-hidden"
     >
       <div className="flex h-full min-h-0 flex-col">
-        {switchError ? (
-          <div className="flex items-center justify-between gap-2 border-b border-destructive/40 bg-destructive/10 px-3 py-1.5 text-[11.5px] text-destructive">
-            <span>{switchError}</span>
-            <div className="flex items-center gap-2">
-              <Button asChild variant="outline" size="xs">
-                <Link href="/engines">Open Engines</Link>
-              </Button>
-              <button
-                type="button"
-                aria-label="Dismiss message"
-                onClick={() => setSwitchError(null)}
-                className="p-0.5 hover:opacity-75"
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {switchingEngine ? (
-          <div className="flex items-center gap-2 border-b border-border bg-surface-alt px-3 py-1.5 font-mono text-[11px] text-foreground">
-            <Loader2 className="size-3.5 animate-spin text-primary" />
-            Switching engine to {switchingEngine}…
-          </div>
-        ) : null}
-
         <Group orientation="horizontal" className="min-h-0 flex-1">
-          <ResizablePanel defaultSize={270} minSize={210} maxSize={380}>
-            <aside
-              aria-label="Databases and tables explorer"
-              className="flex h-full min-h-0 flex-col border-r border-border bg-surface-alt/50"
-            >
-              <div className="flex flex-col gap-2 border-b border-border p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-dim">
-                    Databases ({visibleDatabases.length})
-                  </span>
-                </div>
-                {engineFilterOptions.length > 1 ? (
-                  <div className="flex flex-wrap gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setEngineFilter("all")}
-                      className={cn(
-                        "border px-1.5 py-0.5 font-mono text-[10px] uppercase transition-colors",
-                        engineFilter === "all"
-                          ? "border-primary bg-primary/15 text-foreground"
-                          : "border-border text-muted-dim hover:text-foreground",
-                      )}
-                    >
-                      All
-                    </button>
-                    {engineFilterOptions.map((entry) => (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        onClick={() => setEngineFilter(entry.id)}
-                        className={cn(
-                          "border px-1.5 py-0.5 font-mono text-[10px] uppercase transition-colors",
-                          engineFilter === entry.id
-                            ? "border-primary bg-primary/15 text-foreground"
-                            : "border-border text-muted-dim hover:text-foreground",
-                        )}
-                      >
-                        {dialectLabel(entry.dialect)}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-dim" />
-                  <Input
-                    value={dbSearch}
-                    onChange={(event) => setDbSearch(event.target.value)}
-                    placeholder="Filter databases..."
-                    className="h-7 bg-surface pl-7 font-mono text-[11px]"
-                  />
-                </div>
-              </div>
-
-              <div className="max-h-56 min-h-24 overflow-y-auto border-b border-border">
-                {visibleDatabases.length === 0 ? (
-                  <p className="px-3 py-4 text-[11px] text-muted-dim">
-                    {hydrated
-                      ? "No databases created yet. Use New database or run CREATE DATABASE in Editor."
-                      : "Loading databases…"}
-                  </p>
-                ) : (
-                  visibleDatabases.map((db) => {
-                    const isActive =
-                      db.id === activeDatasetId &&
-                      (!db.engineId || db.engineId === activeOptionId);
-                    const isOtherEngine = Boolean(
-                      db.engineId && db.engineId !== activeOptionId,
-                    );
-                    const tableCount = isActive
-                      ? activeTables.length
-                      : db.tables.length;
-                    return (
-                      <div
-                        key={db.id}
-                        className={cn(
-                          "group flex items-center justify-between gap-1.5 border-b border-border/50 px-2.5 py-1.5 text-[11.5px] transition-colors",
-                          isActive
-                            ? "bg-accent text-accent-foreground"
-                            : "hover:bg-surface-hover",
-                        )}
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleSelectDatabase(db.id, db.engineId)
-                          }
-                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                        >
-                          <span
-                            className={cn(
-                              "size-1.5 shrink-0",
-                              isActive
-                                ? "bg-success"
-                                : isOtherEngine
-                                  ? "bg-muted-dim/50"
-                                  : "bg-border",
-                            )}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate font-mono font-medium">
-                                {db.name}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase text-muted-dim">
-                              <span>
-                                {engineBadgeLabel(db.dialect, db.engineId)}
-                              </span>
-                              <span>·</span>
-                              <span>
-                                {tableCount}{" "}
-                                {tableCount === 1 ? "table" : "tables"}
-                              </span>
-                            </div>
-                          </div>
-                        </button>
-                        {!isOtherEngine || !db.engineId ? (
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <button
-                                type="button"
-                                aria-label={`Drop database ${db.name}`}
-                                className="p-1 text-muted-dim opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
-                              >
-                                <Trash2 className="size-3" />
-                              </button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>
-                                  Drop database {db.name}?
-                                </AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Deletes {db.name} and removes all of its
-                                  tables and rows from {activeEngineName}.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction
-                                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                  onClick={() => void dropDatabase(db.id)}
-                                >
-                                  Drop database
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                        ) : null}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              <div className="flex min-h-0 flex-1 flex-col">
-                <div className="flex flex-col gap-1.5 border-b border-border p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-dim">
-                      Tables ({activeTables.length})
-                    </span>
-                    {activeDataset ? (
-                      <Badge variant="outline" className="h-4 px-1.5 font-mono text-[9.5px]">
-                        {activeDataset.name}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-dim" />
-                    <Input
-                      value={tableSearch}
-                      onChange={(event) => setTableSearch(event.target.value)}
-                      placeholder="Filter tables..."
-                      className="h-7 bg-surface pl-7 font-mono text-[11px]"
-                    />
-                  </div>
-                </div>
-
-                <div className="min-h-0 flex-1 overflow-y-auto p-1">
-                  {activeDataset === null ? (
-                    <p className="px-2 py-4 text-[11px] text-muted-dim">
-                      Select a database above to inspect its tables.
-                    </p>
-                  ) : filteredTables.length === 0 ? (
-                    <p className="px-2 py-4 text-[11px] text-muted-dim">
-                      {activeTables.length === 0
-                        ? "This database has 0 tables."
-                        : "No matching tables."}
-                    </p>
-                  ) : (
-                    filteredTables.map((table) => {
-                      const active = resolvedTable?.name === table.name;
-                      return (
-                        <button
-                          key={table.name}
-                          type="button"
-                          onClick={() => {
-                            setSelectedTable(table.name);
-                            resetTableControls();
-                          }}
-                          className={cn(
-                            "flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left font-mono text-[11.5px] transition-colors",
-                            active
-                              ? "bg-primary/15 font-medium text-foreground"
-                              : "text-muted hover:bg-surface-hover hover:text-foreground",
-                          )}
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <Table2 className="size-3 shrink-0 text-primary" />
-                            <span className="truncate">{table.name}</span>
-                          </span>
-                          <span className="shrink-0 text-[10px] tabular-nums text-muted-dim">
-                            {table.columns.length}c
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            </aside>
+          <ResizablePanel
+            panelRef={sidebarRef}
+            defaultSize={sidebarCollapsed ? 32 : 264}
+            minSize={180}
+            maxSize={380}
+            collapsible
+            collapsedSize={32}
+            onResize={handleSidebarResize}
+          >
+            <SchemaPanel
+              side="left"
+              showColumns={false}
+              tables={activeTables}
+              activeTable={resolvedTable?.name ?? null}
+              onSelectTable={(name) => {
+                setSelectedTable(name);
+                resetTableControls();
+              }}
+              collapsed={sidebarCollapsed}
+              onToggleCollapsed={toggleSidebar}
+              databases={databases}
+              activeDatasetId={activeDatasetId}
+              activeOptionId={activeOptionId}
+              onSelectDatabase={(datasetId) =>
+                void handleSelectDatabase(datasetId)
+              }
+            />
           </ResizablePanel>
 
           <Separator className="w-px bg-border transition-colors hover:bg-primary/50" />
@@ -798,21 +494,15 @@ export default function DatabasesPage(): React.ReactElement {
                 <div className="flex flex-col gap-1">
                   <p className="text-[13px] font-medium">No database selected</p>
                   <p className="max-w-sm text-[11.5px] text-muted-dim">
-                    Pick a database from the explorer on the left, create a new
-                    database, or run CREATE DATABASE in Editor.
+                    Pick a database from the sidebar, or create one in Playground.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <NewDatabaseDialog
-                    onCreate={async (dataset) => {
-                      await syncCreatedDataset(dataset);
-                      setSelectedTable(null);
-                    }}
-                  />
-                  <Button asChild variant="outline" size="sm">
-                    <Link href="/playground">Open Editor</Link>
-                  </Button>
-                </div>
+                <Button asChild size="sm">
+                  <Link href="/playground">
+                    <Plus data-icon="inline-start" />
+                    New database
+                  </Link>
+                </Button>
               </div>
             ) : resolvedTable === null ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
@@ -822,12 +512,12 @@ export default function DatabasesPage(): React.ReactElement {
                     Database &ldquo;{activeDataset.name}&rdquo; has no tables
                   </p>
                   <p className="max-w-sm text-[11.5px] text-muted-dim">
-                    Run CREATE TABLE statements in Editor to populate tables and
-                    inspect their data here.
+                    Create tables in Playground to inspect their structure and rows
+                    here.
                   </p>
                 </div>
                 <Button asChild size="sm">
-                  <Link href="/playground">Write DDL in Editor</Link>
+                  <Link href="/playground">Open Playground</Link>
                 </Button>
               </div>
             ) : (
@@ -960,7 +650,7 @@ export default function DatabasesPage(): React.ReactElement {
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent side="bottom">
-                        Open SELECT query for {resolvedTable.name} in Editor
+                        Open a SELECT query for {resolvedTable.name} in Playground
                       </TooltipContent>
                     </Tooltip>
                   </div>
@@ -1104,12 +794,15 @@ export default function DatabasesPage(): React.ReactElement {
 
       {resolvedTable && insertOpen ? (
         <InsertRowDialog
-          key={resolvedTable.name}
+          key={`${resolvedTable.name}:${resolvedTable.columns.length}`}
           open={insertOpen}
           onOpenChange={setInsertOpen}
           table={resolvedTable}
           dialect={activeDialect}
           onInserted={() => {
+            setSearchInput("");
+            setAppliedSearch("");
+            void refreshSchema();
             reloadTableData();
           }}
         />
@@ -1363,201 +1056,5 @@ function TableStructureView({
         </table>
       </div>
     </div>
-  );
-}
-
-interface InsertFieldDraft {
-  raw: string;
-  useNull: boolean;
-  omit: boolean;
-}
-
-function initialInsertFields(table: TableInfo): Record<string, InsertFieldDraft> {
-  const next: Record<string, InsertFieldDraft> = {};
-  for (const col of table.columns) {
-    const hasDefault = col.defaultValue !== null && col.defaultValue !== undefined;
-    const isAuto =
-      col.primaryKey &&
-      /^(serial|bigserial|smallserial|int|integer|bigint)/i.test(col.type);
-    next[col.name] = {
-      raw: "",
-      useNull: !col.notNull && !hasDefault && !isAuto,
-      omit: hasDefault || isAuto,
-    };
-  }
-  return next;
-}
-
-function InsertRowDialog({
-  open,
-  onOpenChange,
-  table,
-  dialect,
-  onInserted,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  table: TableInfo;
-  dialect: EngineDialect;
-  onInserted: () => void;
-}): React.ReactElement {
-  const [fields, setFields] = useState<Record<string, InsertFieldDraft>>(() =>
-    initialInsertFields(table),
-  );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault();
-    const bridge = window.logixzen?.database;
-    if (!bridge) return;
-    const payload = table.columns.map((col) => {
-      const entry = fields[col.name] ?? { raw: "", useNull: false, omit: false };
-      return {
-        column: col.name,
-        useNull: entry.useNull,
-        raw: entry.raw,
-        omit: entry.omit,
-      };
-    });
-    const sql = buildInsertRowQuery(table, payload, dialect);
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await bridge.execute(sql);
-      const err = res.find((item) => item.error !== undefined)?.error;
-      if (err) {
-        setError(err);
-        return;
-      }
-      onOpenChange(false);
-      onInserted();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="flex max-h-[85vh] max-w-lg flex-col gap-0 p-0"
-        showCloseButton={false}
-      >
-        <div className="shrink-0 border-b border-border bg-surface-alt px-4 py-3">
-          <DialogTitle className="font-mono text-[13px]">
-            Insert row into {table.name}
-          </DialogTitle>
-          <DialogDescription className="mt-0.5 text-[11px]">
-            Leave auto-increment or default columns set to Default to let the
-            engine generate values.
-          </DialogDescription>
-        </div>
-
-        <form onSubmit={(e) => void submit(e)} className="flex min-h-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-            {table.columns.map((col) => {
-              const entry = fields[col.name] ?? {
-                raw: "",
-                useNull: false,
-                omit: false,
-              };
-              const update = (patch: Partial<InsertFieldDraft>): void => {
-                setFields((prev) => ({
-                  ...prev,
-                  [col.name]: { ...entry, ...patch },
-                }));
-              };
-              return (
-                <div
-                  key={col.name}
-                  className="flex flex-col gap-1.5 border border-border/70 bg-surface-alt/40 p-2.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-mono text-[11.5px]">
-                      {col.primaryKey ? (
-                        <KeyRound className="size-3 text-primary" />
-                      ) : null}
-                      <span className="font-semibold text-foreground">
-                        {col.name}
-                      </span>
-                      <span className="text-[10px] uppercase text-muted-dim">
-                        {col.type || "TEXT"}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3 font-mono text-[10.5px] text-muted">
-                      <label className="flex cursor-pointer items-center gap-1">
-                        <Checkbox
-                          checked={entry.omit}
-                          onCheckedChange={(checked) =>
-                            update({
-                              omit: checked === true,
-                              useNull: checked === true ? false : entry.useNull,
-                            })
-                          }
-                        />
-                        Default
-                      </label>
-                      {!col.notNull ? (
-                        <label className="flex cursor-pointer items-center gap-1">
-                          <Checkbox
-                            checked={entry.useNull}
-                            onCheckedChange={(checked) =>
-                              update({
-                                useNull: checked === true,
-                                omit: checked === true ? false : entry.omit,
-                              })
-                            }
-                          />
-                          NULL
-                        </label>
-                      ) : null}
-                    </div>
-                  </div>
-                  <Input
-                    value={entry.omit || entry.useNull ? "" : entry.raw}
-                    disabled={entry.omit || entry.useNull}
-                    placeholder={
-                      entry.omit
-                        ? "Engine default"
-                        : entry.useNull
-                          ? "NULL"
-                          : col.notNull
-                            ? "Required value..."
-                            : "Value..."
-                    }
-                    onChange={(event) =>
-                      update({ raw: event.target.value, omit: false, useNull: false })
-                    }
-                    className="h-7 bg-surface font-mono text-[11.5px]"
-                  />
-                </div>
-              );
-            })}
-            {error ? (
-              <p className="border border-error/40 bg-error/10 p-2 font-mono text-[11px] text-error">
-                {error}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-2.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" disabled={busy}>
-              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-              Insert row
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

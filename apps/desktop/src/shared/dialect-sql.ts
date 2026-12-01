@@ -14,20 +14,6 @@ export function dialectLabel(dialect: EngineDialect): string {
   }
 }
 
-export function dialectShortLabel(dialect: EngineDialect): string {
-  switch (dialect) {
-    case "postgres":
-      return "pgSQL";
-    case "mysql":
-      return "MySQL";
-    case "tsql":
-      return "T-SQL";
-    case "sqlite":
-    default:
-      return "SQLite";
-  }
-}
-
 export function looksLikeSqliteSchema(sql: string): boolean {
   return /\bINTEGER\s+PRIMARY\s+KEY\b/i.test(sql) ||
     /\bAUTOINCREMENT\b/i.test(sql) ||

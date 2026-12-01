@@ -1,17 +1,8 @@
-export type AiProvider = "openai" | "anthropic" | "openrouter" | "custom";
-
-export interface PrivacySettings {
-  sendSchemaOnly: boolean;
-  sendHistory: boolean;
-  sendProgress: boolean;
-}
-
 export interface AiModelProfile {
   id: string;
   name: string;
-  provider: AiProvider;
   model: string;
-  baseUrl: string | null;
+  baseUrl: string;
 }
 
 export interface AiModelProfileView extends AiModelProfile {
@@ -20,22 +11,20 @@ export interface AiModelProfileView extends AiModelProfile {
 }
 
 export interface AiConfig {
-  provider: AiProvider;
-  model: string;
-  baseUrl: string | null;
   defaultModelId: string;
   models: AiModelProfile[];
-  privacySettings: PrivacySettings;
 }
 
 export interface AiConfigView extends AiConfig {
-  hasKey: boolean;
   modelViews: AiModelProfileView[];
 }
 
 export interface AgentToolParameterSchema {
   type: "object";
-  properties: Record<string, { type: string; description: string; items?: { type: string } }>;
+  properties: Record<
+    string,
+    { type: string; description: string; items?: { type: string } }
+  >;
   required?: string[];
 }
 

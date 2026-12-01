@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { getSubjectById, type SubjectId } from "@/lib/subjects";
 
-export interface NavItem {
+interface NavItem {
   href: string;
   activeMatch?: string;
   label: string;
@@ -20,7 +20,7 @@ export interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-export interface NavGroup {
+interface NavGroup {
   label: string;
   items: NavItem[];
 }
@@ -122,8 +122,6 @@ export function getSubjectNavGroups(subjectId: SubjectId): NavGroup[] {
   return groups;
 }
 
-export const WORKSPACE_NAV: NavGroup[] = getSubjectNavGroups("sql");
-
 export const SETTINGS_NAV: NavItem = {
   href: "/settings",
   activeMatch: "/settings",
@@ -132,8 +130,3 @@ export const SETTINGS_NAV: NavItem = {
   description: "Configure appearance, editor, grading and AI provider",
   icon: Settings,
 };
-
-export const WORKSPACE_LINKS: NavItem[] = [
-  ...WORKSPACE_NAV.flatMap((group) => group.items),
-  SETTINGS_NAV,
-];

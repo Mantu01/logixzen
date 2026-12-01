@@ -6,9 +6,9 @@ function storageFile(): string {
   return join(app.getPath("userData"), "storage.json");
 }
 
-function readAll(): Record<string, string> {
+export function readKvFile(file: string): Record<string, string> {
   try {
-    const raw = readFileSync(storageFile(), "utf8");
+    const raw = readFileSync(file, "utf8");
     const parsed: unknown = JSON.parse(raw);
     if (
       parsed === null ||
@@ -30,33 +30,31 @@ function readAll(): Record<string, string> {
   }
 }
 
-function writeAll(entries: Record<string, string>): void {
-  const file = storageFile();
+export function writeKvFile(
+  file: string,
+  entries: Record<string, string>,
+  mode?: number,
+): void {
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`, "utf8");
+  writeFileSync(
+    file,
+    `${JSON.stringify(entries, null, 2)}\n`,
+    mode !== undefined ? { encoding: "utf8", mode } : "utf8",
+  );
 }
 
-export function getStoredValue(key: string): string | null {
-  const entries = readAll();
-  return Object.prototype.hasOwnProperty.call(entries, key)
-    ? entries[key]
-    : null;
-}
-
-export function setStoredValue(key: string, value: string): void {
-  const entries = readAll();
-  entries[key] = value;
-  writeAll(entries);
-}
-
-export function deleteStoredValue(key: string): void {
-  const entries = readAll();
+export function deleteKvKey(file: string, key: string, mode?: number): void {
+  const entries = readKvFile(file);
   delete entries[key];
-  writeAll(entries);
+  writeKvFile(file, entries, mode);
 }
 
-export function deleteStoredPrefix(prefix: string): void {
-  const entries = readAll();
+export function deleteKvPrefix(
+  file: string,
+  prefix: string,
+  mode?: number,
+): void {
+  const entries = readKvFile(file);
   let changed = false;
   for (const key of Object.keys(entries)) {
     if (key.startsWith(prefix)) {
@@ -65,6 +63,28 @@ export function deleteStoredPrefix(prefix: string): void {
     }
   }
   if (changed) {
-    writeAll(entries);
+    writeKvFile(file, entries, mode);
   }
+}
+
+export function getStoredValue(key: string): string | null {
+  const entries = readKvFile(storageFile());
+  return Object.prototype.hasOwnProperty.call(entries, key)
+    ? entries[key]
+    : null;
+}
+
+export function setStoredValue(key: string, value: string): void {
+  const file = storageFile();
+  const entries = readKvFile(file);
+  entries[key] = value;
+  writeKvFile(file, entries);
+}
+
+export function deleteStoredValue(key: string): void {
+  deleteKvKey(storageFile(), key);
+}
+
+export function deleteStoredPrefix(prefix: string): void {
+  deleteKvPrefix(storageFile(), prefix);
 }

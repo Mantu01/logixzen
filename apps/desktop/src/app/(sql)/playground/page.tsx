@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   Group,
@@ -75,17 +75,15 @@ import { useProgressStore } from "@/stores/useProgressStore";
 import { useQueryHistoryStore } from "@/stores/useQueryHistoryStore";
 import { useQueryFilesStore, type QueryFile } from "@/stores/useQueryFilesStore";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { exportToCsv, exportToJson } from "@/lib/exportUtils";
+import { exportToCsv, exportToJson } from "@logixzen/shared/utils";
+import { errorMessage } from "@logixzen/ui/lib/utils";
 import { saveTextFile, saveTextFileAs } from "@/lib/save-file";
 import { NoEngineBanner } from "@/components/databases/no-engine-banner";
 import { useFontZoom } from "@/hooks/use-font-zoom";
-import { cn } from "@logixzen/ui/lib/utils";
-import { dialectLabel, tableMapFrom } from "@/lib/sql-editor";
+import { dialectLabel } from "@/shared/dialect-sql";
+import { tableMapFrom } from "@/lib/sql-editor";
 import { filterDatasetsForEngine } from "@/lib/dataset-from-sql";
-import { ENGINE_CATALOG } from "@/shared/engine-catalog";
 import { extractStatementPreviews } from "@/shared/sql";
-import type { EngineOptionId, InstallationRecord } from "@/shared/engines";
-import { errorMessage, waitForJob } from "@/lib/engine-jobs";
 
 const SCHEMA_COLLAPSED_KEY = "logixzen.schemaPanel.collapsed";
 const RESULTS_OPEN_HEIGHT_KEY = "logixzen.resultsPanel.openPct";
@@ -111,24 +109,6 @@ const ErDiagram = dynamic(
   { ssr: false },
 );
 
-function toEngineChoices(
-  records: InstallationRecord[],
-): Array<{
-  id: EngineOptionId;
-  name: string;
-  status: InstallationRecord["status"];
-}> {
-  return records
-    .filter((record) => record.status === "ready" || record.status === "stopped")
-    .map((record) => ({
-      id: record.optionId,
-      name:
-        ENGINE_CATALOG.find((entry) => entry.id === record.optionId)
-          ?.displayName ?? record.optionId,
-      status: record.status,
-    }));
-}
-
 export default function PlaygroundPage(): React.ReactElement {
   return (
     <Suspense fallback={<LoadingSpinner />}>
@@ -138,7 +118,6 @@ export default function PlaygroundPage(): React.ReactElement {
 }
 
 function PlaygroundInner(): React.ReactElement {
-  const router = useRouter();
   const params = useSearchParams();
   const allDatabases = usePackStore((state) => state.databases);
   const schema = useSqlStore((state) => state.schema);
@@ -210,59 +189,10 @@ function PlaygroundInner(): React.ReactElement {
   const savedOpenPctRef = useRef<number>(initialResultsOpenPct);
 
   const activeOptionId = useSqlStore((state) => state.activeOptionId);
-  const autoConnect = useSqlStore((state) => state.autoConnect);
   const databases = useMemo(
     () => filterDatasetsForEngine(allDatabases, activeOptionId),
     [allDatabases, activeOptionId],
   );
-  const [readyEngines, setReadyEngines] = useState<
-    Array<{
-      id: EngineOptionId;
-      name: string;
-      status: InstallationRecord["status"];
-    }>
-  >([]);
-  const [isSwitchingEngine, setIsSwitchingEngine] = useState(false);
-
-  const loadReadyEngines = useCallback(async (): Promise<void> => {
-    const bridge = window.logixzen?.setup;
-    if (!bridge) return;
-    const res = await bridge.installations();
-    if (res.ok) setReadyEngines(toEngineChoices(res.data));
-  }, []);
-
-  useEffect(() => {
-    window.logixzen?.setup.installations().then((res) => {
-      if (res.ok) setReadyEngines(toEngineChoices(res.data));
-    });
-  }, [activeOptionId]);
-
-  const handleSwitchEngine = async (optionId: EngineOptionId) => {
-    const bridge = window.logixzen?.setup;
-    if (!bridge || optionId === activeOptionId) return;
-    setIsSwitchingEngine(true);
-    setRunError(null);
-    try {
-      const started = await bridge.switch(optionId);
-      if (!started.ok) {
-        setRunError(started.failure.cause);
-        return;
-      }
-      const finished = await waitForJob(started.data.id);
-      if (finished?.state !== "succeeded") {
-        setRunError(
-          finished?.failure?.cause ?? "Engine switch did not complete.",
-        );
-        return;
-      }
-      await autoConnect();
-      await loadReadyEngines();
-    } catch (error) {
-      setRunError(errorMessage(error));
-    } finally {
-      setIsSwitchingEngine(false);
-    }
-  };
 
   const activeFile = useMemo(
     () => files.find((file) => file.id === activeId) ?? files[0] ?? null,
@@ -395,7 +325,7 @@ function PlaygroundInner(): React.ReactElement {
       const name = path.split(/[\\/]/).pop() ?? "query.sql";
       openFileTab(name, content, path);
     } catch (error) {
-      setRunError(error instanceof Error ? error.message : String(error));
+      setRunError(errorMessage(error));
     }
   }, [openFileTab]);
 
@@ -528,50 +458,14 @@ function PlaygroundInner(): React.ReactElement {
 
           <span className="mx-0.5 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
 
-          {readyEngines.length > 0 ? (
-            <Select
-              value={activeOptionId ?? ""}
-              onValueChange={(val) =>
-                void handleSwitchEngine(val as EngineOptionId)
-              }
-              disabled={isSwitchingEngine}
+          {activeOptionId ? (
+            <div
+              className="flex h-7 shrink-0 items-center gap-1.5 border border-border bg-surface-alt px-2 text-[11px] font-medium text-foreground"
+              title="Active SQL engine (change in Engines)"
             >
-              <SelectTrigger
-                size="sm"
-                className="h-7 min-w-[106px] max-w-[144px] border-border px-2 text-[11px]"
-                aria-label="Active engine"
-              >
-                <SelectValue placeholder="Engine" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {readyEngines.map((eng) => (
-                    <SelectItem
-                      key={eng.id}
-                      value={eng.id}
-                      className="text-[11px]"
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <span
-                          className={cn(
-                            "size-1.5 shrink-0",
-                            eng.status === "ready"
-                              ? "bg-success"
-                              : "bg-warning",
-                          )}
-                        />
-                        <span className="truncate">{eng.name}</span>
-                        {eng.status === "stopped" ? (
-                          <span className="text-[9.5px] text-muted-dim">
-                            (stopped)
-                          </span>
-                        ) : null}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+              <span className="size-1.5 shrink-0 bg-success" />
+              <span className="truncate">{activeEngineName ?? "Engine"}</span>
+            </div>
           ) : (
             <Button
               asChild
@@ -586,10 +480,6 @@ function PlaygroundInner(): React.ReactElement {
           <Select
             value={activeDatasetId ?? ""}
             onValueChange={(value) => {
-              if (value === "__new__") {
-                router.push("/schema");
-                return;
-              }
               void activateDataset(value);
             }}
           >
@@ -604,7 +494,7 @@ function PlaygroundInner(): React.ReactElement {
               <SelectGroup>
                 {databases.length === 0 ? (
                   <div className="px-2 py-1.5 text-[11.5px] text-muted-dim">
-                    No databases yet
+                    No databases for this engine
                   </div>
                 ) : null}
                 {databases.map((dataset) => (
@@ -612,12 +502,6 @@ function PlaygroundInner(): React.ReactElement {
                     {dataset.name}
                   </SelectItem>
                 ))}
-                <SelectItem
-                  value="__new__"
-                  className="border-t border-border text-primary"
-                >
-                  + New database...
-                </SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>
@@ -807,13 +691,6 @@ function PlaygroundInner(): React.ReactElement {
               sql,
               lastError: current?.error ?? runError,
               recentQueries: () => history.slice(0, 10).map((item) => item.query),
-              onInsertSql: (nextSql) => {
-                if (activeFile) {
-                  setContent(activeFile.id, nextSql);
-                } else {
-                  newFile(undefined, nextSql);
-                }
-              },
             },
           }}
         />

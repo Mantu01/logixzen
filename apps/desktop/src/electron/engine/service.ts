@@ -11,6 +11,7 @@ import type {
   SqlResult,
   TableInfo,
 } from "../../shared/desktop-api";
+import { errorMessage } from "../../shared/format";
 import { loadInstallState } from "../state/store";
 import {
   artifactFor,
@@ -33,7 +34,7 @@ import type { EngineDriver } from "./drivers/base";
 import { SqliteDriver, isolatedSqliteRun } from "./drivers/sqlite";
 import { PostgresDriver } from "./drivers/postgres";
 import { MysqlDriver } from "./drivers/mysql";
-import { SqlServerDriver } from "./drivers/sqlserver";
+import { findLocalDbExecutable, SqlServerDriver } from "./drivers/sqlserver";
 import { emptyResult } from "./drivers/base";
 
 export type InstallPhase =
@@ -74,19 +75,7 @@ function windowsComponentInstalled(): boolean {
     }
   });
   if (!odbc) return false;
-  const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
-  return ["170", "160", "150", "140", "130", "120"].some((version) =>
-    existsSync(
-      join(
-        programFiles,
-        "Microsoft SQL Server",
-        version,
-        "Tools",
-        "Binn",
-        "SqlLocalDB.exe",
-      ),
-    ),
-  );
+  return findLocalDbExecutable() !== null;
 }
 
 function runElevated(msiFiles: MsiSpec[]): Promise<void> {
@@ -330,7 +319,7 @@ class EngineService {
         emptyResult(
           0,
           started,
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         ),
       ];
     }
@@ -338,11 +327,6 @@ class EngineService {
 
   public async cancel(): Promise<void> {
     await this.driver?.cancel();
-  }
-
-  public async execute(sql: string): Promise<SqlResult[]> {
-    const driver = await this.ensureDriver();
-    return driver.execute(sql, { maxRows: 10000, timeoutMs: 60000 });
   }
 
   public async getSchema(): Promise<TableInfo[]> {
@@ -448,7 +432,7 @@ class EngineService {
         emptyResult(
           0,
           started,
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         ),
       ];
     }

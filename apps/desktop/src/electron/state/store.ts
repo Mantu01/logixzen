@@ -8,7 +8,6 @@ import type {
   InstallationRecord,
   JobKind,
   LifecycleStatus,
-  RepairReason,
   VariantMetadata,
   VerificationResult,
 } from "../../shared/engines";
@@ -30,7 +29,7 @@ const SCHEMA_VERSION = 1;
 const ENGINE_IDS: EngineId[] = ["sqlite", "postgres", "mysql", "sqlserver"];
 
 const METHODS: InstallMethod[] = [
-  "bundled",
+  "driver",
   "native",
   "native-windows",
   "native-macos",
@@ -69,14 +68,6 @@ const LEGACY_CONTAINER_ENGINES = new Set([
   "mysql-container",
 ]);
 
-interface Migration {
-  from: number;
-  to: number;
-  apply: (state: InstallState) => InstallState;
-}
-
-const MIGRATIONS: Migration[] = [];
-
 function emptyState(): InstallState {
   return { schemaVersion: SCHEMA_VERSION, installations: [] };
 }
@@ -106,7 +97,8 @@ function optionalNumber(value: unknown): number | undefined {
 function isLegacyContainerRecord(value: unknown): boolean {
   if (!isObject(value)) return false;
   const engine = text(value.engine);
-  const method = text(value.method);
+  const rawMethod = text(value.method);
+  const method = rawMethod === "bundled" ? "driver" : rawMethod;
   const optionId = text(value.optionId);
   return (
     method === "container" ||
@@ -142,7 +134,8 @@ function parseRecord(value: unknown): InstallationRecord | null {
   if (!isObject(value)) return null;
   const optionId = text(value.optionId);
   const engine = text(value.engine);
-  const method = text(value.method);
+  const rawMethod = text(value.method);
+  const method = rawMethod === "bundled" ? "driver" : rawMethod;
   const status = text(value.status);
   const createdAt = text(value.createdAt);
   const updatedAt = text(value.updatedAt);
@@ -251,22 +244,6 @@ function parseState(value: unknown): InstallState | null {
   };
 }
 
-function migrate(
-  state: InstallState,
-  issues: InstallStateIssue[],
-): InstallState | null {
-  if (state.schemaVersion > SCHEMA_VERSION) {
-    issues.push("state-read-only");
-    return state;
-  }
-  let current = state;
-  for (const migration of MIGRATIONS) {
-    if (current.schemaVersion !== migration.from) continue;
-    current = { ...migration.apply(current), schemaVersion: migration.to };
-  }
-  return current;
-}
-
 function persist(state: InstallState): void {
   const file = stateFile();
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -304,23 +281,20 @@ export async function loadInstallState(): Promise<InstallStateLoad> {
   if (primary.state === null && backup.state !== null)
     issues.push("backup-restored");
   if (!primary.exists && !backup.exists) {
-    return { state: emptyState(), issues, readOnly: false, repairs: [] };
+    return { state: emptyState(), issues, readOnly: false };
   }
   if (source === null) {
     issues.push("state-corrupt");
-    return { state: emptyState(), issues, readOnly: false, repairs: [] };
+    return { state: emptyState(), issues, readOnly: false };
   }
-  const migrated = migrate(source, issues);
-  if (migrated === null) {
-    issues.push("state-corrupt");
-    return { state: emptyState(), issues, readOnly: false, repairs: [] };
+  if (source.schemaVersion > SCHEMA_VERSION) {
+    issues.push("state-read-only");
   }
-  if (migrated.journal !== undefined) issues.push("journal-interrupted");
+  if (source.journal !== undefined) issues.push("journal-interrupted");
   return {
-    state: migrated,
+    state: source,
     issues,
     readOnly: issues.includes("state-read-only"),
-    repairs: [],
   };
 }
 
@@ -344,24 +318,6 @@ export async function mutateInstallState(
     const next = change(loaded.state) ?? loaded.state;
     persist({ ...next, schemaVersion: SCHEMA_VERSION });
     return { ...loaded, state: { ...next, schemaVersion: SCHEMA_VERSION } };
-  });
-}
-
-export async function applyRepairs(
-  repairs: Array<{ optionId: EngineOptionId; reason: RepairReason }>,
-): Promise<InstallStateLoad> {
-  return mutateInstallState((state) => {
-    const now = new Date().toISOString();
-    const installations = state.installations.map((record) => {
-      const hit = repairs.find((repair) => repair.optionId === record.optionId);
-      if (hit === undefined) return record;
-      return {
-        ...record,
-        status: "needs-repair" as LifecycleStatus,
-        updatedAt: now,
-      };
-    });
-    return { ...state, installations, journal: undefined };
   });
 }
 

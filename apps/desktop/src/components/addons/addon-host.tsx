@@ -3,29 +3,9 @@
 import * as React from "react";
 import { useEffect } from "react";
 import * as JsxRuntime from "react/jsx-runtime";
-import { Badge } from "@logixzen/ui/components/ui/badge";
 import { Button } from "@logixzen/ui/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@logixzen/ui/components/ui/card";
-import { Input } from "@logixzen/ui/components/ui/input";
-import { Label } from "@logixzen/ui/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@logixzen/ui/components/ui/select";
-import { Separator } from "@logixzen/ui/components/ui/separator";
-import { Switch } from "@logixzen/ui/components/ui/switch";
 import { Textarea } from "@logixzen/ui/components/ui/textarea";
+import { Markdown } from "@/components/markdown";
 import type { AddonHostGlobal, AddonInfo } from "@/shared/addons";
 import {
   registerAddonSlots,
@@ -47,27 +27,7 @@ function ensureHostGlobal(): void {
     apiVersion: 1,
     react: React,
     jsxRuntime: JsxRuntime,
-    ui: {
-      Button,
-      Badge,
-      Card,
-      CardAction,
-      CardContent,
-      CardDescription,
-      CardHeader,
-      CardTitle,
-      Input,
-      Label,
-      Select,
-      SelectContent,
-      SelectGroup,
-      SelectItem,
-      SelectTrigger,
-      SelectValue,
-      Separator,
-      Switch,
-      Textarea,
-    },
+    ui: { Button, Textarea, Markdown },
     invoke: (id, channel, payload) => {
       if (!window.logixzen?.addons) {
         return Promise.reject(new Error("Desktop add-on bridge unavailable."));

@@ -1,10 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync as SqliteDatabase } from "node:sqlite";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { addonManager } from "../../addons/manager";
 import {
   parseCreateDatabase,
   parseDropDatabase,
   parseUseStatement,
+  splitScript,
   stripLeadingComments,
 } from "../../../shared/sql";
 import type {
@@ -13,13 +15,14 @@ import type {
 } from "../../../shared/desktop-api";
 import type { EngineDialect } from "../../../shared/engines";
 import { sqliteDatabasesDir } from "../../paths";
-import { splitScript } from "../script-splitter";
 import { formatSqlRow } from "../value-formatter";
-import { emptyResult, type EngineDriver, type SqlOptions } from "./base";
-
-const DEFAULT_MAX_ROWS = 10000;
-const NO_DATABASE_ERROR =
-  "No database selected. Create a database or install a resource pack from Data Hub.";
+import {
+  DEFAULT_MAX_ROWS,
+  emptyResult,
+  NO_DATABASE_ERROR,
+  type EngineDriver,
+  type SqlOptions,
+} from "./base";
 
 const FORBIDDEN = [
   { regex: /\bATTACH\s+/i, message: "ATTACH DATABASE is not allowed." },
@@ -70,8 +73,20 @@ function normalizeDbKey(name: string): string {
   return cleaned;
 }
 
+interface SqliteRuntimeModule {
+  DatabaseSync: typeof import("node:sqlite").DatabaseSync;
+}
+
+function loadSqliteModule(): SqliteRuntimeModule {
+  return addonManager
+    .resolveDriverModule<{ load: () => SqliteRuntimeModule }>(
+      "com.logixzen.driver-sqlite",
+    )
+    .load();
+}
+
 function runPreparedOrExec(
-  database: DatabaseSync,
+  database: SqliteDatabase,
   statement: string,
   index: number,
   started: number,
@@ -111,7 +126,7 @@ function runPreparedOrExec(
 }
 
 class SqliteEngine {
-  private databases = new Map<string, DatabaseSync>();
+  private databases = new Map<string, SqliteDatabase>();
   private currentName: string | null = null;
   private baseDir = sqliteDatabasesDir();
 
@@ -119,7 +134,7 @@ class SqliteEngine {
     this.baseDir = dir;
   }
 
-  private get active(): DatabaseSync | null {
+  private get active(): SqliteDatabase | null {
     if (this.currentName === null) return null;
     return this.databases.get(this.currentName) ?? null;
   }
@@ -130,6 +145,7 @@ class SqliteEngine {
 
   public openMemory(name: string): void {
     this.close(name);
+    const { DatabaseSync } = loadSqliteModule();
     const database = new DatabaseSync(":memory:");
     database.exec("PRAGMA foreign_keys = ON;");
     this.databases.set(name, database);
@@ -140,6 +156,7 @@ class SqliteEngine {
     const key = normalizeDbKey(name);
     mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
     this.close(key);
+    const { DatabaseSync } = loadSqliteModule();
     const database = new DatabaseSync(filePath);
     database.exec("PRAGMA journal_mode = WAL;");
     database.exec("PRAGMA foreign_keys = ON;");
@@ -380,6 +397,7 @@ class SqliteEngine {
           results.push(emptyResult(index, started, NO_DATABASE_ERROR));
           return;
         }
+        const { DatabaseSync } = loadSqliteModule();
         const transient = new DatabaseSync(":memory:");
         try {
           results.push(
@@ -432,17 +450,33 @@ class SqliteEngine {
 
     return tables.map(({ name }) => {
       const quoted = `"${name.replace(/"/g, '""')}"`;
-      const columns = database
+      const ddlRow = database
+        .prepare(
+          "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+        )
+        .get(name) as { sql?: unknown } | undefined;
+      const ddl = typeof ddlRow?.sql === "string" ? ddlRow.sql : "";
+      const rawColumns = database
         .prepare(`PRAGMA table_info(${quoted})`)
-        .all()
-        .map((column) => ({
+        .all();
+      const pkCount = rawColumns.filter((column) => Number(column.pk) !== 0).length;
+      const hasAutoKeyword = /\bAUTOINCREMENT\b/i.test(ddl);
+      const columns = rawColumns.map((column) => {
+        const type = String(column.type);
+        const primaryKey = Number(column.pk) !== 0;
+        const autoIncrement =
+          (pkCount === 1 && primaryKey && /^integer$/i.test(type.trim())) ||
+          (primaryKey && hasAutoKeyword);
+        return {
           cid: Number(column.cid),
           name: String(column.name),
-          type: String(column.type),
+          type,
           notNull: Number(column.notnull) === 1,
           defaultValue: column.dflt_value,
-          primaryKey: Number(column.pk) !== 0,
-        }));
+          primaryKey,
+          autoIncrement,
+        };
+      });
 
       const sampleRows = database
         .prepare(`SELECT * FROM ${quoted} LIMIT 5`)
@@ -473,7 +507,7 @@ class SqliteEngine {
   }
 }
 
-export const sqliteEngine = new SqliteEngine();
+const sqliteEngine = new SqliteEngine();
 
 export function isolatedSqliteRun(setupSql: string, sql: string): SqlResult[] {
   const engine = new SqliteEngine();
@@ -494,6 +528,7 @@ export class SqliteDriver implements EngineDriver {
   constructor(private readonly baseDir = sqliteDatabasesDir()) {}
 
   public async connect(): Promise<void> {
+    const { DatabaseSync } = loadSqliteModule();
     const probe = new DatabaseSync(":memory:");
     probe.close();
     mkdirSync(this.baseDir, { recursive: true, mode: 0o700 });
@@ -550,13 +585,5 @@ export class SqliteDriver implements EngineDriver {
     } catch {
       return false;
     }
-  }
-
-  public async getServerVersion(): Promise<string> {
-    const results = await this.execute("SELECT sqlite_version() AS version;", {
-      maxRows: 1,
-    });
-    const version = results[0]?.rows[0]?.version;
-    return typeof version === "string" ? `SQLite ${version}` : "SQLite";
   }
 }

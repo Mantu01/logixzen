@@ -4,7 +4,6 @@ import type {
   AgentToolDefinition,
   ChatTurnRequest,
   ChatTurnResponse,
-  PrivacySettings,
 } from "../shared/types";
 
 export interface TableColumnSnapshot {
@@ -35,14 +34,11 @@ export interface AssistantPageContext {
   databaseName: string | null;
   getSchemaSummary: () => TableSnapshot[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
-  selectedModelId?: string;
-  hideModelPicker?: boolean;
   editor?: {
     fileName: string;
     sql: string;
     lastError: string | null;
     recentQueries: () => string[];
-    onInsertSql: (sql: string) => void;
   };
   schema?: {
     selectedTable: string | null;
@@ -64,7 +60,6 @@ export interface AssistantPageContext {
     errorMessage: string | null;
     hintsRevealed: number;
     attemptCount: number;
-    onInsertSql?: (sql: string) => void;
   };
   notes?: {
     note: {
@@ -154,16 +149,12 @@ export const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
 
 export function compactContextHeader(
   context: AssistantPageContext,
-  privacy: PrivacySettings,
 ): string {
   return [
     `page=${context.page}`,
     `dialect=${context.dialect}`,
     `engine=${context.engineName}`,
     `db=${context.databaseName ?? "none"}`,
-    `schema=${privacy.sendSchemaOnly ? "on" : "off"}`,
-    `history=${privacy.sendHistory ? "on" : "off"}`,
-    `progress=${privacy.sendProgress ? "on" : "off"}`,
   ].join(" ");
 }
 
@@ -187,7 +178,6 @@ export function executeClientTool(
   name: string,
   rawArgsJson: string,
   context: AssistantPageContext,
-  privacy: PrivacySettings,
 ): { summaryLabel: string; output: string } {
   let args: Record<string, unknown> = {};
   try {
@@ -267,12 +257,6 @@ export function executeClientTool(
     }
 
     case "list_tables": {
-      if (!privacy.sendSchemaOnly) {
-        return {
-          summaryLabel: "schema blocked by privacy",
-          output: JSON.stringify({ disabled: "Schema context disabled in Settings." }),
-        };
-      }
       const tables = context.getSchemaSummary();
       return {
         summaryLabel: `list_tables(${tables.length})`,
@@ -281,12 +265,6 @@ export function executeClientTool(
     }
 
     case "describe_tables": {
-      if (!privacy.sendSchemaOnly) {
-        return {
-          summaryLabel: "schema blocked by privacy",
-          output: JSON.stringify({ disabled: "Schema context disabled in Settings." }),
-        };
-      }
       const requested = Array.isArray(args.names)
         ? args.names.filter((v): v is string => typeof v === "string")
         : [];
@@ -320,12 +298,6 @@ export function executeClientTool(
     }
 
     case "get_recent_queries": {
-      if (!privacy.sendHistory) {
-        return {
-          summaryLabel: "history blocked by privacy",
-          output: JSON.stringify({ disabled: "Query history disabled in Settings." }),
-        };
-      }
       const limit =
         typeof args.limit === "number"
           ? Math.max(1, Math.min(5, Math.floor(args.limit)))
@@ -338,12 +310,6 @@ export function executeClientTool(
     }
 
     case "get_progress_summary": {
-      if (!privacy.sendProgress) {
-        return {
-          summaryLabel: "progress blocked by privacy",
-          output: JSON.stringify({ disabled: "Progress summary disabled in Settings." }),
-        };
-      }
       const summary = context.getProgressSummary?.() ?? {
         solved: 0,
         points: 0,
@@ -365,22 +331,16 @@ export function executeClientTool(
 
 function buildFallbackUserContext(
   context: AssistantPageContext,
-  privacy: PrivacySettings,
 ): string {
-  const ctx = executeClientTool("get_active_context", "{}", context, privacy);
-  const parts = [`Active state: ${ctx.output}`];
-  if (privacy.sendSchemaOnly) {
-    const tables = executeClientTool("list_tables", "{}", context, privacy);
-    parts.push(`Tables: ${tables.output}`);
-  }
-  return parts.join("\n");
+  const ctx = executeClientTool("get_active_context", "{}", context);
+  const tables = executeClientTool("list_tables", "{}", context);
+  return [`Active state: ${ctx.output}`, `Tables: ${tables.output}`].join("\n");
 }
 
 export async function runAgentTurn(params: {
   userText: string;
   history: AgentMessage[];
   context: AssistantPageContext;
-  privacy: PrivacySettings;
   modelId?: string;
   callMainTurn: (req: ChatTurnRequest) => Promise<ChatTurnResponse>;
   onToolBadge: (label: string) => void;
@@ -390,14 +350,13 @@ export async function runAgentTurn(params: {
     userText,
     history,
     context,
-    privacy,
     modelId,
     callMainTurn,
     onToolBadge,
     isCancelled,
   } = params;
 
-  const header = compactContextHeader(context, privacy);
+  const header = compactContextHeader(context);
   const working: AgentMessage[] = [
     ...history.slice(-6),
     { role: "user", content: userText },
@@ -425,7 +384,7 @@ export async function runAgentTurn(params: {
     if (response.type === "tools_unsupported") {
       useTools = false;
       onToolBadge("compact fallback");
-      const fallbackBundle = buildFallbackUserContext(context, privacy);
+      const fallbackBundle = buildFallbackUserContext(context);
       working[working.length - 1] = {
         role: "user",
         content: `${fallbackBundle}\n\nRequest: ${userText}`,
@@ -479,7 +438,6 @@ export async function runAgentTurn(params: {
         call.name,
         call.argumentsJson,
         context,
-        privacy,
       );
       onToolBadge(summaryLabel);
       working.push({

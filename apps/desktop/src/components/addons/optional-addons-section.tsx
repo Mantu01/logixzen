@@ -6,7 +6,6 @@ import Link from "next/link";
 import {
   AlertTriangle,
   Download,
-  FolderOpen,
   Loader2,
   PackageCheck,
   Settings2,
@@ -26,24 +25,22 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@logixzen/ui/components/ui/alert-dialog";
-import { useInstalledAddons } from "@/lib/addons/use-addon-slot";
+import {
+  useAssistantProgress,
+  useInstalledAddons,
+} from "@/lib/addons/use-addon-slot";
 import {
   setInstalledAddonsSnapshot,
 } from "@/lib/addons/registry";
 import {
   ASSISTANT_ADDON_ID,
-  type AddonInstallProgress,
+  OFFICIAL_ASSISTANT_URL,
 } from "@/shared/addons";
+import { formatBytes } from "@/shared/format";
 import { errorMessage } from "@logixzen/ui/lib/utils";
 
-export const OFFICIAL_ASSISTANT_URL =
-  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/com.logixzen.ai-assistant.lzxaddon";
-
-function formatBytes(bytes: number): string {
-  if (bytes <= 0) return "—";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+function formatPositiveBytes(bytes: number): string {
+  return bytes > 0 ? formatBytes(bytes) : "—";
 }
 
 export function OptionalAddonsSection(): React.ReactElement {
@@ -51,7 +48,7 @@ export function OptionalAddonsSection(): React.ReactElement {
   const assistantAddon = addons.find((item) => item.id === ASSISTANT_ADDON_ID);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [progress, setProgress] = useState<AddonInstallProgress | null>(null);
+  const [progress, setProgress] = useAssistantProgress(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -61,15 +58,6 @@ export function OptionalAddonsSection(): React.ReactElement {
       .list()
       .then((list) => setInstalledAddonsSnapshot(list))
       .catch(() => undefined);
-    return api.onProgress((event) => {
-      if (
-        event.id === ASSISTANT_ADDON_ID ||
-        event.url === OFFICIAL_ASSISTANT_URL ||
-        event.id === undefined
-      ) {
-        setProgress(event);
-      }
-    });
   }, []);
 
   const refreshAddons = async (): Promise<void> => {
@@ -84,36 +72,9 @@ export function OptionalAddonsSection(): React.ReactElement {
     if (!api) return;
     setError(null);
     setBusyAction("download");
-    setProgress({
-      id: ASSISTANT_ADDON_ID,
-      url: OFFICIAL_ASSISTANT_URL,
-      phase: "download",
-      downloadedBytes: 0,
-      totalBytes: 0,
-      percent: null,
-      determinate: false,
-    });
     try {
       await api.installFromUrl(OFFICIAL_ASSISTANT_URL);
       await refreshAddons();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusyAction(null);
-      setProgress(null);
-    }
-  };
-
-  const handleInstallFile = async (): Promise<void> => {
-    const api = window.logixzen?.addons;
-    if (!api) return;
-    setError(null);
-    setBusyAction("file");
-    try {
-      const result = await api.install();
-      if (result !== null) {
-        await refreshAddons();
-      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -160,12 +121,12 @@ export function OptionalAddonsSection(): React.ReactElement {
     if (progress !== null) {
       if (progress.phase === "download") {
         return progress.determinate && progress.percent !== null
-          ? `Installing ${progress.percent}% (${formatBytes(progress.downloadedBytes)} / ${formatBytes(progress.totalBytes)})`
-          : `Downloading ${formatBytes(progress.downloadedBytes)}`;
+          ? `Installing ${progress.percent}% (${formatPositiveBytes(progress.downloadedBytes)} / ${formatPositiveBytes(progress.totalBytes)})`
+          : `Downloading ${formatPositiveBytes(progress.downloadedBytes)}`;
       }
       if (progress.phase === "verify") return "Verifying signature";
-      if (progress.phase === "extract") return "Extracting archive";
-      return "Activating add-on";
+      if (progress.phase === "extract") return "Extracting package";
+      return "Activating AI Assistant";
     }
     if (assistantAddon === undefined) return "Not installed";
     if (assistantAddon.state === "failed") {
@@ -185,12 +146,12 @@ export function OptionalAddonsSection(): React.ReactElement {
           <div className="flex items-center gap-2">
             <Sparkles className="size-3.5 text-primary" />
             <h2 className="text-[13px] font-semibold text-foreground">
-              AI Assistant
+              Optional add-ons
             </h2>
           </div>
           <p className="mt-0.5 text-[11.5px] text-muted">
-            Install an optional SQL assistant for query drafting, explanation,
-            and schema guidance.
+            Extensions are downloaded from the signed catalog on demand and stay
+            outside the base install.
           </p>
         </div>
         <Button asChild variant="outline" size="xs">
@@ -226,39 +187,21 @@ export function OptionalAddonsSection(): React.ReactElement {
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {assistantAddon === undefined ? (
-              <>
-                <Button
-                  size="sm"
-                  disabled={!bridgeAvailable || busyAction !== null}
-                  onClick={() => void handleDownloadInstall()}
-                >
-                  {busyAction === "download" ? (
-                    <Loader2
-                      data-icon="inline-start"
-                      className="animate-spin"
-                    />
-                  ) : (
-                    <Download data-icon="inline-start" />
-                  )}
-                  Download & Install
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!bridgeAvailable || busyAction !== null}
-                  onClick={() => void handleInstallFile()}
-                >
-                  {busyAction === "file" ? (
-                    <Loader2
-                      data-icon="inline-start"
-                      className="animate-spin"
-                    />
-                  ) : (
-                    <FolderOpen data-icon="inline-start" />
-                  )}
-                  Install from file…
-                </Button>
-              </>
+              <Button
+                size="sm"
+                disabled={!bridgeAvailable || busyAction !== null}
+                onClick={() => void handleDownloadInstall()}
+              >
+                {busyAction === "download" ? (
+                  <Loader2
+                    data-icon="inline-start"
+                    className="animate-spin"
+                  />
+                ) : (
+                  <Download data-icon="inline-start" />
+                )}
+                Download &amp; Install
+              </Button>
             ) : (
               <>
                 <Button
@@ -301,7 +244,7 @@ export function OptionalAddonsSection(): React.ReactElement {
                         Uninstall {assistantAddon.name}?
                       </AlertDialogTitle>
                       <AlertDialogDescription>
-                        Removes the add-on files and stored configuration from
+                        Removes the extension files and stored configuration from
                         this machine.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
@@ -311,7 +254,7 @@ export function OptionalAddonsSection(): React.ReactElement {
                         className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                         onClick={() => void handleUninstall()}
                       >
-                        Uninstall add-on
+                        Uninstall extension
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -325,21 +268,24 @@ export function OptionalAddonsSection(): React.ReactElement {
           <div className="flex flex-col gap-1 border border-border bg-surface-alt p-2.5">
             <div className="flex items-center justify-between font-mono text-[10.5px] text-muted">
               <span className="uppercase">{progress.phase}</span>
-              <span>
+              <span className="tabular-nums">
                 {progress.determinate && progress.percent !== null
                   ? `${progress.percent}%`
-                  : formatBytes(progress.downloadedBytes)}
+                  : formatPositiveBytes(progress.downloadedBytes)}
               </span>
             </div>
             <div className="h-1.5 w-full bg-border">
               <div
-                className="h-full bg-primary transition-[width] duration-150"
-                style={{
-                  width:
-                    progress.determinate && progress.percent !== null
-                      ? `${progress.percent}%`
-                      : "35%",
-                }}
+                className={
+                  progress.determinate && progress.percent !== null
+                    ? "h-full bg-primary transition-[width] duration-150"
+                    : "h-full w-full animate-pulse bg-primary/60"
+                }
+                style={
+                  progress.determinate && progress.percent !== null
+                    ? { width: `${progress.percent}%` }
+                    : undefined
+                }
               />
             </div>
           </div>

@@ -61,7 +61,7 @@ export function AvailableEnginesSection({
                   {entry.purpose}
                 </p>
                 <p className="mt-0.5 font-mono text-[10px] text-muted-dim">
-                  {size ? `${formatBytes(size.downloadBytes)} download` : "Bundled"} ·{" "}
+                  {size ? `${formatBytes(size.downloadBytes)} download` : "Remote download"} ·{" "}
                   {formatBytes(entry.minDiskBytes ?? 0)} disk · {entry.license}
                 </p>
               </div>

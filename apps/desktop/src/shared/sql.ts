@@ -1,193 +1,93 @@
-export interface Statement {
-  sql: string;
-  index: number;
+import type { EngineDialect } from "./engines";
+
+export interface SplitResult {
+  statements: string[];
+  error?: string;
 }
 
-export function splitBatches(sql: string): string[][] {
-  const lines = sql.split(/\r?\n/);
-  const batches: string[][] = [];
-  let current: string[] = [];
-
-  const flush = (count: number): void => {
-    if (current.length === 0) return;
-    const copy = current.slice();
-    current = [];
-    for (let i = 0; i < count; i += 1) batches.push(copy);
-  };
-
-  for (const line of lines) {
-    const match = /^\s*GO\s*(\d+)?\s*;?\s*$/i.exec(line);
-    if (match !== null) {
-      flush(Number(match[1] ?? "1"));
-      continue;
-    }
-    current.push(line);
-  }
-  flush(1);
-  return batches;
-}
-
-export function splitSqlStatements(sql: string): Statement[] {
-  const statements: Statement[] = [];
-  let current = "";
-  let single = false;
-  let double = false;
-  let lineComment = false;
-  let blockComment = false;
-
-  for (let i = 0; i < sql.length; i += 1) {
-    const char = sql[i] ?? "";
-    const next = sql[i + 1];
-
-    if (lineComment) {
-      current += char;
-      if (char === "\n") {
-        lineComment = false;
-      }
-      continue;
-    }
-    if (blockComment) {
-      current += char;
-      if (char === "*" && next === "/") {
-        current += "/";
-        i += 1;
-        blockComment = false;
-      }
-      continue;
-    }
-    if (single) {
-      current += char;
-      if (char === "'" && next === "'") {
-        current += "'";
-        i += 1;
-      } else if (char === "'") {
-        single = false;
-      }
-      continue;
-    }
-    if (double) {
-      current += char;
-      if (char === '"' && next === '"') {
-        current += '"';
-        i += 1;
-      } else if (char === '"') {
-        double = false;
-      }
-      continue;
-    }
-
-    if (char === "-" && next === "-") {
-      lineComment = true;
-      current += "--";
-      i += 1;
-      continue;
-    }
-    if (char === "/" && next === "*") {
-      blockComment = true;
-      current += "/*";
-      i += 1;
-      continue;
-    }
-    if (char === "'") {
-      single = true;
-      current += char;
-      continue;
-    }
-    if (char === '"') {
-      double = true;
-      current += char;
-      continue;
-    }
-    if (char === ";") {
-      const trimmed = current.trim();
-      if (trimmed.length > 0) {
-        statements.push({ sql: trimmed, index: statements.length });
-      }
-      current = "";
-      continue;
-    }
-    current += char;
-  }
-
-  const trimmed = current.trim();
-  if (trimmed.length > 0) {
-    statements.push({ sql: trimmed, index: statements.length });
-  }
-
-  return statements;
-}
-
-function unquoteIdentifier(name: string): string {
-  let value = name.trim();
-  if (value.length >= 2) {
-    const first = value.charAt(0);
-    const last = value.charAt(value.length - 1);
-    const closing: Record<string, string> = {
-      "[": "]",
-      '"': '"',
-      "`": "`",
-      "'": "'",
-    };
-    if (closing[first] === last) value = value.slice(1, -1).trim();
-  }
-  return value;
-}
-
-export function stripLeadingComments(sql: string): string {
-  let index = 0;
-  const length = sql.length;
-
-  while (index < length) {
-    while (index < length && /\s/.test(sql[index] ?? "")) {
-      index += 1;
-    }
-    if (sql[index] === "-" && sql[index + 1] === "-") {
-      const newline = sql.indexOf("\n", index + 2);
-      index = newline === -1 ? length : newline + 1;
-      continue;
-    }
-    if (sql[index] === "/" && sql[index + 1] === "*") {
-      const close = sql.indexOf("*/", index + 2);
-      index = close === -1 ? length : close + 2;
-      continue;
-    }
-    break;
-  }
-
-  return sql.slice(index);
-}
-
-export function parseUseStatement(sql: string): string | null {
-  const cleaned = stripLeadingComments(sql).trim().replace(/;+\s*$/, "");
-  const match = /^USE\s+((?:\[[^\]]+\])|(?:"[^"]+")|(?:`[^`]+`)|(?:'[^']+')|[A-Za-z_][\w-]*)$/i.exec(
-    cleaned,
-  );
-  if (match === null) return null;
-  const name = unquoteIdentifier(match[1] ?? "");
-  return name.length > 0 ? name : null;
-}
-
-export function parseConnectStatement(sql: string): string | null {
-  const cleaned = stripLeadingComments(sql).trim().replace(/;+\s*$/, "");
-  const match =
-    /^\\c(?:onnect)?\s+((?:\[[^\]]+\])|(?:"[^"]+")|(?:`[^`]+`)|(?:'[^']+')|[A-Za-z_][\w-]*)$/i.exec(
-      cleaned,
-    );
-  if (match === null) return null;
-  const name = unquoteIdentifier(match[1] ?? "");
-  return name.length > 0 ? name : null;
-}
-
-export interface DatabaseTarget {
+interface DatabaseTarget {
   name: string;
   ifClause: boolean;
   tail: string;
 }
 
-const CREATE_DATABASE =
-  /^CREATE\s+DATABASE\s+(IF\s+NOT\s+EXISTS\s+)?((?:\[[^\]]+\])|(?:"[^"]+")|(?:`[^`]+`)|(?:'[^']+')|[A-Za-z_][\w-]*)(?:\s+([\s\S]*))?$/i;
-const DROP_DATABASE =
-  /^DROP\s+DATABASE\s+(IF\s+EXISTS\s+)?((?:\[[^\]]+\])|(?:"[^"]+")|(?:`[^`]+`)|(?:'[^']+')|[A-Za-z_][\w-]*)(?:\s+([\s\S]*))?$/i;
+const IDENT_PATTERN =
+  "(?:\\[[^\\]]+\\]|\"[^\"]+\"|`[^`]+`|'[^']+'|[A-Za-z_][\\w-]*)";
+const USE_RE = new RegExp(`^USE\\s+(${IDENT_PATTERN})$`, "i");
+const CONNECT_RE = new RegExp(`^\\\\c(?:onnect)?\\s+(${IDENT_PATTERN})$`, "i");
+const CREATE_DATABASE_RE = new RegExp(
+  `^CREATE\\s+DATABASE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?(${IDENT_PATTERN})(?:\\s+([\\s\\S]*))?$`,
+  "i",
+);
+const DROP_DATABASE_RE = new RegExp(
+  `^DROP\\s+DATABASE\\s+(IF\\s+EXISTS\\s+)?(${IDENT_PATTERN})(?:\\s+([\\s\\S]*))?$`,
+  "i",
+);
+const TSQL_CONTROL_RE = new RegExp(
+  `^(CREATE\\s+DATABASE\\b[^;\\n]*(?:;|$)|DROP\\s+DATABASE\\b[^;\\n]*(?:;|$)|USE\\s+${IDENT_PATTERN}(?:\\s*;)?)`,
+  "i",
+);
+
+const QUOTE_PAIRS: Record<string, string> = {
+  "[": "]",
+  '"': '"',
+  "`": "`",
+  "'": "'",
+};
+
+function unquoteIdentifier(name: string): string {
+  const value = name.trim();
+  if (value.length >= 2) {
+    const first = value.charAt(0);
+    const last = value.charAt(value.length - 1);
+    if (QUOTE_PAIRS[first] === last) {
+      return value.slice(1, -1).trim();
+    }
+  }
+  return value;
+}
+
+function skipWhitespaceAndComments(text: string, start: number): number {
+  let index = start;
+  const length = text.length;
+  while (index < length) {
+    while (index < length && /\s/.test(text[index] ?? "")) {
+      index += 1;
+    }
+    if (text[index] === "-" && text[index + 1] === "-") {
+      const newline = text.indexOf("\n", index + 2);
+      index = newline === -1 ? length : newline + 1;
+      continue;
+    }
+    if (text[index] === "/" && text[index + 1] === "*") {
+      const close = text.indexOf("*/", index + 2);
+      index = close === -1 ? length : close + 2;
+      continue;
+    }
+    break;
+  }
+  return index;
+}
+
+export function stripLeadingComments(sql: string): string {
+  return sql.slice(skipWhitespaceAndComments(sql, 0));
+}
+
+function parseSingleIdentCommand(sql: string, regex: RegExp): string | null {
+  const cleaned = stripLeadingComments(sql).trim().replace(/;+\s*$/, "");
+  const match = regex.exec(cleaned);
+  if (match === null) return null;
+  const name = unquoteIdentifier(match[1] ?? "");
+  return name.length > 0 ? name : null;
+}
+
+export function parseUseStatement(sql: string): string | null {
+  return parseSingleIdentCommand(sql, USE_RE);
+}
+
+export function parseConnectStatement(sql: string): string | null {
+  return parseSingleIdentCommand(sql, CONNECT_RE);
+}
 
 function parseDatabaseTarget(
   sql: string,
@@ -206,233 +106,347 @@ function parseDatabaseTarget(
 }
 
 export function parseCreateDatabase(sql: string): DatabaseTarget | null {
-  return parseDatabaseTarget(sql, CREATE_DATABASE);
+  return parseDatabaseTarget(sql, CREATE_DATABASE_RE);
 }
 
 export function parseDropDatabase(sql: string): DatabaseTarget | null {
-  return parseDatabaseTarget(sql, DROP_DATABASE);
+  return parseDatabaseTarget(sql, DROP_DATABASE_RE);
 }
 
-export interface PreparedDatabaseScript {
-  createStatement: string;
-  target: DatabaseTarget;
-  executionSql: string;
-  setupSql: string;
+function checkMetaCommands(sql: string, dialect: EngineDialect): string | null {
+  const trimmed = stripLeadingComments(sql).trim();
+  if (trimmed.startsWith("\\") && !trimmed.startsWith("\\*")) {
+    const cmd = (trimmed.split(/\s+/)[0] ?? "").toLowerCase().replace(/;+$/, "");
+    if (dialect === "postgres") {
+      if (cmd === "\\c" || cmd === "\\connect") return null;
+      return `psql meta-command "${cmd}" is not supported here. Use standard PostgreSQL queries or \\c <database>.`;
+    }
+    return `Meta-command "${cmd}" is only supported in PostgreSQL. Use USE <database> instead.`;
+  }
+  if (dialect === "sqlite" && trimmed.startsWith(".")) {
+    const cmd = trimmed.split(/\s+/)[0];
+    return `SQLite dot-command "${cmd}" is not valid SQL. Use standard queries (e.g. SELECT name FROM sqlite_master WHERE type = 'table').`;
+  }
+  return null;
 }
 
-function splitBatchForDialog(batch: string, splitControlNoSemicolon: boolean): string[] {
+function scanQuotedOrCommentEnd(
+  text: string,
+  start: number,
+  dialect: EngineDialect,
+): { end: number; isComment: boolean } | null {
+  const char = text[start] ?? "";
+  const next = text[start + 1] ?? "";
+  const len = text.length;
+
+  if (char === "-" && next === "-") {
+    const nl = text.indexOf("\n", start + 2);
+    return { end: nl === -1 ? len : nl + 1, isComment: true };
+  }
+  if (char === "/" && next === "*") {
+    const close = text.indexOf("*/", start + 2);
+    return { end: close === -1 ? len : close + 2, isComment: true };
+  }
+  if (dialect === "postgres" && char === "$") {
+    const match = /^\$([a-zA-Z0-9_]*)\$/.exec(text.slice(start));
+    if (match !== null) {
+      const tag = match[0];
+      const close = text.indexOf(tag, start + tag.length);
+      return {
+        end: close === -1 ? len : close + tag.length,
+        isComment: false,
+      };
+    }
+  }
+  if (char === "'" || char === '"') {
+    let i = start + 1;
+    while (i < len) {
+      if (text[i] === char) {
+        if (text[i + 1] === char) {
+          i += 2;
+          continue;
+        }
+        return { end: i + 1, isComment: false };
+      }
+      i += 1;
+    }
+    return { end: len, isComment: false };
+  }
+  if (char === "`") {
+    const close = text.indexOf("`", start + 1);
+    return { end: close === -1 ? len : close + 1, isComment: false };
+  }
+  if (dialect === "tsql" && char === "[") {
+    let i = start + 1;
+    while (i < len) {
+      if (text[i] === "]") {
+        if (text[i + 1] === "]") {
+          i += 2;
+          continue;
+        }
+        return { end: i + 1, isComment: false };
+      }
+      i += 1;
+    }
+    return { end: len, isComment: false };
+  }
+  return null;
+}
+
+function splitSqlServerControlStatements(batch: string): string[] {
   const parts: string[] = [];
-  let current = "";
-  let inSingle = false;
-  let inDouble = false;
-  let inBacktick = false;
-  let inBrackets = false;
-  let inLineComment = false;
-  let inBlockComment = false;
+  let buffer = "";
+  let i = 0;
+  const len = batch.length;
+  let atStatementStart = true;
 
-  const pushCurrent = (): void => {
-    const trimmed = current.trim();
+  const flushBuffer = (): void => {
+    const trimmed = buffer.trim();
     if (trimmed.length > 0 && stripLeadingComments(trimmed).trim().length > 0) {
       parts.push(trimmed);
     }
-    current = "";
+    buffer = "";
   };
 
-  for (let i = 0; i < batch.length; i += 1) {
+  while (i < len) {
+    const token = scanQuotedOrCommentEnd(batch, i, "tsql");
+    if (token !== null) {
+      if (!token.isComment) atStatementStart = false;
+      buffer += batch.slice(i, token.end);
+      i = token.end;
+      continue;
+    }
+
     const char = batch[i] ?? "";
-    const next = batch[i + 1] ?? "";
-
-    if (inLineComment) {
-      current += char;
-      if (char === "\n") inLineComment = false;
-      continue;
-    }
-    if (inBlockComment) {
-      current += char;
-      if (char === "*" && next === "/") {
-        current += "/";
-        i += 1;
-        inBlockComment = false;
+    if (char === ";") {
+      buffer += ";";
+      i += 1;
+      const upcoming = batch.slice(skipWhitespaceAndComments(batch, i));
+      if (TSQL_CONTROL_RE.test(upcoming)) {
+        flushBuffer();
       }
-      continue;
-    }
-    if (inSingle) {
-      current += char;
-      if (char === "'" && next === "'") {
-        current += "'";
-        i += 1;
-      } else if (char === "'") {
-        inSingle = false;
-      }
-      continue;
-    }
-    if (inDouble) {
-      current += char;
-      if (char === '"' && next === '"') {
-        current += '"';
-        i += 1;
-      } else if (char === '"') {
-        inDouble = false;
-      }
-      continue;
-    }
-    if (inBacktick) {
-      current += char;
-      if (char === "`") inBacktick = false;
-      continue;
-    }
-    if (inBrackets) {
-      current += char;
-      if (char === "]" && next === "]") {
-        current += "]";
-        i += 1;
-      } else if (char === "]") {
-        inBrackets = false;
-      }
+      atStatementStart = true;
       continue;
     }
 
-    if (char === "-" && next === "-") {
-      inLineComment = true;
-      current += "--";
+    if (/\s/.test(char)) {
+      buffer += char;
       i += 1;
       continue;
     }
-    if (char === "/" && next === "*") {
-      inBlockComment = true;
-      current += "/*";
-      i += 1;
+
+    if (atStatementStart) {
+      const match = TSQL_CONTROL_RE.exec(batch.slice(i));
+      if (match !== null) {
+        flushBuffer();
+        const cleaned = (match[1] ?? "").replace(/;\s*$/, "").trim();
+        if (cleaned.length > 0) parts.push(cleaned);
+        i += match[0].length;
+        atStatementStart = true;
+        continue;
+      }
+    }
+
+    atStatementStart = false;
+    buffer += char;
+    i += 1;
+  }
+
+  flushBuffer();
+  return parts;
+}
+
+function splitSqlServerBatches(
+  sql: string,
+  expandControl: (batch: string) => string[],
+): string[] {
+  const lines = sql.split(/\r?\n/);
+  const batches: string[] = [];
+  let current: string[] = [];
+
+  const flush = (count: number): void => {
+    const text = current.join("\n").trim();
+    current = [];
+    if (text.length === 0) return;
+    const expanded = expandControl(text);
+    for (let i = 0; i < count; i += 1) {
+      batches.push(...expanded);
+    }
+  };
+
+  for (const line of lines) {
+    const match = /^\s*GO\s*(\d+)?\s*;?\s*$/i.exec(line);
+    if (match !== null) {
+      flush(match[1] ? Math.max(1, parseInt(match[1], 10)) : 1);
       continue;
     }
-    if (char === "'") {
-      inSingle = true;
-      current += char;
-      continue;
+    current.push(line);
+  }
+  flush(1);
+  return batches;
+}
+
+function splitMySqlWithDelimiter(sql: string): string[] {
+  const statements: string[] = [];
+  const lines = sql.split(/\r?\n/);
+  let currentDelimiter = ";";
+  let currentBuffer = "";
+
+  const flushBuffer = (): void => {
+    const trimmed = currentBuffer.trim();
+    currentBuffer = "";
+    if (trimmed.length === 0) return;
+    if (currentDelimiter === ";") {
+      statements.push(...splitStandardStatements(trimmed, "mysql"));
+    } else {
+      statements.push(trimmed);
     }
-    if (char === '"') {
-      inDouble = true;
-      current += char;
-      continue;
-    }
-    if (char === "`") {
-      inBacktick = true;
-      current += char;
-      continue;
-    }
-    if (char === "[") {
-      inBrackets = true;
-      current += char;
+  };
+
+  for (const line of lines) {
+    const delimMatch = /^\s*DELIMITER\s+(\S+)\s*$/i.exec(line);
+    if (delimMatch?.[1]) {
+      flushBuffer();
+      currentDelimiter = delimMatch[1];
       continue;
     }
 
+    currentBuffer += (currentBuffer.length > 0 ? "\n" : "") + line;
+    if (currentDelimiter !== ";") {
+      const trimmed = currentBuffer.trim();
+      if (trimmed.endsWith(currentDelimiter)) {
+        const cut = trimmed
+          .slice(0, trimmed.length - currentDelimiter.length)
+          .trim();
+        if (cut.length > 0) statements.push(cut);
+        currentBuffer = "";
+      }
+    }
+  }
+
+  flushBuffer();
+  return statements;
+}
+
+function splitStandardStatements(
+  sql: string,
+  dialect: EngineDialect,
+): string[] {
+  const statements: string[] = [];
+  let current = "";
+  let triggerBlockDepth = 0;
+  let isTriggerStatement = false;
+  const len = sql.length;
+  let i = 0;
+
+  while (i < len) {
+    const token = scanQuotedOrCommentEnd(sql, i, dialect);
+    if (token !== null) {
+      current += sql.slice(i, token.end);
+      i = token.end;
+      continue;
+    }
+
+    const char = sql[i] ?? "";
     if (char === "\\") {
       const lastNl = current.lastIndexOf("\n");
-      const prefix = lastNl === -1 ? current : current.slice(lastNl + 1);
-      if (prefix.trim().length === 0) {
-        pushCurrent();
-        const nl = batch.indexOf("\n", i);
-        const end = nl === -1 ? batch.length : nl;
-        const meta = batch.slice(i, end).trim().replace(/;+\s*$/, "");
-        if (meta.length > 0) parts.push(meta);
-        i = end;
+      const linePrefix = lastNl === -1 ? current : current.slice(lastNl + 1);
+      if (linePrefix.trim().length === 0) {
+        const beforeMeta = current.trim();
+        if (
+          beforeMeta.length > 0 &&
+          stripLeadingComments(beforeMeta).trim().length > 0
+        ) {
+          statements.push(beforeMeta);
+        }
+        const nl = sql.indexOf("\n", i);
+        const lineEnd = nl === -1 ? len : nl;
+        const metaLine = sql.slice(i, lineEnd).trim().replace(/;+\s*$/, "");
+        if (metaLine.length > 0) statements.push(metaLine);
+        current = "";
+        isTriggerStatement = false;
+        triggerBlockDepth = 0;
+        i = nl === -1 ? len : nl + 1;
         continue;
       }
     }
 
-    if (splitControlNoSemicolon && stripLeadingComments(current).trim().length === 0) {
-      const slice = batch.slice(i);
-      const ctrl = /^(CREATE\s+DATABASE\b[^;\n]*|USE\s+(?:\[[^\]]+\]|"[^"]+"|`[^`]+`|'[^']+'|[A-Za-z_][\w-]*))/i.exec(
-        slice,
-      );
-      if (ctrl !== null) {
-        const stmt = ctrl[1]!.trim();
-        if (stmt.length > 0) parts.push(stmt);
-        i += ctrl[0].length - 1;
-        current = "";
-        continue;
+    if (dialect === "sqlite") {
+      const remainingWord = sql.slice(i).toUpperCase();
+      if (/^CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/.test(remainingWord)) {
+        isTriggerStatement = true;
+      }
+      if (isTriggerStatement) {
+        if (/^\bBEGIN\b/.test(remainingWord)) {
+          triggerBlockDepth += 1;
+        } else if (/^\bEND\b/.test(remainingWord)) {
+          triggerBlockDepth = Math.max(0, triggerBlockDepth - 1);
+        }
       }
     }
 
     if (char === ";") {
-      pushCurrent();
+      if (isTriggerStatement && triggerBlockDepth > 0) {
+        current += char;
+        i += 1;
+        continue;
+      }
+      const trimmed = current.trim();
+      if (trimmed.length > 0) statements.push(trimmed);
+      current = "";
+      isTriggerStatement = false;
+      triggerBlockDepth = 0;
+      i += 1;
       continue;
     }
 
     current += char;
+    i += 1;
   }
 
-  pushCurrent();
-  return parts;
+  const trimmed = current.trim();
+  if (trimmed.length > 0) statements.push(trimmed);
+  return statements;
 }
 
-export function prepareDatabaseScript(
+function collectDialectStatements(sql: string, dialect: EngineDialect): string[] {
+  if (dialect === "tsql") {
+    return splitSqlServerBatches(sql, splitSqlServerControlStatements);
+  }
+  if (dialect === "mysql" && /\bDELIMITER\b/i.test(sql)) {
+    return splitMySqlWithDelimiter(sql);
+  }
+  return splitStandardStatements(sql, dialect);
+}
+
+export function splitScript(
   sql: string,
-  dialect: "sqlite" | "postgres" | "mysql" | "tsql",
-): PreparedDatabaseScript | null {
-  const rawBatches =
-    dialect === "tsql" ? splitBatches(sql).map((b) => b.join("\n")) : [sql];
-
-  let createStatement: string | null = null;
-  let target: DatabaseTarget | null = null;
-  const execBatches: string[] = [];
-  const setupStatements: string[] = [];
-
-  for (const rawBatch of rawBatches) {
-    const stmts = splitBatchForDialog(rawBatch, dialect === "tsql");
-    const keptForExec: string[] = [];
-    for (const stmt of stmts) {
-      const created = parseCreateDatabase(stmt);
-      if (created !== null && createStatement === null) {
-        createStatement = stmt;
-        target = created;
-        continue;
-      }
-      if (created === null) {
-        keptForExec.push(stmt);
-      }
-      if (
-        created === null &&
-        parseUseStatement(stmt) === null &&
-        parseConnectStatement(stmt) === null
-      ) {
-        setupStatements.push(stmt);
-      }
-    }
-    if (keptForExec.length > 0) {
-      execBatches.push(
-        keptForExec
-          .map((item) =>
-            item.trim().startsWith("\\") ? item : `${item};`,
-          )
-          .join("\n"),
-      );
+  dialect: EngineDialect,
+): SplitResult {
+  const statements = collectDialectStatements(sql, dialect);
+  for (const statement of statements) {
+    const metaError = checkMetaCommands(statement, dialect);
+    if (metaError !== null) {
+      return { statements: [], error: metaError };
     }
   }
-
-  if (createStatement === null || target === null) return null;
-
-  const executionSql =
-    dialect === "tsql" ? execBatches.join("\nGO\n") : execBatches.join("\n");
-
-  return {
-    createStatement,
-    target,
-    executionSql: executionSql.trim(),
-    setupSql: setupStatements.join(";\n"),
-  };
+  return { statements };
 }
 
 export function extractStatementPreviews(
   sql: string,
-  dialect: "sqlite" | "postgres" | "mysql" | "tsql",
+  dialect: EngineDialect,
 ): string[] {
-  const rawBatches =
-    dialect === "tsql" ? splitBatches(sql).map((b) => b.join("\n")) : [sql];
-  const previews: string[] = [];
-  for (const rawBatch of rawBatches) {
-    for (const stmt of splitBatchForDialog(rawBatch, dialect === "tsql")) {
-      previews.push(stmt.replace(/\s+/g, " ").trim());
-    }
-  }
-  return previews;
+  const statements =
+    dialect === "tsql"
+      ? splitSqlServerBatches(sql, (batch) =>
+          splitSqlServerControlStatements(batch).flatMap((part) =>
+            splitStandardStatements(part, "tsql"),
+          ),
+        )
+      : collectDialectStatements(sql, dialect);
+
+  return statements
+    .map((stmt) => stmt.replace(/\s+/g, " ").trim())
+    .filter((stmt) => stmt.length > 0 && stripLeadingComments(stmt).trim().length > 0);
 }

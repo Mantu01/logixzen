@@ -26,6 +26,7 @@ import {
 } from "@logixzen/ui/components/ui/tooltip";
 import { platformOf } from "@/shared/engine-catalog";
 import { formatBytes } from "@/shared/format";
+import { methodLabel as formatMethodLabel } from "@/lib/engine-status";
 import {
   type EngineCatalogEntry,
   type EngineOffer,
@@ -36,9 +37,9 @@ import {
   type RequirementKind,
   type VerificationResult,
 } from "@/shared/engines";
-import { errorMessage, isJobFinished, waitForJob } from "@/lib/engine-jobs";
+import { isJobFinished, waitForJob } from "@/lib/engine-jobs";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { cn } from "@logixzen/ui/lib/utils";
+import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 
 type Step = "select" | "review" | "install" | "done";
 
@@ -81,8 +82,7 @@ function installedBytesFor(
 }
 
 function methodLabel(entry: EngineCatalogEntry): string {
-  if (entry.method === "bundled") return "Bundled";
-  return "Local server";
+  return formatMethodLabel(entry.method);
 }
 
 function statusLabel(record: InstallationRecord | undefined): {
@@ -231,12 +231,9 @@ function SetupContent(): React.ReactElement {
     () =>
       offers
         .filter((offer) => offer.visible && !installedIds.has(offer.entry.id))
-        .sort((left, right) => {
-          if (left.entry.method !== right.entry.method) {
-            return left.entry.method === "bundled" ? -1 : 1;
-          }
-          return left.entry.displayName.localeCompare(right.entry.displayName);
-        }),
+        .sort((left, right) =>
+          left.entry.displayName.localeCompare(right.entry.displayName),
+        ),
     [offers, installedIds],
   );
 
@@ -536,7 +533,7 @@ function SetupContent(): React.ReactElement {
                                 <span>
                                   {download > 0
                                     ? `${formatBytes(download)} download`
-                                    : "No download"}
+                                    : "Online install"}
                                 </span>
                               </div>
                             </div>
@@ -595,7 +592,7 @@ function SetupContent(): React.ReactElement {
                   value={
                     downloadBytesFor(selected.entry, snapshot) > 0
                       ? formatBytes(downloadBytesFor(selected.entry, snapshot))
-                      : "Bundled with the app"
+                      : "Remote download"
                   }
                 />
                 <ReviewRow
@@ -1051,7 +1048,7 @@ function EngineDetails({
         <div>
           <dt className="text-muted-dim">Download</dt>
           <dd className="text-foreground">
-            {download > 0 ? formatBytes(download) : "Bundled"}
+            {download > 0 ? formatBytes(download) : "Remote pack"}
           </dd>
         </div>
         <div>

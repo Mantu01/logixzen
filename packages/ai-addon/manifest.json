@@ -1,15 +1,15 @@
 {
   "id": "com.logixzen.ai-assistant",
   "name": "AI Assistant",
-  "description": "Contextual SQL assistant add-on with multi-model profiles, Markdown output, encrypted API key storage, and OpenAI Base URL support.",
-  "version": "1.1.0",
+  "description": "Contextual SQL assistant with multi-endpoint model profiles, universal Markdown output, and OS-encrypted key storage.",
+  "version": "1.3.0",
   "apiVersion": 1,
   "minAppVersion": "0.1.0",
   "kind": "feature",
   "main": "main/index.js",
   "renderer": "renderer/index.js",
   "styles": ["renderer/index.css"],
-  "slots": ["ai.drawer", "settings.sections"],
+  "slots": ["ai.drawer"],
   "permissions": ["network", "secrets", "storage"],
   "files": {}
 }

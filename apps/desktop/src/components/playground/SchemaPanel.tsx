@@ -23,6 +23,7 @@ interface SchemaPanelProps {
   activeOptionId?: EngineOptionId;
   onSelectDatabase?: (datasetId: string) => void;
   side?: "left" | "right";
+  showColumns?: boolean;
 }
 
 export function SchemaPanel({

@@ -5,9 +5,9 @@ export type SubjectId =
   | "os"
   | "system-design";
 
-export type ServiceState = "available" | "coming";
+type ServiceState = "available" | "coming";
 
-export interface SubjectFeatureFlags {
+interface SubjectFeatureFlags {
   editor: boolean;
   databases: boolean;
   engines: boolean;
@@ -28,20 +28,6 @@ export interface SubjectDefinition {
   href: string;
   scriptExtension: string;
   features: SubjectFeatureFlags;
-}
-
-export interface Subject {
-  id: string;
-  label: string;
-  scriptExtension: string;
-}
-
-export interface LearningService {
-  id: string;
-  label: string;
-  summary: string;
-  state: ServiceState;
-  href?: string;
 }
 
 export const SUBJECT_REGISTRY: SubjectDefinition[] = [
@@ -152,26 +138,15 @@ export const SUBJECT_REGISTRY: SubjectDefinition[] = [
   },
 ];
 
-export const SUBJECTS: Subject[] = SUBJECT_REGISTRY.filter(
-  (subject) => subject.state === "available",
-).map(({ id, label, scriptExtension }) => ({ id, label, scriptExtension }));
-
-export const activeSubject: Subject = SUBJECTS[0];
-
-export const LEARNING_SERVICES: LearningService[] = SUBJECT_REGISTRY.map(
-  (subject) => ({
+export const activeSubject = (() => {
+  const subject = SUBJECT_REGISTRY.find((item) => item.state === "available")!;
+  return {
     id: subject.id,
     label: subject.label,
-    summary: subject.summary,
-    state: subject.state,
-    href: subject.state === "available" ? subject.href : undefined,
-  }),
-);
+    scriptExtension: subject.scriptExtension,
+  };
+})();
 
 export function getSubjectById(id: string): SubjectDefinition | undefined {
   return SUBJECT_REGISTRY.find((subject) => subject.id === id);
-}
-
-export function getAvailableSubjects(): SubjectDefinition[] {
-  return SUBJECT_REGISTRY.filter((subject) => subject.state === "available");
 }

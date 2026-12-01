@@ -36,19 +36,14 @@ export type AddonLifecycleState = "active" | "disabled" | "failed";
 
 export const ASSISTANT_ADDON_ID = "com.logixzen.ai-assistant";
 
-export type SlotName =
-  | "ai.drawer"
-  | "settings.sections"
-  | "editor:toolbar"
-  | "editor:drawer"
-  | "schema:toolbar"
-  | "schema:drawer"
-  | "learn:panel"
-  | "learn:drawer"
-  | "notes:panel"
-  | "notes:drawer"
-  | "settings:section"
-  | "databases:banner";
+export const OFFICIAL_ADDONS_BASE_URL =
+  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons";
+
+export const OFFICIAL_ASSISTANT_URL = `${OFFICIAL_ADDONS_BASE_URL}/com.logixzen.ai-assistant.lzxaddon`;
+
+export const OFFICIAL_ADDONS_CATALOG_URL = `${OFFICIAL_ADDONS_BASE_URL}/catalog.json`;
+
+export type SlotName = "ai.drawer";
 
 export interface AssistantPageContext {
   page: "editor" | "schema" | "practice" | "notes";
@@ -59,14 +54,11 @@ export interface AssistantPageContext {
   databaseName: string | null;
   getSchemaSummary: () => TableInfo[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
-  selectedModelId?: string;
-  hideModelPicker?: boolean;
   editor?: {
     fileName: string;
     sql: string;
     lastError: string | null;
     recentQueries: () => string[];
-    onInsertSql: (sql: string) => void;
   };
   schema?: {
     selectedTable: string | null;
@@ -78,7 +70,6 @@ export interface AssistantPageContext {
     errorMessage: string | null;
     hintsRevealed: number;
     attemptCount: number;
-    onInsertSql?: (sql: string) => void;
   };
   notes?: {
     note: AssistantNoteSnapshot | null;

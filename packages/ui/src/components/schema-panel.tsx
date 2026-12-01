@@ -53,6 +53,7 @@ interface SchemaPanelProps {
     tablesSection: React.ReactNode,
   ) => React.ReactNode;
   side?: "left" | "right";
+  showColumns?: boolean;
 }
 
 export function SchemaPanel({
@@ -66,6 +67,7 @@ export function SchemaPanel({
   onSelectDatabase,
   renderDatabaseSplit,
   side = "right",
+  showColumns = true,
 }: SchemaPanelProps): React.ReactElement {
   const [search, setSearch] = useState("");
   const [expandedTable, setExpandedTable] = useState<string | null>(
@@ -98,11 +100,12 @@ export function SchemaPanel({
     return tables.filter(
       (table) =>
         table.name.toLowerCase().includes(term) ||
-        table.columns.some((column) =>
-          column.name.toLowerCase().includes(term),
-        ),
+        (showColumns &&
+          table.columns.some((column) =>
+            column.name.toLowerCase().includes(term),
+          )),
     );
-  }, [tables, search]);
+  }, [tables, search, showColumns]);
 
   const toggle = (name: string): void => {
     setUserToggled(true);
@@ -146,8 +149,8 @@ export function SchemaPanel({
         <input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search tables and columns"
-          aria-label="Search schema"
+          placeholder={showColumns ? "Search tables and columns" : "Search tables"}
+          aria-label={showColumns ? "Search schema" : "Search tables"}
           className="h-full flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-muted-dim"
         />
       </div>
@@ -159,7 +162,7 @@ export function SchemaPanel({
           </p>
         ) : null}
         {filtered.map((table) => {
-          const open = openTable === table.name;
+          const open = showColumns && openTable === table.name;
           const selected = activeTable === table.name;
           return (
             <div key={table.name}>
@@ -169,30 +172,37 @@ export function SchemaPanel({
                   selected && "bg-accent text-accent-foreground",
                 )}
               >
-                <button
-                  type="button"
-                  aria-label={
-                    open ? `Collapse ${table.name}` : `Expand ${table.name}`
-                  }
-                  aria-expanded={open}
-                  onClick={() => toggle(table.name)}
-                  className="flex size-6 shrink-0 items-center justify-center"
-                >
-                  <ChevronRight
-                    className={cn(
-                      "size-3 shrink-0 text-muted-dim transition-transform duration-150",
-                      open && "rotate-90",
-                    )}
-                  />
-                </button>
+                {showColumns ? (
+                  <button
+                    type="button"
+                    aria-label={
+                      open ? `Collapse ${table.name}` : `Expand ${table.name}`
+                    }
+                    aria-expanded={open}
+                    onClick={() => toggle(table.name)}
+                    className="flex size-6 shrink-0 items-center justify-center"
+                  >
+                    <ChevronRight
+                      className={cn(
+                        "size-3 shrink-0 text-muted-dim transition-transform duration-150",
+                        open && "rotate-90",
+                      )}
+                    />
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => {
-                    setUserToggled(true);
-                    setExpandedTable(table.name);
+                    if (showColumns) {
+                      setUserToggled(true);
+                      setExpandedTable(table.name);
+                    }
                     onSelectTable(table.name);
                   }}
-                  className="flex h-7 min-w-0 flex-1 items-center gap-1.5 pr-2 text-left"
+                  className={cn(
+                    "flex h-7 min-w-0 flex-1 items-center gap-1.5 pr-2 text-left",
+                    !showColumns && "pl-2",
+                  )}
                 >
                   <Table2
                     className={cn(

@@ -1,18 +1,13 @@
 import { execFile } from "node:child_process";
 import { addonManager } from "../../addons/manager";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { EngineDialect, EngineOptionId } from "../../../shared/engines";
+import type { EngineDialect } from "../../../shared/engines";
 import type {
   SqlResult,
   TableInfo,
 } from "../../../shared/desktop-api";
+import { errorMessage } from "../../../shared/format";
 import {
   ensureEngineInstanceDirs,
   getInstanceConfigDir,
@@ -21,14 +16,13 @@ import {
 } from "../paths";
 import { getPackage, memoryProfile } from "../catalog";
 import { findFreePort, supervisor } from "../supervisor";
-import { retrieveSecret, storeSecret } from "../../secrets";
+import { storeSecret } from "../../secrets";
 import {
   parseCreateDatabase,
   parseDropDatabase,
   parseUseStatement,
-  stripLeadingComments,
+  splitScript,
 } from "../../../shared/sql";
-import { splitScript } from "../script-splitter";
 import { formatSqlRow } from "../value-formatter";
 import {
   findExecutable,
@@ -36,51 +30,30 @@ import {
   packRoot,
   waitFor,
 } from "../util";
-import { emptyResult, type EngineDriver, type SqlOptions } from "./base";
+import {
+  DEFAULT_MAX_ROWS,
+  emptyResult,
+  isScalarReadOnly,
+  NO_DATABASE_ERROR,
+  normalizeDbName,
+  readRuntimePort,
+  readSecretOrEmpty,
+  runIsolatedTempDb,
+  seedDatabaseIfNeeded,
+  writeRuntimePort,
+  type EngineDriver,
+  type SqlOptions,
+} from "./base";
 
-const DEFAULT_MAX_ROWS = 10000;
-const NO_DATABASE_ERROR =
-  "No database selected. Create a database or install a resource pack from Data Hub.";
+const ENGINE_ID = "mysql" as const;
+const DEFAULT_PORT = 3306;
+const ADMIN_SECRET = "engine:mysql:root";
 const SYSTEM_SCHEMAS = new Set([
   "information_schema",
   "performance_schema",
   "mysql",
   "sys",
 ]);
-
-interface FamilyConfig {
-  id: EngineOptionId;
-  dialect: EngineDialect;
-  label: string;
-  defaultPort: number;
-  serverBinary: string;
-  initBinary: string;
-  initArgs: (dataDir: string, baseDir: string) => string[];
-  configSection: string;
-  supportsXProtocol: boolean;
-  collation: string;
-}
-
-const MYSQL_CONFIG: FamilyConfig = {
-  id: "mysql",
-  dialect: "mysql",
-  label: "MySQL",
-  defaultPort: 3306,
-  serverBinary: "mysqld",
-  initBinary: "mysqld",
-  initArgs: (dataDir, baseDir) => [
-    "--initialize-insecure",
-    `--datadir=${dataDir}`,
-    `--basedir=${baseDir}`,
-  ],
-  configSection: "mysqld",
-  supportsXProtocol: true,
-  collation: "utf8mb4_0900_ai_ci",
-};
-
-interface MysqlRuntime {
-  port: number;
-}
 
 type RowDataPacket = Record<string, unknown>;
 
@@ -119,28 +92,13 @@ function loadMysqlModule(): MysqlModule {
     .load();
 }
 
-function isScalarReadOnly(statement: string): boolean {
-  const upper = stripLeadingComments(statement).trim().toUpperCase();
-  return (
-    upper.startsWith("SELECT") ||
-    upper.startsWith("SHOW") ||
-    upper.startsWith("EXPLAIN") ||
-    upper.startsWith("VALUES")
-  );
-}
-
-class MysqlFamilyDriver implements EngineDriver {
-  readonly dialect: EngineDialect;
+export class MysqlDriver implements EngineDriver {
+  readonly dialect: EngineDialect = "mysql";
   private admin: Connection | null = null;
   private session: Connection | null = null;
   private database: string | null = null;
-  private serverPort: number;
+  private serverPort = DEFAULT_PORT;
   private rootPassword = "";
-
-  constructor(private readonly config: FamilyConfig) {
-    this.dialect = config.dialect;
-    this.serverPort = config.defaultPort;
-  }
 
   public get port(): number {
     return this.serverPort;
@@ -152,13 +110,13 @@ class MysqlFamilyDriver implements EngineDriver {
     packDir: string;
     configFile: string;
   } {
-    const version = getPackage(this.config.id)?.version ?? "1";
-    ensureEngineInstanceDirs(this.config.id);
-    const configDir = getInstanceConfigDir(this.config.id);
+    const version = getPackage(ENGINE_ID)?.version ?? "1";
+    ensureEngineInstanceDirs(ENGINE_ID);
+    const configDir = getInstanceConfigDir(ENGINE_ID);
     return {
-      dataDir: getInstanceDataDir(this.config.id),
+      dataDir: getInstanceDataDir(ENGINE_ID),
       configDir,
-      packDir: packRoot(getPacksDir(this.config.id, version)),
+      packDir: packRoot(getPacksDir(ENGINE_ID, version)),
       configFile: join(
         configDir,
         process.platform === "win32" ? "my.ini" : "my.cnf",
@@ -170,7 +128,7 @@ class MysqlFamilyDriver implements EngineDriver {
     const found = findExecutable(this.paths().packDir, name);
     if (found === null) {
       throw new Error(
-        `${this.config.label} package is incomplete: ${name} was not found. Repair the engine from Databases.`,
+        `MySQL package is incomplete: ${name} was not found. Repair the engine from Databases.`,
       );
     }
     return found;
@@ -195,7 +153,7 @@ class MysqlFamilyDriver implements EngineDriver {
           if (error) {
             reject(
               new Error(
-                `${this.config.label} ${name} failed: ${(stderr || stdout || error.message).trim()}`,
+                `MySQL ${name} failed: ${(stderr || stdout || error.message).trim()}`,
               ),
             );
             return;
@@ -206,52 +164,16 @@ class MysqlFamilyDriver implements EngineDriver {
     });
   }
 
-  private runtimePath(): string {
-    return join(this.paths().configDir, "runtime.json");
-  }
-
-  private readRuntime(): MysqlRuntime | null {
-    try {
-      const raw = JSON.parse(
-        readFileSync(this.runtimePath(), "utf8"),
-      ) as MysqlRuntime;
-      return typeof raw.port === "number" ? raw : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private writeRuntime(): void {
-    mkdirSync(this.paths().configDir, { recursive: true, mode: 0o700 });
-    writeFileSync(
-      this.runtimePath(),
-      `${JSON.stringify({ port: this.serverPort }, null, 2)}\n`,
-      { encoding: "utf8", mode: 0o600 },
-    );
-  }
-
-  private secretKey(): string {
-    return `engine:${this.config.id}:root`;
-  }
-
-  private readSecret(): string {
-    try {
-      return retrieveSecret(this.secretKey()) ?? "";
-    } catch {
-      return "";
-    }
-  }
-
   private async initialize(): Promise<void> {
-    const { dataDir, packDir, configFile } = this.paths();
+    const { dataDir, configDir, packDir, configFile } = this.paths();
     const initialized = existsSync(join(dataDir, "mysql"));
 
     if (initialized) {
-      this.serverPort = this.readRuntime()?.port ?? this.config.defaultPort;
-      this.rootPassword = this.readSecret();
+      this.serverPort = readRuntimePort(configDir) ?? DEFAULT_PORT;
+      this.rootPassword = await readSecretOrEmpty(ADMIN_SECRET);
       if (this.rootPassword.length === 0) {
         throw new Error(
-          `${this.config.label} credentials for this instance are missing. Use Repair in Databases to re-initialize it.`,
+          "MySQL credentials for this instance are missing. Use Repair in Databases to re-initialize it.",
         );
       }
       return;
@@ -260,15 +182,16 @@ class MysqlFamilyDriver implements EngineDriver {
     rmSync(dataDir, { recursive: true, force: true });
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.rootPassword = generateSecret();
-    storeSecret(this.secretKey(), this.rootPassword);
+    await storeSecret(ADMIN_SECRET, this.rootPassword);
 
-    await this.runBinary(
-      this.config.initBinary,
-      this.config.initArgs(dataDir, packDir),
-    );
+    await this.runBinary("mysqld", [
+      "--initialize-insecure",
+      `--datadir=${dataDir}`,
+      `--basedir=${packDir}`,
+    ]);
 
-    this.serverPort = await findFreePort(this.config.defaultPort);
-    this.writeRuntime();
+    this.serverPort = await findFreePort(DEFAULT_PORT);
+    writeRuntimePort(configDir, this.serverPort);
 
     const profile = memoryProfile();
     const memory =
@@ -285,18 +208,18 @@ class MysqlFamilyDriver implements EngineDriver {
           ];
 
     const settings = [
-      `[${this.config.configSection}]`,
+      "[mysqld]",
       `basedir=${packDir.replace(/\\/g, "/")}`,
       `datadir=${dataDir.replace(/\\/g, "/")}`,
       "bind-address=127.0.0.1",
       `port=${this.serverPort}`,
-      ...(this.config.supportsXProtocol ? ["mysqlx=0"] : []),
+      "mysqlx=0",
       "performance_schema=OFF",
       "skip-log-bin",
       "secure_file_priv=NULL",
       "local_infile=0",
       "character-set-server=utf8mb4",
-      `collation-server=${this.config.collation}`,
+      "collation-server=utf8mb4_0900_ai_ci",
       ...memory,
       "",
     ].join("\n");
@@ -305,12 +228,12 @@ class MysqlFamilyDriver implements EngineDriver {
   }
 
   private async start(): Promise<void> {
-    if (supervisor.isRunning(this.config.id)) return;
+    if (supervisor.isRunning(ENGINE_ID)) return;
 
     const { configFile, packDir } = this.paths();
     supervisor.spawnEngineProcess({
-      engineId: this.config.id,
-      executable: this.resolveBinary(this.config.serverBinary),
+      engineId: ENGINE_ID,
+      executable: this.resolveBinary("mysqld"),
       args: [
         `--defaults-file=${configFile}`,
         ...(process.platform === "win32" ? ["--console"] : []),
@@ -329,7 +252,7 @@ class MysqlFamilyDriver implements EngineDriver {
     );
     if (!ready) {
       throw new Error(
-        `${this.config.label} did not become ready on 127.0.0.1:${this.serverPort}. Check the engine log.`,
+        `MySQL did not become ready on 127.0.0.1:${this.serverPort}. Check the engine log.`,
       );
     }
 
@@ -416,7 +339,7 @@ class MysqlFamilyDriver implements EngineDriver {
       this.admin = null;
     }
     await waitFor(
-      () => Promise.resolve(!supervisor.isRunning(this.config.id)),
+      () => Promise.resolve(!supervisor.isRunning(ENGINE_ID)),
       20,
       250,
     );
@@ -428,7 +351,7 @@ class MysqlFamilyDriver implements EngineDriver {
     options?: SqlOptions,
   ): Promise<SqlResult[]> {
     if (this.admin === null) {
-      throw new Error(`${this.config.label} is not connected.`);
+      throw new Error("MySQL is not connected.");
     }
     return this.executeOnConnection(
       this.session ?? this.admin,
@@ -486,7 +409,7 @@ class MysqlFamilyDriver implements EngineDriver {
                 emptyResult(
                   results.length,
                   stmtStart,
-                  error instanceof Error ? error.message : String(error),
+                  errorMessage(error),
                 ),
               );
             }
@@ -522,7 +445,7 @@ class MysqlFamilyDriver implements EngineDriver {
                 emptyResult(
                   results.length,
                   stmtStart,
-                  error instanceof Error ? error.message : String(error),
+                  errorMessage(error),
                 ),
               );
             }
@@ -558,14 +481,14 @@ class MysqlFamilyDriver implements EngineDriver {
                 emptyResult(
                   results.length,
                   stmtStart,
-                  error instanceof Error ? error.message : String(error),
+                  errorMessage(error),
                 ),
               );
             }
             continue;
           }
 
-          if (this.session === null && !isScalarReadOnly(statement)) {
+          if (this.session === null && !isScalarReadOnly(statement, true)) {
             results.push(
               emptyResult(results.length, stmtStart, NO_DATABASE_ERROR),
             );
@@ -622,7 +545,7 @@ class MysqlFamilyDriver implements EngineDriver {
             emptyResult(
               results.length,
               stmtStart,
-              error instanceof Error ? error.message : String(error),
+              errorMessage(error),
             ),
           );
         }
@@ -651,50 +574,25 @@ class MysqlFamilyDriver implements EngineDriver {
   }
 
   public async isolatedRun(setupSql: string, sql: string): Promise<SqlResult[]> {
-    if (this.admin === null) {
-      throw new Error(`${this.config.label} is not connected.`);
-    }
-    const started = performance.now();
-    const tempDb = `logixzen_iso_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    let tempConn: Connection | null = null;
-    try {
-      await this.admin.query(`CREATE DATABASE \`${tempDb}\``);
-      tempConn = await loadMysqlModule().createConnection(
-        this.connectionOptions("root", this.rootPassword, tempDb),
-      );
-      if (setupSql.trim().length > 0) {
-        const setupResults = await this.executeOnConnection(
-          tempConn,
-          setupSql,
-          { maxRows: Number.MAX_SAFE_INTEGER },
-          false,
-        );
-        const setupError = setupResults.find((item) => item.error !== undefined);
-        if (setupError?.error) {
-          return [emptyResult(0, started, setupError.error)];
-        }
-      }
-      return await this.executeOnConnection(tempConn, sql, {
-        maxRows: Number.MAX_SAFE_INTEGER,
-      });
-    } catch (error) {
-      return [
-        emptyResult(
-          0,
-          started,
-          error instanceof Error ? error.message : String(error),
+    return runIsolatedTempDb({
+      connected: this.admin !== null,
+      label: "MySQL",
+      setupSql,
+      sql,
+      createDb: async (tempDb) => {
+        await this.admin!.query(`CREATE DATABASE \`${tempDb}\``);
+      },
+      openConn: (tempDb) =>
+        loadMysqlModule().createConnection(
+          this.connectionOptions("root", this.rootPassword, tempDb),
         ),
-      ];
-    } finally {
-      if (tempConn !== null) {
-        try {
-          await tempConn.end();
-        } catch {}
-      }
-      try {
-        await this.admin.query(`DROP DATABASE IF EXISTS \`${tempDb}\``);
-      } catch {}
-    }
+      closeConn: (conn) => conn.end(),
+      execOnConn: (conn, query, options) =>
+        this.executeOnConnection(conn, query, options),
+      dropDb: async (tempDb) => {
+        await this.admin!.query(`DROP DATABASE IF EXISTS \`${tempDb}\``);
+      },
+    });
   }
 
   public async cancel(): Promise<void> {
@@ -723,7 +621,8 @@ class MysqlFamilyDriver implements EngineDriver {
       const name = String(table.table_name);
       const [columns] = await this.session.query<RowDataPacket[]>(
         `SELECT ordinal_position AS cid, column_name AS name, column_type AS type,
-                is_nullable AS is_nullable, column_default AS default_value, column_key AS key_type
+                is_nullable AS is_nullable, column_default AS default_value,
+                column_key AS key_type, extra AS extra
          FROM information_schema.columns
          WHERE table_schema = ? AND table_name = ?
          ORDER BY ordinal_position`,
@@ -737,6 +636,7 @@ class MysqlFamilyDriver implements EngineDriver {
         notNull: column.is_nullable === "NO",
         defaultValue: column.default_value,
         primaryKey: column.key_type === "PRI",
+        autoIncrement: /auto_increment/i.test(String(column.extra ?? "")),
       }));
 
       const [keyRows] = await this.session.query<RowDataPacket[]>(
@@ -825,18 +725,7 @@ class MysqlFamilyDriver implements EngineDriver {
     }
     await this.admin!.query(`CREATE DATABASE IF NOT EXISTS \`${dbName}\``);
     await this.useDatabase(dbName);
-    if (setupSql !== undefined && setupSql.trim().length > 0) {
-      const current = await this.getSchema();
-      if (reset || current.length === 0) {
-        const initResults = await this.execute(setupSql, {
-          maxRows: Number.MAX_SAFE_INTEGER,
-        });
-        const failed = initResults.find((item) => item.error !== undefined);
-        if (failed?.error) {
-          throw new Error(failed.error);
-        }
-      }
-    }
+    await seedDatabaseIfNeeded(this, setupSql, reset);
   }
 
   public currentDatabase(): string | null {
@@ -853,36 +742,4 @@ class MysqlFamilyDriver implements EngineDriver {
       return false;
     }
   }
-
-  public async getServerVersion(): Promise<string> {
-    const conn = this.session ?? this.admin;
-    if (conn === null) return this.config.label;
-    try {
-      const [rows] = await conn.query<RowDataPacket[]>(
-        "SELECT VERSION() AS version",
-      );
-      const version = (rows[0] as { version?: string } | undefined)?.version;
-      return version ? `${this.config.label} ${version}` : this.config.label;
-    } catch {
-      return this.config.label;
-    }
-  }
-}
-
-export class MysqlDriver extends MysqlFamilyDriver {
-  constructor() {
-    super(MYSQL_CONFIG);
-  }
-}
-
-function normalizeDbName(name: string): string {
-  const cleaned = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  if (cleaned.length === 0) {
-    throw new Error(`Invalid database name "${name}".`);
-  }
-  return cleaned;
 }

@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Database,
   Info,
   Monitor,
   Moon,
@@ -17,7 +15,6 @@ import { AboutSection } from "@logixzen/ui/components/about-section";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Badge } from "@logixzen/ui/components/ui/badge";
-import { Button } from "@logixzen/ui/components/ui/button";
 import {
   Card,
   CardAction,
@@ -28,11 +25,9 @@ import {
 } from "@logixzen/ui/components/ui/card";
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldGroup,
   FieldLabel,
-  FieldTitle,
 } from "@logixzen/ui/components/ui/field";
 import { Separator } from "@logixzen/ui/components/ui/separator";
 import { Slider } from "@logixzen/ui/components/ui/slider";
@@ -68,11 +63,10 @@ const THEME_OPTIONS: Array<{
 type SettingsTabValue =
   | "appearance"
   | "assistant"
-  | "engines"
   | "about";
 
 function normalizeTabParam(raw: string | null): SettingsTabValue {
-  if (raw === "assistant" || raw === "engines" || raw === "about") {
+  if (raw === "assistant" || raw === "about") {
     return raw;
   }
   return "appearance";
@@ -121,7 +115,7 @@ function SettingsContent(): React.ReactElement {
   return (
     <PageShell
       title="Settings"
-      subtitle="Appearance, editor typography, AI assistant, and local database engines"
+      subtitle="Theme, editor typography, AI models, and product details"
       breadcrumbs={[
         { label: "Workspace", href: "/playground" },
         { label: "Settings" },
@@ -146,10 +140,6 @@ function SettingsContent(): React.ReactElement {
             <TabsTrigger value="assistant">
               <Sparkles data-icon="inline-start" />
               AI Assistant
-            </TabsTrigger>
-            <TabsTrigger value="engines">
-              <Database data-icon="inline-start" />
-              Engines & Storage
             </TabsTrigger>
             <TabsTrigger value="about">
               <Info data-icon="inline-start" />
@@ -262,7 +252,7 @@ function SettingsContent(): React.ReactElement {
                 <Separator />
 
                 <div className="flex flex-col gap-2">
-                  <span className="section-label">Live SQL preview</span>
+                  <span className="section-label">Font preview</span>
                   <div className="overflow-x-auto border border-border bg-editor p-3">
                     <pre
                       className="font-mono leading-relaxed text-foreground"
@@ -280,50 +270,6 @@ function SettingsContent(): React.ReactElement {
 
           <TabsContent value="assistant" className="flex flex-col gap-4">
             <AiAssistantSettings />
-          </TabsContent>
-
-          <TabsContent value="engines" className="flex flex-col gap-4">
-            <Card>
-              <CardHeader className="border-b border-border">
-                <CardTitle>Active SQL engine</CardTitle>
-                <CardDescription>
-                  Local runtime and connection target used across SQL Editor
-                  and Practice grading.
-                </CardDescription>
-                <CardAction>
-                  <Badge variant="outline" className="font-mono uppercase">
-                    {activeDialect}
-                  </Badge>
-                </CardAction>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <FieldGroup>
-                  <Field orientation="horizontal">
-                    <FieldContent>
-                      <FieldTitle>Connected engine</FieldTitle>
-                      <FieldDescription>{activeEngineName}</FieldDescription>
-                    </FieldContent>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href="/engines">Manage Engines</Link>
-                    </Button>
-                  </Field>
-                  <Separator />
-                  <Field orientation="horizontal">
-                    <FieldContent>
-                      <FieldTitle>Environment runtime</FieldTitle>
-                      <FieldDescription>
-                        {connected
-                          ? (runtimeLabel ?? "Electron (native engine)")
-                          : "Browser preview"}
-                      </FieldDescription>
-                    </FieldContent>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href="/import">Data Hub</Link>
-                    </Button>
-                  </Field>
-                </FieldGroup>
-              </CardContent>
-            </Card>
           </TabsContent>
 
           <TabsContent value="about">
@@ -344,7 +290,7 @@ function SettingsContent(): React.ReactElement {
                 { keys: "Ctrl+Enter", action: "Run SQL query" },
                 { keys: "Ctrl+S", action: "Save file / submit query" },
                 { keys: "Ctrl+N / Ctrl+O", action: "New tab / Open .sql file" },
-                { keys: "Ctrl+\\", action: "Toggle sidebar" },
+                { keys: "Ctrl+B", action: "Toggle explorer panel" },
                 { keys: "Ctrl+,", action: "Open Settings" },
               ]}
               extraRows={[

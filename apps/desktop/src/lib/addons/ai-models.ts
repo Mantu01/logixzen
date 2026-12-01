@@ -1,26 +1,16 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ASSISTANT_ADDON_ID } from "@/shared/addons";
 
-export type DesktopAiProvider = "openai" | "anthropic" | "openrouter" | "custom";
-
-export interface DesktopAiModel {
+interface DesktopAiModel {
   id: string;
   name: string;
-  provider: DesktopAiProvider;
   model: string;
-  baseUrl: string | null;
+  baseUrl: string;
 }
 
-export interface DesktopAiPrivacy {
-  sendSchemaOnly: boolean;
-  sendHistory: boolean;
-  sendProgress: boolean;
-}
-
-export interface DesktopAiConfig {
+interface DesktopAiConfig {
   defaultModelId: string;
   models: DesktopAiModel[];
-  privacySettings: DesktopAiPrivacy;
 }
 
 export interface DesktopAiModelView extends DesktopAiModel {
@@ -28,137 +18,85 @@ export interface DesktopAiModelView extends DesktopAiModel {
   isDefault: boolean;
 }
 
-const STORAGE_KEY = "logixzen.aiModelsConfig";
+const STORAGE_KEY = "logixzen.aiModels";
 const SECRET_PREFIX = "logixzen:ai:key:";
 
-export const AI_MODEL_CHANGED_EVENT = "logixzen:ai-model-changed";
+const AI_MODEL_CHANGED_EVENT = "logixzen:ai-model-changed";
 
-export const PROVIDER_DEFAULT_MODELS: Record<DesktopAiProvider, string> = {
-  openai: "gpt-4o-mini",
-  anthropic: "claude-3-5-sonnet-latest",
-  openrouter: "openai/gpt-4o-mini",
-  custom: "llama3.2",
-};
-
-const EMPTY_CONFIG: DesktopAiConfig = {
-  defaultModelId: "",
-  models: [],
-  privacySettings: {
-    sendSchemaOnly: true,
-    sendHistory: true,
-    sendProgress: true,
-  },
-};
+const EMPTY_CONFIG: DesktopAiConfig = { defaultModelId: "", models: [] };
 
 const listeners = new Set<() => void>();
 
-function notifyListeners(): void {
-  for (const listener of listeners) listener();
+export function isLocalBaseUrl(baseUrl: string): boolean {
+  return /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/|$)/i.test(
+    baseUrl.trim(),
+  );
 }
 
-export function secretKeyName(modelId: string): string {
+function secretKeyName(modelId: string): string {
   return `${SECRET_PREFIX}${modelId}`;
 }
 
-export function isLocalBaseUrl(baseUrl: string | null | undefined): boolean {
-  if (!baseUrl) return false;
-  return /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(baseUrl.trim());
+async function readRawConfig(): Promise<string | null> {
+  try {
+    const value = await window.logixzen?.storage?.get(STORAGE_KEY);
+    if (typeof value === "string") return value;
+  } catch {}
+  try {
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
 }
 
-export async function readDesktopAiConfig(): Promise<DesktopAiConfig> {
-  if (typeof window === "undefined") return EMPTY_CONFIG;
-  let raw: string | null = null;
+function parseConfig(raw: string): DesktopAiConfig {
+  let parsed: unknown;
   try {
-    raw =
-      (await window.logixzen?.storage?.get(STORAGE_KEY)) ??
-      window.localStorage.getItem(STORAGE_KEY);
+    parsed = JSON.parse(raw);
   } catch {
-    raw = null;
+    return EMPTY_CONFIG;
   }
-
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as Partial<DesktopAiConfig>;
-      const models = Array.isArray(parsed.models)
-        ? parsed.models.filter(
-            (m): m is DesktopAiModel =>
-              Boolean(m) && typeof m.id === "string" && typeof m.model === "string",
-          )
-        : [];
-      const privacyRaw: Partial<DesktopAiPrivacy> = parsed.privacySettings ?? {};
-      const defaultId =
-        typeof parsed.defaultModelId === "string" &&
-        models.some((m) => m.id === parsed.defaultModelId)
-          ? parsed.defaultModelId
-          : (models[0]?.id ?? "");
-      return {
-        defaultModelId: defaultId,
-        models,
-        privacySettings: {
-          sendSchemaOnly: privacyRaw.sendSchemaOnly !== false,
-          sendHistory: privacyRaw.sendHistory !== false,
-          sendProgress: privacyRaw.sendProgress !== false,
-        },
-      };
-    } catch {}
+  if (parsed === null || typeof parsed !== "object") return EMPTY_CONFIG;
+  const source = parsed as Partial<DesktopAiConfig>;
+  const models: DesktopAiModel[] = [];
+  const seen = new Set<string>();
+  for (const entry of Array.isArray(source.models) ? source.models : []) {
+    if (
+      entry === null ||
+      typeof entry.id !== "string" ||
+      typeof entry.model !== "string" ||
+      typeof entry.baseUrl !== "string"
+    ) {
+      continue;
+    }
+    const id = entry.id.trim();
+    const model = entry.model.trim();
+    const baseUrl = entry.baseUrl.trim();
+    if (id.length === 0 || model.length === 0 || baseUrl.length === 0) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    models.push({ id, model, baseUrl, name: name.length > 0 ? name : model });
   }
+  if (models.length === 0) return EMPTY_CONFIG;
+  const requested =
+    typeof source.defaultModelId === "string" ? source.defaultModelId : "";
+  return {
+    defaultModelId: models.some((item) => item.id === requested)
+      ? requested
+      : models[0]!.id,
+    models,
+  };
+}
 
-  const addonApi = window.logixzen?.addons;
-  if (addonApi) {
-    try {
-      const list = await addonApi.list();
-      const installed = list.find(
-        (item) => item.id === ASSISTANT_ADDON_ID && item.enabled && item.state === "active",
-      );
-      if (installed) {
-        const addonCfg = (await addonApi.invoke(
-          ASSISTANT_ADDON_ID,
-          "config.get",
-        )) as {
-          provider?: DesktopAiProvider;
-          model?: string;
-          baseUrl?: string | null;
-          defaultModelId?: string;
-          models?: DesktopAiModel[];
-          privacySettings?: DesktopAiPrivacy;
-        };
-        const migratedModels: DesktopAiModel[] =
-          Array.isArray(addonCfg.models) && addonCfg.models.length > 0
-            ? addonCfg.models
-            : addonCfg.model
-              ? [
-                  {
-                    id: "default",
-                    name: addonCfg.model,
-                    provider: addonCfg.provider ?? "openai",
-                    model: addonCfg.model,
-                    baseUrl: addonCfg.baseUrl ?? null,
-                  },
-                ]
-              : [];
-        const migrated: DesktopAiConfig = {
-          defaultModelId:
-            addonCfg.defaultModelId &&
-            migratedModels.some((m) => m.id === addonCfg.defaultModelId)
-              ? addonCfg.defaultModelId
-              : (migratedModels[0]?.id ?? ""),
-          models: migratedModels,
-          privacySettings: addonCfg.privacySettings ?? EMPTY_CONFIG.privacySettings,
-        };
-        if (migrated.models.length > 0) {
-          await writeDesktopAiConfig(migrated, false);
-        }
-        return migrated;
-      }
-    } catch {}
-  }
-
-  return EMPTY_CONFIG;
+async function readDesktopAiConfig(): Promise<DesktopAiConfig> {
+  if (typeof window === "undefined") return EMPTY_CONFIG;
+  const raw = await readRawConfig();
+  return raw === null ? EMPTY_CONFIG : parseConfig(raw);
 }
 
 export async function writeDesktopAiConfig(
   config: DesktopAiConfig,
-  syncAddon = true,
 ): Promise<void> {
   const serialized = JSON.stringify(config);
   try {
@@ -167,16 +105,14 @@ export async function writeDesktopAiConfig(
   try {
     window.localStorage.setItem(STORAGE_KEY, serialized);
   } catch {}
-  if (syncAddon) {
-    await syncModelToAddon(config, config.defaultModelId);
-  }
-  notifyListeners();
+  await syncModelToAddon(config, config.defaultModelId, true);
+  for (const listener of listeners) listener();
 }
 
 export async function getModelApiKey(modelId: string): Promise<string | null> {
   try {
-    const val = await window.logixzen?.secrets?.retrieve(secretKeyName(modelId));
-    if (typeof val === "string" && val.trim().length > 0) return val.trim();
+    const value = await window.logixzen?.secrets?.retrieve(secretKeyName(modelId));
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
   } catch {}
   return null;
 }
@@ -186,9 +122,8 @@ export async function setModelApiKey(
   apiKey: string,
 ): Promise<void> {
   const trimmed = apiKey.trim();
-  if (!trimmed) throw new Error("API key cannot be empty.");
+  if (trimmed.length === 0) throw new Error("API key cannot be empty.");
   await window.logixzen?.secrets?.store(secretKeyName(modelId), trimmed);
-  notifyListeners();
 }
 
 export async function clearModelApiKey(modelId: string): Promise<void> {
@@ -198,96 +133,58 @@ export async function clearModelApiKey(modelId: string): Promise<void> {
       modelId,
     });
   } catch {}
-  notifyListeners();
 }
 
-export async function resolveModelViews(
+async function resolveModelViews(
   config: DesktopAiConfig,
 ): Promise<DesktopAiModelView[]> {
-  let addonHasDefaultKey = false;
-  let addonDefaultKeySet = new Map<string, boolean>();
-  const addonApi = window.logixzen?.addons;
-  if (addonApi) {
-    try {
-      const addonCfg = (await addonApi.invoke(
-        ASSISTANT_ADDON_ID,
-        "config.get",
-      )) as {
-        hasKey?: boolean;
-        modelViews?: Array<{ id: string; hasKey: boolean }>;
-      };
-      addonHasDefaultKey = Boolean(addonCfg.hasKey);
-      if (Array.isArray(addonCfg.modelViews)) {
-        addonDefaultKeySet = new Map(
-          addonCfg.modelViews.map((v) => [v.id, Boolean(v.hasKey)]),
-        );
-      }
-    } catch {}
-  }
-
   return Promise.all(
-    config.models.map(async (entry) => {
-      const storedKey = await getModelApiKey(entry.id);
-      const isDefault = entry.id === config.defaultModelId;
-      const addonKnowsKey =
-        addonDefaultKeySet.get(entry.id) ?? (isDefault && addonHasDefaultKey);
-      return {
-        ...entry,
-        hasKey: storedKey !== null || addonKnowsKey,
-        isDefault,
-      };
-    }),
+    config.models.map(async (entry) => ({
+      ...entry,
+      hasKey: (await getModelApiKey(entry.id)) !== null,
+      isDefault: entry.id === config.defaultModelId,
+    })),
   );
 }
 
 export async function syncModelToAddon(
   config: DesktopAiConfig,
   modelId?: string,
+  pushKeys = false,
 ): Promise<void> {
-  const addonApi = window.logixzen?.addons;
-  if (!addonApi) return;
+  const api = window.logixzen?.addons;
+  if (!api) return;
   try {
-    const list = await addonApi.list();
-    const active = list.find(
-      (item) => item.id === ASSISTANT_ADDON_ID && item.enabled && item.state === "active",
+    const installed = (await api.list()).find(
+      (item) =>
+        item.id === ASSISTANT_ADDON_ID &&
+        item.enabled &&
+        item.state === "active",
     );
-    if (!active) return;
+    if (!installed) return;
 
     const chosen =
-      (modelId ? config.models.find((m) => m.id === modelId) : undefined) ??
-      config.models.find((m) => m.id === config.defaultModelId) ??
+      config.models.find((item) => item.id === modelId) ??
+      config.models.find((item) => item.id === config.defaultModelId) ??
       config.models[0];
 
-    if (chosen) {
-      const key = await getModelApiKey(chosen.id);
-      if (key) {
-        await addonApi.invoke(ASSISTANT_ADDON_ID, "key.set", {
-          apiKey: key,
-          modelId: chosen.id,
-        });
-        await addonApi.invoke(ASSISTANT_ADDON_ID, "key.set", {
-          apiKey: key,
-        });
+    if (pushKeys) {
+      for (const entry of config.models) {
+        const key = await getModelApiKey(entry.id);
+        if (key !== null) {
+          await api.invoke(ASSISTANT_ADDON_ID, "key.set", {
+            apiKey: key,
+            modelId: entry.id,
+          });
+        }
       }
-      await addonApi.invoke(ASSISTANT_ADDON_ID, "config.set", {
-        provider: chosen.provider,
-        model: chosen.model,
-        baseUrl: chosen.baseUrl,
-        defaultModelId: chosen.id,
-        models: config.models,
-        privacySettings: config.privacySettings,
-      });
-    } else {
-      await addonApi.invoke(ASSISTANT_ADDON_ID, "config.set", {
-        defaultModelId: "",
-        models: [],
-        privacySettings: config.privacySettings,
-      });
     }
 
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent(AI_MODEL_CHANGED_EVENT));
-    }
+    await api.invoke(ASSISTANT_ADDON_ID, "config.set", {
+      defaultModelId: chosen?.id ?? "",
+      models: config.models,
+    });
+    window.dispatchEvent(new CustomEvent(AI_MODEL_CHANGED_EVENT));
   } catch {}
 }
 
@@ -301,24 +198,19 @@ export function useDesktopAiModels(): {
   const [views, setViews] = useState<DesktopAiModelView[]>([]);
   const [loaded, setLoaded] = useState(false);
 
-  const load = async (): Promise<void> => {
-    const nextCfg = await readDesktopAiConfig();
-    const nextViews = await resolveModelViews(nextCfg);
-    setConfig(nextCfg);
+  const reload = useCallback(async (isMounted?: () => boolean): Promise<void> => {
+    const nextConfig = await readDesktopAiConfig();
+    const nextViews = await resolveModelViews(nextConfig);
+    if (isMounted && !isMounted()) return;
+    setConfig(nextConfig);
     setViews(nextViews);
     setLoaded(true);
-  };
+  }, []);
 
   useEffect(() => {
     let active = true;
     const refresh = (): void => {
-      void readDesktopAiConfig().then(async (nextCfg) => {
-        const nextViews = await resolveModelViews(nextCfg);
-        if (!active) return;
-        setConfig(nextCfg);
-        setViews(nextViews);
-        setLoaded(true);
-      });
+      void reload(() => active);
     };
     refresh();
     listeners.add(refresh);
@@ -326,7 +218,12 @@ export function useDesktopAiModels(): {
       active = false;
       listeners.delete(refresh);
     };
-  }, []);
+  }, [reload]);
 
-  return { config, views, loaded, reload: load };
+  return {
+    config,
+    views,
+    loaded,
+    reload: () => reload(),
+  };
 }

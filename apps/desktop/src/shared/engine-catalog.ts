@@ -24,21 +24,27 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     id: "sqlite",
     engine: "sqlite",
     displayName: "SQLite",
-    advancedName: "SQLite in-process embedded database",
+    advancedName: "SQLite installable embedded runtime",
     publisher: "SQLite",
-    method: "bundled",
+    method: "driver",
     purpose:
-      "Lightweight embedded SQL database with zero external download and zero background service.",
+      "Lightweight serverless SQL database runtime installed on demand with zero background service.",
     dialect: "sqlite",
     license: "Public domain",
-    pin: "bundled",
+    pin: "1.0.0",
     sourceUrl: "https://www.sqlite.org/",
-    verification: "Run SELECT sqlite_version() via in-process SQLite.",
+    verification: "Run SELECT sqlite_version() via installed SQLite runtime.",
     platforms: MULTI_ARCH_PLATFORMS,
-    sizes: {},
+    sizes: {
+      "windows-x64": { downloadBytes: 881, installedBytes: 1 * MIB },
+      "windows-arm64": { downloadBytes: 881, installedBytes: 1 * MIB },
+      "macos-x64": { downloadBytes: 881, installedBytes: 1 * MIB },
+      "macos-arm64": { downloadBytes: 881, installedBytes: 1 * MIB },
+    },
+    minDiskBytes: 1 * MIB,
     elevation: "never",
     restart: "never",
-    recommended: true,
+    recommended: false,
     capabilities: {
       backup: true,
       portConfig: false,
@@ -153,17 +159,6 @@ export function platformOf(snapshot: PlatformSnapshot): CatalogPlatform | null {
   if (snapshot.osFamily === "macos")
     return arch === "x64" ? "macos-x64" : "macos-arm64";
   return null;
-}
-
-export function versionAtLeast(actual: string, minimum: string): boolean {
-  const left = actual.split(".").map(Number);
-  const right = minimum.split(".").map(Number);
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const a = left[index] ?? 0;
-    const b = right[index] ?? 0;
-    if (a !== b) return a > b;
-  }
-  return true;
 }
 
 function platformCheck(

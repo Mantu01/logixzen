@@ -1,21 +1,15 @@
 import {
   existsSync,
   mkdirSync,
-  readdirSync,
-  readFileSync,
   renameSync,
   statSync,
   unlinkSync,
   appendFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { shell } from "electron";
 import { logsDir } from "../paths";
 import { getInstanceLogsDir } from "../engine/paths";
 import type { EngineOptionId } from "../../shared/engines";
-import { currentSnapshot } from "../platform/snapshot";
-import { loadInstallState } from "../state/store";
-import type { DiagnosticsSummary, LogFileSummary } from "../../shared/engines";
 
 const MAX_LOG_SIZE = 5 * 1024 * 1024;
 const MAX_BACKUP_FILES = 5;
@@ -45,7 +39,7 @@ export function logPathFor(engineId: EngineOptionId): string {
   return join(getInstanceLogsDir(engineId), "engine.log");
 }
 
-export function redactText(text: string): string {
+function redactText(text: string): string {
   let result = text;
   for (const { pattern, replacement } of REDACTION_PATTERNS) {
     result = result.replace(pattern, replacement);
@@ -101,75 +95,4 @@ export function writeLog(
     const jobLog = join(jobsDir, `${context.jobId}.log`);
     appendLog(jobLog, line);
   }
-}
-
-export function listLogFiles(): LogFileSummary[] {
-  const root = logsDir();
-  if (!existsSync(root)) return [];
-  const results: LogFileSummary[] = [];
-
-  function collect(dir: string, prefix = ""): void {
-    if (!existsSync(dir)) return;
-    const entries = readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        collect(full, relative);
-      } else if (entry.isFile() && entry.name.endsWith(".log")) {
-        const stats = statSync(full);
-        results.push({
-          name: relative,
-          sizeBytes: stats.size,
-          updatedAt: stats.mtime.toISOString(),
-        });
-      }
-    }
-  }
-
-  collect(root);
-  return results.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-}
-
-export function tailLogFile(name: string, lines = 100): string[] {
-  const root = logsDir();
-  const safePath = join(root, name);
-  if (!safePath.startsWith(root) || !existsSync(safePath)) return [];
-  try {
-    const content = readFileSync(safePath, "utf8");
-    const rawLines = content.split("\n");
-    if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "")
-      rawLines.pop();
-    const count = Math.min(Math.max(lines, 1), 1000);
-    return rawLines.slice(-count).map((l) => redactText(l));
-  } catch {
-    return [];
-  }
-}
-
-export async function openLogsFolder(): Promise<void> {
-  const root = logsDir();
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-  await shell.openPath(root);
-}
-
-export async function getDiagnosticsSummary(): Promise<DiagnosticsSummary> {
-  const snapshot = currentSnapshot();
-  const loaded = await loadInstallState();
-  const logs = listLogFiles();
-
-  return {
-    platform: {
-      osFamily: snapshot.osFamily,
-      arch: snapshot.arch,
-      osVersion: snapshot.osVersion,
-      totalMemoryBytes: snapshot.totalMemoryBytes,
-    },
-    activeEngine: loaded.state.activeOptionId ?? null,
-    installedCount: loaded.state.installations.length,
-    readyCount: loaded.state.installations.filter((i) => i.status === "ready")
-      .length,
-    issues: loaded.issues,
-    logCount: logs.length,
-  };
 }

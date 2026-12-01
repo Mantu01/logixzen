@@ -2,7 +2,6 @@ import { BrowserWindow } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import type {
   BridgeResult,
-  DocsTopicId,
   EngineOptionId,
   FailureCode,
   JobKind,
@@ -27,14 +26,6 @@ const VALID_JOB_KINDS: ReadonlySet<JobKind> = new Set([
   "backup",
   "restore",
   "repair",
-]);
-
-const VALID_DOC_TOPICS: ReadonlySet<DocsTopicId> = new Set([
-  "sql-server-express",
-  "sql-server-localdb",
-  "sqlite",
-  "postgres",
-  "mysql",
 ]);
 
 export function isAuthorizedSender(
@@ -82,29 +73,6 @@ export function isValidJobId(value: unknown): value is string {
     value.length > 0 &&
     value.length <= 64 &&
     /^[a-zA-Z0-9_-]+$/.test(value)
-  );
-}
-
-export function isValidDocsTopic(value: unknown): value is DocsTopicId {
-  return (
-    typeof value === "string" && VALID_DOC_TOPICS.has(value as DocsTopicId)
-  );
-}
-
-export function isValidLogName(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 64)
-    return false;
-  if (value.includes("..") || value.includes("/") || value.includes("\\"))
-    return false;
-  return /^[a-zA-Z0-9_.-]+$/.test(value);
-}
-
-export function isValidLineCount(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= 1000
   );
 }
 

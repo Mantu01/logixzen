@@ -32,7 +32,6 @@ import { parsePackFile } from "@/lib/packs/packs";
 import type { Note, NotesPack } from "@/lib/packs/types";
 import { usePackStore } from "@/stores/usePackStore";
 import { cn, errorMessage } from "@logixzen/ui/lib/utils";
-import { noteSnippet } from "./note-markdown";
 
 export function NoteInlineEditor({
   note,
@@ -467,6 +466,20 @@ export function NewNoteDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function noteSnippet(content: string): string {
+  for (const paragraph of content.split(/\n\n+/)) {
+    const line = paragraph.trim().split("\n")[0]?.trim() ?? "";
+    if (
+      line.length === 0 ||
+      /^([#>|]|```)/.test(line)
+    ) {
+      continue;
+    }
+    return line.replace(/[*`]/g, "").slice(0, 160);
+  }
+  return "";
 }
 
 export function NoteListItem({

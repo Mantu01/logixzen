@@ -2,33 +2,20 @@
 
 import * as React from "react";
 import { useState } from "react";
-import {
-  AlertTriangle,
-  Check,
-  Download,
-  Loader2,
-  Pencil,
-  Plus,
-  Sparkles,
-  Star,
-  Trash2,
-} from "lucide-react";
+import { AlertTriangle, Check, Download, Loader2, Plus, Star, Trash2 } from "lucide-react";
 import { ASSISTANT_ADDON_ID } from "@/shared/addons";
-import { useInstalledAddons } from "@/lib/addons/use-addon-slot";
-import { setInstalledAddonsSnapshot } from "@/lib/addons/registry";
-import { OFFICIAL_ASSISTANT_URL } from "@/components/addons/optional-addons-section";
+import {
+  activateAssistantAddon,
+  useInstalledAddons,
+} from "@/lib/addons/use-addon-slot";
 import {
   clearModelApiKey,
   getModelApiKey,
   isLocalBaseUrl,
-  PROVIDER_DEFAULT_MODELS,
   setModelApiKey,
   useDesktopAiModels,
   writeDesktopAiConfig,
-  type DesktopAiConfig,
-  type DesktopAiModel,
   type DesktopAiModelView,
-  type DesktopAiProvider,
 } from "@/lib/addons/ai-models";
 import { Badge } from "@logixzen/ui/components/ui/badge";
 import { Button } from "@logixzen/ui/components/ui/button";
@@ -42,21 +29,12 @@ import {
 } from "@logixzen/ui/components/ui/card";
 import { Input } from "@logixzen/ui/components/ui/input";
 import { Label } from "@logixzen/ui/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@logixzen/ui/components/ui/select";
 import { Switch } from "@logixzen/ui/components/ui/switch";
 import { errorMessage } from "@logixzen/ui/lib/utils";
 
 interface ModelDraft {
   id: string;
   name: string;
-  provider: DesktopAiProvider;
   model: string;
   baseUrl: string;
   apiKey: string;
@@ -65,58 +43,11 @@ interface ModelDraft {
   hasExistingKey: boolean;
 }
 
-interface PresetOption {
-  label: string;
-  name: string;
-  provider: DesktopAiProvider;
-  model: string;
-  baseUrl: string;
-}
-
-const PRESETS: PresetOption[] = [
-  {
-    label: "OpenAI",
-    name: "GPT-4o Mini",
-    provider: "openai",
-    model: "gpt-4o-mini",
-    baseUrl: "",
-  },
-  {
-    label: "Anthropic",
-    name: "Claude 3.5 Sonnet",
-    provider: "anthropic",
-    model: "claude-3-5-sonnet-latest",
-    baseUrl: "",
-  },
-  {
-    label: "Gemini",
-    name: "Gemini 2.5 Flash",
-    provider: "custom",
-    model: "gemini-2.5-flash",
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-  },
-  {
-    label: "OpenRouter",
-    name: "OpenRouter GPT-4o Mini",
-    provider: "openrouter",
-    model: "openai/gpt-4o-mini",
-    baseUrl: "",
-  },
-  {
-    label: "Ollama",
-    name: "Ollama Llama 3.2",
-    provider: "custom",
-    model: "llama3.2",
-    baseUrl: "http://localhost:11434/v1/chat/completions",
-  },
-];
-
-function createEmptyDraft(makeDefault: boolean): ModelDraft {
+function createDraft(makeDefault: boolean): ModelDraft {
   return {
-    id: `model-${Date.now().toString(36)}`,
+    id: `model-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     name: "",
-    provider: "openai",
-    model: PROVIDER_DEFAULT_MODELS.openai,
+    model: "",
     baseUrl: "",
     apiKey: "",
     setAsDefault: makeDefault,
@@ -125,19 +56,20 @@ function createEmptyDraft(makeDefault: boolean): ModelDraft {
   };
 }
 
-function createDraftFromModel(view: DesktopAiModelView): ModelDraft {
+function draftFromView(view: DesktopAiModelView): ModelDraft {
   return {
     id: view.id,
     name: view.name,
-    provider: view.provider,
     model: view.model,
-    baseUrl: view.baseUrl ?? "",
+    baseUrl: view.baseUrl,
     apiKey: "",
     setAsDefault: view.isDefault,
     isNew: false,
     hasExistingKey: view.hasKey,
   };
 }
+
+type Feedback = { ok: boolean; text: string };
 
 export function AiAssistantSettings(): React.ReactElement {
   const addons = useInstalledAddons();
@@ -149,170 +81,138 @@ export function AiAssistantSettings(): React.ReactElement {
 
   const { config, views, loaded, reload } = useDesktopAiModels();
   const [draft, setDraft] = useState<ModelDraft | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [installingAddon, setInstallingAddon] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{
-    ok: boolean;
-    text: string;
-  } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  const handleInstallOrEnableAddon = async (): Promise<void> => {
-    const api = window.logixzen?.addons;
-    if (!api) return;
-    setInstallingAddon(true);
+  const installOrEnable = async (): Promise<void> => {
+    setInstalling(true);
     setFeedback(null);
     try {
-      if (assistantAddon && !assistantAddon.enabled) {
-        await api.enable(assistantAddon.id);
-      } else {
-        await api.installFromUrl(OFFICIAL_ASSISTANT_URL);
-      }
-      setInstalledAddonsSnapshot(await api.list());
+      if (!(await activateAssistantAddon(assistantAddon))) return;
       await reload();
+      if (config.models.length > 0) await writeDesktopAiConfig(config);
     } catch (caught) {
       setFeedback({ ok: false, text: errorMessage(caught) });
     } finally {
-      setInstallingAddon(false);
+      setInstalling(false);
     }
   };
 
-  const handleSaveDraft = async (event: React.FormEvent): Promise<void> => {
+  const saveDraft = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
     if (!draft) return;
-    const cleanModel =
-      draft.model.trim() || PROVIDER_DEFAULT_MODELS[draft.provider];
-    if (!cleanModel) {
-      setFeedback({ ok: false, text: "Enter a model ID." });
+    const model = draft.model.trim();
+    const baseUrl = draft.baseUrl.trim();
+    if (model.length === 0 || baseUrl.length === 0) {
+      setFeedback({ ok: false, text: "Enter a Base URL and model ID." });
       return;
     }
-    const cleanBaseUrl = draft.baseUrl.trim() || null;
-    if (draft.provider === "custom" && !cleanBaseUrl) {
-      setFeedback({
-        ok: false,
-        text: "Custom provider requires a Base URL.",
-      });
+    const duplicate = views.some(
+      (view) =>
+        view.id !== draft.id &&
+        view.baseUrl === baseUrl &&
+        view.model === model,
+    );
+    if (duplicate) {
+      setFeedback({ ok: false, text: "That endpoint and model are already added." });
       return;
     }
 
-    setSaving(true);
+    setBusy(true);
     setFeedback(null);
     try {
-      const cleanName = draft.name.trim() || cleanModel;
-      const profile: DesktopAiModel = {
-        id: draft.id,
-        name: cleanName,
-        provider: draft.provider,
-        model: cleanModel,
-        baseUrl: cleanBaseUrl,
-      };
       if (draft.apiKey.trim().length > 0) {
-        await setModelApiKey(profile.id, draft.apiKey);
+        await setModelApiKey(draft.id, draft.apiKey);
       }
-      const nextModels = draft.isNew
+      const name = draft.name.trim() || model;
+      const profile = { id: draft.id, name, model, baseUrl };
+      const models = draft.isNew
         ? [...config.models, profile]
         : config.models.map((item) => (item.id === profile.id ? profile : item));
-      const nextDefaultId = draft.setAsDefault
+      const defaultModelId = draft.setAsDefault
         ? profile.id
-        : config.defaultModelId || profile.id;
-      const nextConfig: DesktopAiConfig = {
-        defaultModelId: nextDefaultId,
-        models: nextModels,
-        privacySettings: config.privacySettings,
-      };
-      await writeDesktopAiConfig(nextConfig);
+        : config.models.some((item) => item.id === config.defaultModelId)
+          ? config.defaultModelId
+          : profile.id;
+      await writeDesktopAiConfig({ defaultModelId, models });
       await reload();
       setDraft(null);
       setFeedback({
         ok: true,
-        text: draft.isNew
-          ? `Added model "${cleanName}".`
-          : `Saved changes to "${cleanName}".`,
+        text: draft.isNew ? `Added “${name}”.` : `Saved “${name}”.`,
       });
     } catch (caught) {
       setFeedback({ ok: false, text: errorMessage(caught) });
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const handleSetDefault = async (view: DesktopAiModelView): Promise<void> => {
-    setSaving(true);
-    setFeedback(null);
+  const setDefault = async (view: DesktopAiModelView): Promise<void> => {
+    setBusy(true);
     try {
-      await writeDesktopAiConfig({
-        ...config,
-        defaultModelId: view.id,
-      });
+      await writeDesktopAiConfig({ ...config, defaultModelId: view.id });
       await reload();
-      setFeedback({
-        ok: true,
-        text: `"${view.name}" is now your default chat model.`,
-      });
+      setFeedback({ ok: true, text: `“${view.name}” is now the default model.` });
     } catch (caught) {
       setFeedback({ ok: false, text: errorMessage(caught) });
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const handleRemoveModel = async (view: DesktopAiModelView): Promise<void> => {
-    setSaving(true);
-    setFeedback(null);
+  const removeModel = async (view: DesktopAiModelView): Promise<void> => {
+    setBusy(true);
     try {
       await clearModelApiKey(view.id);
-      const remaining = config.models.filter((item) => item.id !== view.id);
-      const nextDefault =
+      const models = config.models.filter((item) => item.id !== view.id);
+      const defaultModelId =
         config.defaultModelId === view.id
-          ? (remaining[0]?.id ?? "")
+          ? (models[0]?.id ?? "")
           : config.defaultModelId;
-      await writeDesktopAiConfig({
-        ...config,
-        defaultModelId: nextDefault,
-        models: remaining,
-      });
+      await writeDesktopAiConfig({ defaultModelId, models });
       if (draft?.id === view.id) setDraft(null);
       await reload();
-      setFeedback({ ok: true, text: `Removed model "${view.name}".` });
+      setFeedback({ ok: true, text: `Removed “${view.name}”.` });
     } catch (caught) {
       setFeedback({ ok: false, text: errorMessage(caught) });
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const handleTestModel = async (
-    target: {
-      id: string;
-      name: string;
-      provider: DesktopAiProvider;
-      model: string;
-      baseUrl: string | null;
-    },
-    overrideKey?: string,
+  const testModel = async (
+    target: { id: string; name: string; model: string; baseUrl: string },
+    apiKey?: string,
   ): Promise<void> => {
     const api = window.logixzen?.addons;
-    if (!api || !addonReady) {
+    if (!api) return;
+    if (!addonReady) {
       setFeedback({
         ok: false,
-        text: "Install or enable the AI Assistant runtime first to test live connections.",
+        text: "Install or enable the AI Assistant extension to test a connection.",
       });
+      return;
+    }
+    if (target.model.trim().length === 0 || target.baseUrl.trim().length === 0) {
+      setFeedback({ ok: false, text: "Enter a Base URL and model ID." });
       return;
     }
     setTestingId(target.id);
     setFeedback(null);
     try {
-      const key = overrideKey?.trim() || (await getModelApiKey(target.id)) || undefined;
+      const key = apiKey?.trim() || (await getModelApiKey(target.id)) || undefined;
       const result = (await api.invoke(ASSISTANT_ADDON_ID, "connection.test", {
-        modelId: target.id,
         config: target,
         apiKey: key,
       })) as { ok: boolean; error?: string };
       setFeedback({
         ok: result.ok,
         text: result.ok
-          ? `"${target.name}" connected cleanly.`
-          : `"${target.name}": ${result.error ?? "Connection failed."}`,
+          ? `“${target.name}” connected.`
+          : `“${target.name}”: ${result.error ?? "Connection failed."}`,
       });
     } catch (caught) {
       setFeedback({ ok: false, text: errorMessage(caught) });
@@ -321,31 +221,43 @@ export function AiAssistantSettings(): React.ReactElement {
     }
   };
 
+  const clearDraftKey = async (): Promise<void> => {
+    if (!draft) return;
+    setBusy(true);
+    try {
+      await clearModelApiKey(draft.id);
+      setDraft({ ...draft, apiKey: "", hasExistingKey: false });
+      await reload();
+      setFeedback({ ok: true, text: "Cleared stored API key." });
+    } catch (caught) {
+      setFeedback({ ok: false, text: errorMessage(caught) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       {!addonReady ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-surface-alt px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Sparkles className="size-4 shrink-0 text-primary" />
-            <div className="min-w-0">
-              <p className="text-[12.5px] font-medium text-foreground">
-                {assistantAddon
-                  ? "AI Assistant is disabled"
-                  : "AI Assistant runtime is not installed"}
-              </p>
-              <p className="text-[11px] text-muted">
-                You can configure your models here and install the assistant
-                runtime to start chatting.
-              </p>
-            </div>
+          <div className="min-w-0">
+            <p className="text-[12.5px] font-medium text-foreground">
+              {assistantAddon
+                ? "AI Assistant is disabled"
+                : "AI Assistant extension is not installed"}
+            </p>
+            <p className="text-[11px] text-muted">
+              Model profiles are saved locally and sync to the extension when it
+              is active.
+            </p>
           </div>
           <Button
             type="button"
             size="sm"
-            disabled={installingAddon}
-            onClick={() => void handleInstallOrEnableAddon()}
+            disabled={installing}
+            onClick={() => void installOrEnable()}
           >
-            {installingAddon ? (
+            {installing ? (
               <Loader2 data-icon="inline-start" className="animate-spin" />
             ) : (
               <Download data-icon="inline-start" />
@@ -357,19 +269,20 @@ export function AiAssistantSettings(): React.ReactElement {
 
       <Card>
         <CardHeader className="border-b border-border">
-          <CardTitle>AI Models</CardTitle>
+          <CardTitle>AI models</CardTitle>
           <CardDescription>
-            Add multiple AI models, configure API keys, set a default model, and
-            switch between them inside the chat drawer.
+            Add one or more endpoints. Each entry pairs a Base URL with a model ID
+            and its own API key; the assistant uses whichever model you select in
+            the chat toolbar.
           </CardDescription>
           <CardAction>
             <Button
               type="button"
               size="sm"
-              disabled={!loaded || saving}
+              disabled={!loaded || busy}
               onClick={() => {
                 setFeedback(null);
-                setDraft(createEmptyDraft(views.length === 0));
+                setDraft(createDraft(views.length === 0));
               }}
             >
               <Plus data-icon="inline-start" />
@@ -380,9 +293,8 @@ export function AiAssistantSettings(): React.ReactElement {
 
         <CardContent className="flex flex-col gap-4">
           {views.length === 0 ? (
-            <div className="border border-dashed border-border bg-surface-alt/40 px-4 py-6 text-center text-[12px] text-muted">
-              No AI models added yet. Click Add model to connect OpenAI,
-              Anthropic, Gemini, OpenRouter, or Ollama.
+            <div className="border border-border bg-surface-alt/40 px-4 py-6 text-center text-[12px] text-muted">
+              No models yet. Add a Base URL, model ID, and API key to start.
             </div>
           ) : (
             <div className="flex flex-col divide-y divide-border border border-border">
@@ -391,43 +303,27 @@ export function AiAssistantSettings(): React.ReactElement {
                 return (
                   <div
                     key={view.id}
-                    className="flex flex-wrap items-center justify-between gap-3 bg-surface px-3.5 py-2.5"
+                    className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[12.5px] font-semibold text-foreground">
+                        <span className="truncate text-[12.5px] font-semibold text-foreground">
                           {view.name}
                         </span>
-                        <Badge
-                          variant="outline"
-                          className="font-mono text-[10px] uppercase"
-                        >
-                          {view.provider}
-                        </Badge>
                         {view.isDefault ? (
-                          <Badge
-                            variant="default"
-                            className="font-mono text-[10px]"
-                          >
+                          <Badge variant="default" className="font-mono text-[10px]">
                             Default
                           </Badge>
                         ) : null}
                         <Badge
-                          variant={
-                            view.hasKey || local ? "secondary" : "outline"
-                          }
+                          variant={view.hasKey || local ? "secondary" : "outline"}
                           className="font-mono text-[10px]"
                         >
-                          {view.hasKey
-                            ? "Key saved"
-                            : local
-                              ? "Localhost"
-                              : "No key"}
+                          {view.hasKey ? "Key saved" : local ? "Local" : "No key"}
                         </Badge>
                       </div>
                       <p className="mt-0.5 truncate font-mono text-[11px] text-muted">
-                        {view.model}
-                        {view.baseUrl ? ` · ${view.baseUrl}` : ""}
+                        {view.model} · {view.baseUrl}
                       </p>
                     </div>
 
@@ -437,46 +333,45 @@ export function AiAssistantSettings(): React.ReactElement {
                           type="button"
                           variant="outline"
                           size="xs"
-                          disabled={saving}
-                          onClick={() => void handleSetDefault(view)}
+                          disabled={busy}
+                          onClick={() => void setDefault(view)}
                         >
                           <Star data-icon="inline-start" />
-                          Set default
+                          Default
                         </Button>
                       ) : null}
                       <Button
                         type="button"
                         variant="outline"
                         size="xs"
-                        disabled={saving || testingId === view.id}
-                        onClick={() => void handleTestModel(view)}
+                        disabled={busy || testingId !== null}
+                        onClick={() => void testModel(view)}
                       >
                         {testingId === view.id ? (
                           <Loader2 data-icon="inline-start" className="animate-spin" />
                         ) : null}
-                        {testingId === view.id ? "Testing…" : "Test"}
+                        {testingId === view.id ? "Testing" : "Test"}
                       </Button>
                       <Button
                         type="button"
                         variant="outline"
                         size="xs"
-                        disabled={saving}
+                        disabled={busy}
                         onClick={() => {
                           setFeedback(null);
-                          setDraft(createDraftFromModel(view));
+                          setDraft(draftFromView(view));
                         }}
                       >
-                        <Pencil data-icon="inline-start" />
                         Edit
                       </Button>
                       <Button
                         type="button"
                         variant="ghost"
-                        size="xs"
-                        disabled={saving}
-                        onClick={() => void handleRemoveModel(view)}
-                        className="text-destructive hover:text-destructive"
+                        size="icon-xs"
+                        disabled={busy}
                         aria-label={`Remove ${view.name}`}
+                        className="text-muted hover:text-destructive"
+                        onClick={() => void removeModel(view)}
                       >
                         <Trash2 />
                       </Button>
@@ -489,33 +384,21 @@ export function AiAssistantSettings(): React.ReactElement {
 
           {draft ? (
             <form
-              onSubmit={(event) => void handleSaveDraft(event)}
+              onSubmit={(event) => void saveDraft(event)}
               className="flex flex-col gap-3 border border-border bg-surface-alt/50 p-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+              <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
                 <span className="text-[12.5px] font-semibold text-foreground">
-                  {draft.isNew ? "Add AI model" : `Edit "${draft.name || draft.model}"`}
+                  {draft.isNew ? "Add model" : `Edit “${draft.name || draft.model}”`}
                 </span>
-                <div className="flex flex-wrap items-center gap-1">
-                  {PRESETS.map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() =>
-                        setDraft({
-                          ...draft,
-                          name: preset.name,
-                          provider: preset.provider,
-                          model: preset.model,
-                          baseUrl: preset.baseUrl,
-                        })
-                      }
-                      className="border border-border bg-surface px-2 py-0.5 font-mono text-[10px] text-muted transition-colors hover:border-primary/50 hover:text-foreground"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setDraft(null)}
+                >
+                  Cancel
+                </Button>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -524,47 +407,12 @@ export function AiAssistantSettings(): React.ReactElement {
                   <Input
                     id="ai-model-name"
                     value={draft.name}
-                    placeholder="e.g. GPT-4o Mini or Local Llama"
+                    placeholder="SQL assistant"
                     onChange={(event) =>
                       setDraft({ ...draft, name: event.target.value })
                     }
                     className="bg-surface text-[12px]"
                   />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="ai-model-provider">Provider protocol</Label>
-                  <Select
-                    value={draft.provider}
-                    onValueChange={(next) => {
-                      const nextProvider = next as DesktopAiProvider;
-                      const wasDefault =
-                        draft.model.trim() === "" ||
-                        Object.values(PROVIDER_DEFAULT_MODELS).includes(draft.model);
-                      setDraft({
-                        ...draft,
-                        provider: nextProvider,
-                        model: wasDefault
-                          ? PROVIDER_DEFAULT_MODELS[nextProvider]
-                          : draft.model,
-                      });
-                    }}
-                  >
-                    <SelectTrigger
-                      id="ai-model-provider"
-                      className="w-full bg-surface text-[12px]"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value="openai">OpenAI</SelectItem>
-                        <SelectItem value="anthropic">Anthropic</SelectItem>
-                        <SelectItem value="openrouter">OpenRouter</SelectItem>
-                        <SelectItem value="custom">Custom OpenAI Base URL</SelectItem>
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -580,37 +428,34 @@ export function AiAssistantSettings(): React.ReactElement {
                   />
                 </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="ai-model-url">
-                    Base URL{" "}
-                    <span className="font-normal text-muted-dim">
-                      {draft.provider === "custom" ? "(required)" : "(optional)"}
-                    </span>
-                  </Label>
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <Label htmlFor="ai-model-url">Base URL</Label>
                   <Input
                     id="ai-model-url"
                     value={draft.baseUrl}
-                    placeholder={
-                      draft.provider === "custom"
-                        ? "https://... or http://localhost:11434/v1/chat/completions"
-                        : "Official endpoint"
-                    }
+                    placeholder="https://api.openai.com/v1"
+                    autoComplete="off"
+                    spellCheck={false}
                     onChange={(event) =>
                       setDraft({ ...draft, baseUrl: event.target.value })
                     }
                     className="bg-surface font-mono text-[12px]"
                   />
+                  <p className="text-[10.5px] text-muted-dim">
+                    HTTPS endpoint, or HTTP on localhost. The assistant appends the
+                    provider path automatically.
+                  </p>
                 </div>
               </div>
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="ai-model-key">
-                  API Key{" "}
-                  <span className="font-normal text-muted-dim">
+                  API key
+                  <span className="ml-1 font-normal text-muted-dim">
                     {draft.hasExistingKey
-                      ? "(saved in OS keychain — enter new key to replace)"
+                      ? "stored in the OS keychain"
                       : isLocalBaseUrl(draft.baseUrl)
-                        ? "(optional for localhost)"
+                        ? "optional for local endpoints"
                         : ""}
                   </span>
                 </Label>
@@ -618,12 +463,9 @@ export function AiAssistantSettings(): React.ReactElement {
                   <Input
                     id="ai-model-key"
                     type="password"
+                    autoComplete="off"
                     value={draft.apiKey}
-                    placeholder={
-                      draft.hasExistingKey
-                        ? "••••••••••••••••••••"
-                        : "Paste API key…"
-                    }
+                    placeholder={draft.hasExistingKey ? "Enter a new key to replace" : "Paste API key"}
                     onChange={(event) =>
                       setDraft({ ...draft, apiKey: event.target.value })
                     }
@@ -634,17 +476,9 @@ export function AiAssistantSettings(): React.ReactElement {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      disabled={saving}
-                      onClick={() => {
-                        void clearModelApiKey(draft.id).then(() =>
-                          setDraft({
-                            ...draft,
-                            apiKey: "",
-                            hasExistingKey: false,
-                          }),
-                        );
-                      }}
+                      disabled={busy}
                       className="text-destructive hover:text-destructive"
+                      onClick={() => void clearDraftKey()}
                     >
                       Clear key
                     </Button>
@@ -660,44 +494,41 @@ export function AiAssistantSettings(): React.ReactElement {
                       setDraft({ ...draft, setAsDefault: checked })
                     }
                   />
-                  Set as default model
+                  Use as default model
                 </label>
 
                 <div className="flex items-center gap-2">
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDraft(null)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="button"
                     variant="outline"
                     size="sm"
-                    disabled={saving || testingId !== null || !addonReady}
+                    disabled={
+                      busy ||
+                      testingId !== null ||
+                      !addonReady ||
+                      draft.model.trim().length === 0 ||
+                      draft.baseUrl.trim().length === 0
+                    }
                     onClick={() =>
-                      void handleTestModel(
+                      void testModel(
                         {
                           id: draft.id,
                           name: draft.name.trim() || draft.model.trim(),
-                          provider: draft.provider,
                           model: draft.model.trim(),
-                          baseUrl: draft.baseUrl.trim() || null,
+                          baseUrl: draft.baseUrl.trim(),
                         },
                         draft.apiKey,
                       )
                     }
                   >
-                    {testingId === draft.id ? "Testing…" : "Test connection"}
+                    {testingId === draft.id ? "Testing" : "Test connection"}
                   </Button>
                   <Button
                     type="submit"
                     size="sm"
-                    disabled={saving || draft.model.trim().length === 0}
+                    disabled={busy || draft.model.trim().length === 0 || draft.baseUrl.trim().length === 0}
                   >
-                    {saving ? (
+                    {busy ? (
                       <Loader2 data-icon="inline-start" className="animate-spin" />
                     ) : (
                       <Check data-icon="inline-start" />
@@ -727,91 +558,6 @@ export function AiAssistantSettings(): React.ReactElement {
           ) : null}
         </CardContent>
       </Card>
-
-      <Card>
-        <CardHeader className="border-b border-border">
-          <CardTitle>Context Privacy Controls</CardTitle>
-          <CardDescription>
-            Choose what workspace context the assistant may access during chat.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col divide-y divide-border p-0">
-          <PrivacyRow
-            label="Include schema context"
-            description="Allow reading table names, columns, and foreign-key definitions."
-            checked={config.privacySettings.sendSchemaOnly}
-            disabled={saving}
-            onChange={(checked) => {
-              void writeDesktopAiConfig({
-                ...config,
-                privacySettings: {
-                  ...config.privacySettings,
-                  sendSchemaOnly: checked,
-                },
-              });
-            }}
-          />
-          <PrivacyRow
-            label="Include recent query history"
-            description="Allow reading recent SQL statements executed in Editor."
-            checked={config.privacySettings.sendHistory}
-            disabled={saving}
-            onChange={(checked) => {
-              void writeDesktopAiConfig({
-                ...config,
-                privacySettings: {
-                  ...config.privacySettings,
-                  sendHistory: checked,
-                },
-              });
-            }}
-          />
-          <PrivacyRow
-            label="Include progress summary"
-            description="Allow reading solved count, points, and streak on Practice."
-            checked={config.privacySettings.sendProgress}
-            disabled={saving}
-            onChange={(checked) => {
-              void writeDesktopAiConfig({
-                ...config,
-                privacySettings: {
-                  ...config.privacySettings,
-                  sendProgress: checked,
-                },
-              });
-            }}
-          />
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function PrivacyRow({
-  label,
-  description,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}): React.ReactElement {
-  return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3">
-      <div className="min-w-0">
-        <div className="text-[12.5px] font-medium text-foreground">{label}</div>
-        <div className="text-[11px] text-muted">{description}</div>
-      </div>
-      <Switch
-        checked={checked}
-        disabled={disabled}
-        aria-label={label}
-        onCheckedChange={onChange}
-      />
     </div>
   );
 }

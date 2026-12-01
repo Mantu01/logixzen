@@ -105,7 +105,7 @@ export function loadAddonsState(): AddonStateFile {
   }
 }
 
-export function saveAddonsState(state: AddonStateFile): void {
+function saveAddonsState(state: AddonStateFile): void {
   writeAtomic(addonsStateFile(), state);
 }
 

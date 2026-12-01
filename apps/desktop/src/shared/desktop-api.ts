@@ -60,6 +60,7 @@ export interface ColumnInfo {
   notNull: boolean;
   defaultValue: unknown;
   primaryKey: boolean;
+  autoIncrement?: boolean;
 }
 
 export interface TableInfo {
@@ -100,7 +101,6 @@ export interface SetupApi {
 
 export interface AddonsApi {
   list: () => Promise<AddonInfo[]>;
-  install: () => Promise<AddonInstallResult | null>;
   installFromUrl: (
     url: string,
     expectedSha256?: string,

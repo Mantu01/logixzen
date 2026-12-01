@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Download,
-  FolderOpen,
   Loader2,
   SlidersHorizontal,
   X,
@@ -26,22 +25,21 @@ import {
   TooltipTrigger,
 } from "@logixzen/ui/components/ui/tooltip";
 import { AddonSlot } from "@/components/addons/addon-slot";
-import { setInstalledAddonsSnapshot } from "@/lib/addons/registry";
 import {
   syncModelToAddon,
   useDesktopAiModels,
 } from "@/lib/addons/ai-models";
 import {
+  activateAssistantAddon,
   useAddonSlot,
+  useAssistantProgress,
   useHasAddon,
   useInstalledAddons,
 } from "@/lib/addons/use-addon-slot";
 import {
   ASSISTANT_ADDON_ID,
-  type AddonInstallProgress,
   type AssistantPageContext,
 } from "@/shared/addons";
-import { OFFICIAL_ASSISTANT_URL } from "@/components/addons/optional-addons-section";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 
@@ -135,6 +133,7 @@ export function ContextualAssistantDrawer({
   const [resizing, setResizing] = useState(false);
   const [chosenModelId, setChosenModelId] = useState<string>("");
   const asideRef = useRef<HTMLElement | null>(null);
+  const keysSyncedRef = useRef(false);
   const { config, views } = useDesktopAiModels();
 
   const activeChatModelId =
@@ -145,7 +144,9 @@ export function ContextualAssistantDrawer({
   useEffect(() => {
     if (!context.open || !installed || slotEntries.length === 0) return;
     if (config.models.length === 0) return;
-    void syncModelToAddon(config, activeChatModelId);
+    const pushKeys = !keysSyncedRef.current;
+    keysSyncedRef.current = true;
+    void syncModelToAddon(config, activeChatModelId, pushKeys);
   }, [context.open, installed, slotEntries.length, config, activeChatModelId]);
 
   if (!context.open) {
@@ -196,8 +197,6 @@ export function ContextualAssistantDrawer({
 
   const enrichedContext: AssistantPageContext = {
     ...context,
-    selectedModelId: activeChatModelId || undefined,
-    hideModelPicker: true,
     getProgressSummary:
       context.getProgressSummary ??
       (() => {
@@ -251,10 +250,7 @@ export function ContextualAssistantDrawer({
             {views.length > 0 ? (
               <Select
                 value={activeChatModelId}
-                onValueChange={(nextId) => {
-                  setChosenModelId(nextId);
-                  void syncModelToAddon(config, nextId);
-                }}
+                onValueChange={(nextId) => setChosenModelId(nextId)}
               >
                 <SelectTrigger
                   aria-label="Chat model"
@@ -282,7 +278,7 @@ export function ContextualAssistantDrawer({
                 href="/settings?tab=assistant"
                 className="truncate font-mono text-[11px] text-primary hover:underline"
               >
-                + Add AI models in Settings
+                Add a model in Settings
               </Link>
             )}
             <Tooltip>
@@ -318,53 +314,20 @@ function QuickAssistantInstallCard({
   const addons = useInstalledAddons();
   const record = addons.find((item) => item.id === ASSISTANT_ADDON_ID);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<AddonInstallProgress | null>(null);
+  const [progress, setProgress] = useAssistantProgress();
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const api = window.logixzen?.addons;
-    if (!api) return;
-    return api.onProgress((event) => {
-      if (event.id === ASSISTANT_ADDON_ID || event.id === undefined) {
-        setProgress(event);
-      }
-    });
-  }, []);
-
   const installOrEnable = async (): Promise<void> => {
-    const api = window.logixzen?.addons;
-    if (!api) return;
+    if (!window.logixzen?.addons) return;
     setError(null);
     setBusy(true);
     try {
-      if (record !== undefined && !record.enabled) {
-        await api.enable(record.id);
-      } else {
-        await api.installFromUrl(OFFICIAL_ASSISTANT_URL);
-      }
-      setInstalledAddonsSnapshot(await api.list());
+      await activateAssistantAddon(record);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
       setProgress(null);
-    }
-  };
-
-  const installFile = async (): Promise<void> => {
-    const api = window.logixzen?.addons;
-    if (!api) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const outcome = await api.install();
-      if (outcome !== null) {
-        setInstalledAddonsSnapshot(await api.list());
-      }
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -399,30 +362,33 @@ function QuickAssistantInstallCard({
         </div>
 
         <ul className="flex flex-col gap-1 border border-border bg-surface-alt/50 p-3 font-mono text-[10.5px] text-muted">
-          <li>· OpenAI, Anthropic, Gemini, OpenRouter &amp; local URLs</li>
-          <li>· Configure multiple models with a default profile</li>
-          <li>· Credentials encrypted in OS keychain</li>
+          <li>· Connect any compatible Base URL and Model ID</li>
+          <li>· Save multiple named model profiles across endpoints</li>
+          <li>· API keys encrypted in OS keychain</li>
         </ul>
 
         {progress !== null ? (
           <div className="flex flex-col gap-1 border border-border bg-surface-alt p-2.5">
             <div className="flex justify-between font-mono text-[10px] text-muted">
               <span className="uppercase">{progress.phase}</span>
-              <span>
+              <span className="tabular-nums">
                 {progress.determinate && progress.percent !== null
                   ? `${progress.percent}%`
-                  : "Working…"}
+                  : "Working"}
               </span>
             </div>
             <div className="h-1.5 w-full bg-border">
               <div
-                className="h-full bg-primary transition-[width] duration-150"
-                style={{
-                  width:
-                    progress.determinate && progress.percent !== null
-                      ? `${progress.percent}%`
-                      : "45%",
-                }}
+                className={
+                  progress.determinate && progress.percent !== null
+                    ? "h-full bg-primary transition-[width] duration-150"
+                    : "h-full w-full animate-pulse bg-primary/60"
+                }
+                style={
+                  progress.determinate && progress.percent !== null
+                    ? { width: `${progress.percent}%` }
+                    : undefined
+                }
               />
             </div>
           </div>
@@ -435,38 +401,23 @@ function QuickAssistantInstallCard({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-2">
-          <Button
-            size="sm"
-            disabled={busy}
-            onClick={() => void installOrEnable()}
-            className="w-full"
-          >
-            {busy ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
-            ) : (
-              <Download data-icon="inline-start" />
-            )}
-            {busy
-              ? "Installing…"
-              : record
-                ? "Enable AI Assistant"
-                : "Download & Install"}
-          </Button>
-          {!record ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => void installFile()}
-              className="w-full"
-            >
-              <FolderOpen data-icon="inline-start" />
-              Install from file…
-            </Button>
-          ) : null}
-        </div>
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() => void installOrEnable()}
+          className="w-full"
+        >
+          {busy ? (
+            <Loader2 data-icon="inline-start" className="animate-spin" />
+          ) : (
+            <Download data-icon="inline-start" />
+          )}
+          {busy
+            ? "Installing"
+            : record
+              ? "Enable AI Assistant"
+              : "Download & Install"}
+        </Button>
       </div>
     </div>
   );

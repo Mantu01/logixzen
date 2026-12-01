@@ -40,7 +40,7 @@ const PACKAGES: Record<EngineOptionId, EnginePackage> = {
     name: "SQLite",
     kind: "embedded",
     dialect: "sqlite",
-    version: "bundled",
+    version: "1.0.0",
     adminRequired: false,
     artifacts: {},
   },
@@ -139,11 +139,7 @@ export function getPackage(id: EngineOptionId): EnginePackage | undefined {
   return PACKAGES[id];
 }
 
-export function allPackages(): EnginePackage[] {
-  return Object.values(PACKAGES);
-}
-
-export function getRealCpuArch(): "x64" | "arm64" {
+function getRealCpuArch(): "x64" | "arm64" {
   if (process.platform === "win32") {
     const native = process.env.PROCESSOR_ARCHITEW6432 || process.arch;
     return native.toLowerCase() === "arm64" ? "arm64" : "x64";
@@ -173,7 +169,7 @@ export function getRealCpuArch(): "x64" | "arm64" {
   return process.arch === "arm64" ? "arm64" : "x64";
 }
 
-export function platformKey(): CatalogPlatform {
+function platformKey(): CatalogPlatform {
   const osKey = process.platform === "win32" ? "windows" : "macos";
   return `${osKey}-${getRealCpuArch()}` as CatalogPlatform;
 }

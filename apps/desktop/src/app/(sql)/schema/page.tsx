@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   Group,
   Panel as ResizablePanel,
@@ -10,6 +11,7 @@ import {
 import {
   Grid2x2,
   Network,
+  Plus,
   RotateCcw,
   Trash2,
 } from "lucide-react";
@@ -37,7 +39,6 @@ import {
   AddonAssistantControl,
   ContextualAssistantDrawer,
 } from "@/components/addons/addon-assistant-control";
-import { NewDatabaseDialog } from "@/components/databases/new-database-dialog";
 import { SchemaPanel } from "@/components/playground/SchemaPanel";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { usePackStore } from "@/stores/usePackStore";
@@ -46,7 +47,7 @@ import {
   isDatasetForEngine,
   tablesFromDataset,
 } from "@/lib/dataset-from-sql";
-import { dialectLabel } from "@/lib/sql-editor";
+import { dialectLabel } from "@/shared/dialect-sql";
 import { cn } from "@logixzen/ui/lib/utils";
 
 const ErDiagram = dynamic(
@@ -70,9 +71,7 @@ export default function SchemaPage(): React.ReactElement {
   const activeOptionId = useSqlStore((state) => state.activeOptionId);
   const activeEngineName = useSqlStore((state) => state.activeEngineName);
   const activeDialect = useSqlStore((state) => state.activeDialect);
-  const engineInstalled = useSqlStore((state) => state.engineInstalled);
   const activateDataset = useSqlStore((state) => state.activateDataset);
-  const syncCreatedDataset = useSqlStore((state) => state.syncCreatedDataset);
   const dropDatabase = useSqlStore((state) => state.dropDatabase);
   const reseed = useSqlStore((state) => state.reseed);
 
@@ -198,12 +197,12 @@ export default function SchemaPage(): React.ReactElement {
             open={assistantOpen}
             onToggle={() => setAssistantOpen((prev) => !prev)}
           />
-          <NewDatabaseDialog
-            disabled={!engineInstalled}
-            onCreate={async (dataset) => {
-              await syncCreatedDataset(dataset);
-            }}
-          />
+          <Button asChild size="xs">
+            <Link href="/playground">
+              <Plus data-icon="inline-start" />
+              New database
+            </Link>
+          </Button>
         </div>
       }
       bodyClassName="overflow-hidden"
@@ -238,6 +237,7 @@ export default function SchemaPage(): React.ReactElement {
                 search={search}
                 onSearch={setSearch}
                 onSelect={setSelectedTable}
+                hideTableSelector
               />
             )}
           </div>

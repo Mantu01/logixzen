@@ -1,10 +1,11 @@
-import { SUPPORTED_ADDON_API } from "./trust";
 import type {
   AddonKind,
   AddonManifest,
   AddonPermission,
   SlotName,
 } from "./types";
+
+const SUPPORTED_ADDON_API = 1 as const;
 
 export const ADDON_ID_RE = /^[a-z0-9]+(\.[a-z0-9-]+)+$/;
 export const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -17,20 +18,7 @@ const VALID_PERMISSIONS: ReadonlySet<string> = new Set<AddonPermission>([
   "notifications",
 ]);
 
-const VALID_SLOTS: ReadonlySet<string> = new Set<SlotName>([
-  "ai.drawer",
-  "settings.sections",
-  "editor:toolbar",
-  "editor:drawer",
-  "schema:toolbar",
-  "schema:drawer",
-  "learn:panel",
-  "learn:drawer",
-  "notes:panel",
-  "notes:drawer",
-  "settings:section",
-  "databases:banner",
-]);
+const VALID_SLOTS: ReadonlySet<string> = new Set<SlotName>(["ai.drawer"]);
 
 const VALID_KINDS: ReadonlySet<string> = new Set<AddonKind>([
   "feature",

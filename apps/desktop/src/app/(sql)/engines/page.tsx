@@ -26,9 +26,8 @@ import { ConfirmActionDialog } from "@/components/databases/confirm-action-dialo
 import { DeleteDataDialog } from "@/components/databases/delete-data-dialog";
 import { EngineDetailsDialog } from "@/components/databases/engine-details-dialog";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { cn } from "@logixzen/ui/lib/utils";
+import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 import {
-  errorMessage,
   isJobFinished,
   jobStateLabel,
   waitForJob,
@@ -523,6 +522,22 @@ export default function EnginesPage(): React.ReactElement {
             />
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-3 border border-border bg-surface px-3.5 py-2.5 text-[11.5px]">
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-foreground">
+                Docker Container Environments
+              </span>
+              <span className="border border-primary/40 bg-primary/10 px-1.5 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-primary">
+                Coming Soon
+              </span>
+            </div>
+            <p className="text-muted-dim">
+              Spin up isolated database environments on demand using Docker containers.
+            </p>
+          </div>
+        </div>
       </div>
 
       <ConfirmActionDialog

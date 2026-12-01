@@ -23,10 +23,6 @@ export function getEnginesRootDir(): string {
   );
 }
 
-export function getCatalogDir(): string {
-  return join(getEnginesRootDir(), "catalog");
-}
-
 export function getDownloadsDir(): string {
   return join(getEnginesRootDir(), "downloads");
 }
@@ -49,10 +45,6 @@ export function getInstanceConfigDir(engineId: EngineOptionId): string {
 
 export function getInstanceLogsDir(engineId: EngineOptionId): string {
   return join(getInstanceDir(engineId), "logs");
-}
-
-export function getRegistryPath(): string {
-  return join(getEnginesRootDir(), "registry.json");
 }
 
 export function getPidFilePath(engineId: EngineOptionId): string {

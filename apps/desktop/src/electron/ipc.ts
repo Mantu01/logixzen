@@ -2,6 +2,7 @@ import { BrowserWindow } from "electron";
 import type { IpcMain } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { EngineOptionId } from "../shared/engines";
+import { errorMessage } from "../shared/format";
 import { addonManager } from "./addons/manager";
 import { engineService } from "./engine/service";
 import { registerDialogHandlers } from "./dialogs";
@@ -83,7 +84,7 @@ export function registerIpcHandlers(ipc: IpcMain): void {
       } catch (error) {
         return failureResult(
           "runtime",
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         );
       }
     };
@@ -226,20 +227,13 @@ export function registerIpcHandlers(ipc: IpcMain): void {
       } catch (error) {
         return {
           ok: false,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         };
       }
     };
   };
 
   ipc.handle("addons:list", addonGuarded(() => addonManager.list()));
-  ipc.handle(
-    "addons:install",
-    addonGuarded((event) => {
-      const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
-      return addonManager.installInteractive(owner);
-    }),
-  );
   ipc.handle(
     "addons:install-url",
     addonGuarded((_event, url, expectedSha256) => {

@@ -34,6 +34,7 @@ export function TableInspector({
   onSearch,
   onSelect,
   headerAction,
+  hideTableSelector = false,
 }: {
   tables: InspectorTableItem[];
   selected: string | null;
@@ -41,6 +42,7 @@ export function TableInspector({
   onSearch: (value: string) => void;
   onSelect: (name: string) => void;
   headerAction?: React.ReactNode;
+  hideTableSelector?: boolean;
 }): React.ReactElement {
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -67,36 +69,38 @@ export function TableInspector({
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-1">
-        <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute left-1.5 size-3 text-muted-dim" />
-          <Input
-            value={search}
-            onChange={(event) => onSearch(event.target.value)}
-            placeholder="Filter tables"
-            aria-label="Filter tables"
-            className="h-6 w-40 bg-transparent pl-6 text-[11.5px] sm:w-48"
-          />
+      {!hideTableSelector ? (
+        <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-1">
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-1.5 size-3 text-muted-dim" />
+            <Input
+              value={search}
+              onChange={(event) => onSearch(event.target.value)}
+              placeholder="Filter tables"
+              aria-label="Filter tables"
+              className="h-6 w-40 bg-transparent pl-6 text-[11.5px] sm:w-48"
+            />
+          </div>
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto sm:justify-end">
+            {visible.slice(0, 12).map((table) => (
+              <button
+                key={table.name}
+                type="button"
+                onClick={() => onSelect(table.name)}
+                className={cn(
+                  "h-6 shrink-0 border px-2 font-mono text-[10.5px] transition-colors",
+                  table.name === current.name
+                    ? "border-primary bg-primary/12 text-foreground"
+                    : "border-border text-muted-dim hover:bg-surface-hover hover:text-foreground",
+                )}
+              >
+                {table.name}
+              </button>
+            ))}
+          </div>
+          {headerAction}
         </div>
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto sm:justify-end">
-          {visible.slice(0, 12).map((table) => (
-            <button
-              key={table.name}
-              type="button"
-              onClick={() => onSelect(table.name)}
-              className={cn(
-                "h-6 shrink-0 border px-2 font-mono text-[10.5px] transition-colors",
-                table.name === current.name
-                  ? "border-primary bg-primary/12 text-foreground"
-                  : "border-border text-muted-dim hover:bg-surface-hover hover:text-foreground",
-              )}
-            >
-              {table.name}
-            </button>
-          ))}
-        </div>
-        {headerAction}
-      </div>
+      ) : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="mx-auto flex max-w-4xl flex-col gap-5">

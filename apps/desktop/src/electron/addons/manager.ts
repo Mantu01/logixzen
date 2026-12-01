@@ -1,4 +1,4 @@
-import { BrowserWindow, Notification, app, dialog } from "electron";
+import { BrowserWindow, Notification, app } from "electron";
 import { createHash } from "node:crypto";
 import {
   createWriteStream,
@@ -16,11 +16,12 @@ import http from "node:http";
 import https from "node:https";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
-import type {
-  AddonInfo,
-  AddonInstallProgress,
-  AddonInstallResult,
-  AddonUpdateInfo,
+import {
+  OFFICIAL_ADDONS_CATALOG_URL as OFFICIAL_ADDONS_CATALOG_URL_DEFAULT,
+  type AddonInfo,
+  type AddonInstallProgress,
+  type AddonInstallResult,
+  type AddonUpdateInfo,
 } from "../../shared/addons";
 import {
   addonDataDir,
@@ -40,7 +41,6 @@ import {
   mutateAddonsState,
   savePendingDeletions,
 } from "./state";
-import { ADDON_ARCHIVE_EXTENSION } from "./trust";
 import type {
   AddonCatalogEntry,
   AddonMainHost,
@@ -55,6 +55,7 @@ import {
   verifyFileHashesAsync,
   verifyManifestSignature,
 } from "./verify";
+import { errorMessage } from "../../shared/format";
 import {
   deleteStoredPrefix,
   deleteStoredValue,
@@ -68,18 +69,16 @@ import {
   storeSecret,
 } from "../secrets";
 
+const ADDON_ARCHIVE_EXTENSION = ".lzxaddon";
 const IPC_CHANNEL_RE = /^[a-z0-9][a-z0-9.-]{0,31}$/;
 const MAX_IPC_PAYLOAD_BYTES = 1024 * 1024;
 const IPC_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
 
-const OFFICIAL_GITHUB_PREFIX =
-  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/";
-
 export const OFFICIAL_ADDONS_CATALOG_URL =
   process.env.LOGIXZEN_ADDONS_CATALOG_URL ||
-  `${OFFICIAL_GITHUB_PREFIX}catalog.json`;
+  OFFICIAL_ADDONS_CATALOG_URL_DEFAULT;
 
 const nodeRequire = createRequire(__filename);
 
@@ -338,7 +337,7 @@ export class AddonManager {
   }
 
   private recordActivationFailure(id: string, error: unknown): void {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     mutateAddonsState((next) => {
       const item = next.addons.find((entry) => entry.id === id);
       if (item !== undefined) {
@@ -411,7 +410,7 @@ export class AddonManager {
         },
         set: async (key, value) => {
           ensurePermission("secrets");
-          storeSecret(`${keyPrefix}${key}`, value);
+          await storeSecret(`${keyPrefix}${key}`, value);
         },
         delete: async (key) => {
           ensurePermission("secrets");
@@ -742,7 +741,7 @@ export class AddonManager {
       try {
         await this.activateVerified(manifest, targetVersionDir);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         record.state = "failed";
         record.error = message;
         mutateAddonsState((state) => {
@@ -781,39 +780,6 @@ export class AddonManager {
         } catch {}
       }
     }
-  }
-
-  public async installInteractive(
-    owner?: BrowserWindow,
-  ): Promise<AddonInstallResult | null> {
-    const result = owner
-      ? await dialog.showOpenDialog(owner, {
-          title: "Install LogixZen Add-on",
-          filters: [
-            {
-              name: "LogixZen Add-on",
-              extensions: [ADDON_ARCHIVE_EXTENSION.slice(1)],
-            },
-          ],
-          properties: ["openFile"],
-        })
-      : await dialog.showOpenDialog({
-          title: "Install LogixZen Add-on",
-          filters: [
-            {
-              name: "LogixZen Add-on",
-              extensions: [ADDON_ARCHIVE_EXTENSION.slice(1)],
-            },
-          ],
-          properties: ["openFile"],
-        });
-
-    if (result.canceled || result.filePaths.length === 0) {
-      return null;
-    }
-    const chosen = result.filePaths[0];
-    if (chosen === undefined) return null;
-    return this.installFromFile(chosen);
   }
 
   public async installFromUrl(
@@ -903,7 +869,7 @@ export class AddonManager {
       try {
         await this.activateFromDisk({ ...record, enabled: true });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         mutateAddonsState((next) => {
           const target = next.addons.find((item) => item.id === id);
           if (target !== undefined) {

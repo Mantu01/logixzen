@@ -39,20 +39,27 @@ import type {
   SqlResult,
   TableInfo,
 } from "../../../shared/desktop-api";
+import { errorMessage } from "../../../shared/format";
 import {
   parseCreateDatabase,
   parseDropDatabase,
   parseUseStatement,
-  stripLeadingComments,
+  splitScript,
 } from "../../../shared/sql";
 import { formatSqlRow } from "../value-formatter";
-import { splitScript } from "../script-splitter";
-import { emptyResult, type EngineDriver, type SqlOptions } from "./base";
+import {
+  DEFAULT_MAX_ROWS,
+  emptyResult,
+  isScalarReadOnly,
+  NO_DATABASE_ERROR,
+  normalizeDbName,
+  runIsolatedTempDb,
+  seedDatabaseIfNeeded,
+  type EngineDriver,
+  type SqlOptions,
+} from "./base";
 
 const INSTANCE = "LogixZenPractice";
-const DEFAULT_MAX_ROWS = 10000;
-const NO_DATABASE_ERROR =
-  "No database selected. Create a database or install a resource pack from Data Hub.";
 const SYSTEM_DATABASES = new Set(["master", "tempdb", "model", "msdb"]);
 const ODBC_DRIVERS = [
   "ODBC Driver 18 for SQL Server",
@@ -88,8 +95,8 @@ function run(
   });
 }
 
-function localDbBinary(): string {
-  if (process.platform !== "win32") return "sqllocaldb.exe";
+export function findLocalDbExecutable(): string | null {
+  if (process.platform !== "win32") return null;
   const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
   const candidates = ["170", "160", "150", "140", "130", "120"];
   for (const version of candidates) {
@@ -103,12 +110,11 @@ function localDbBinary(): string {
     );
     if (existsSync(candidate)) return candidate;
   }
-  return "sqllocaldb.exe";
+  return null;
 }
 
-function isScalarReadOnly(statement: string): boolean {
-  const upper = stripLeadingComments(statement).trim().toUpperCase();
-  return upper.startsWith("SELECT") || upper.startsWith("VALUES");
+function localDbBinary(): string {
+  return findLocalDbExecutable() ?? "sqllocaldb.exe";
 }
 
 export class SqlServerDriver implements EngineDriver {
@@ -283,7 +289,7 @@ export class SqlServerDriver implements EngineDriver {
               emptyResult(
                 results.length,
                 batchStart,
-                error instanceof Error ? error.message : String(error),
+                errorMessage(error),
               ),
             );
           }
@@ -322,7 +328,7 @@ export class SqlServerDriver implements EngineDriver {
               emptyResult(
                 results.length,
                 batchStart,
-                error instanceof Error ? error.message : String(error),
+                errorMessage(error),
               ),
             );
           }
@@ -358,7 +364,7 @@ export class SqlServerDriver implements EngineDriver {
               emptyResult(
                 results.length,
                 batchStart,
-                error instanceof Error ? error.message : String(error),
+                errorMessage(error),
               ),
             );
           }
@@ -425,7 +431,7 @@ export class SqlServerDriver implements EngineDriver {
           emptyResult(
             results.length,
             batchStart,
-            error instanceof Error ? error.message : String(error),
+            errorMessage(error),
           ),
         );
       }
@@ -462,51 +468,25 @@ export class SqlServerDriver implements EngineDriver {
     setupSql: string,
     sqlText: string,
   ): Promise<SqlResult[]> {
-    if (this.admin === null) {
-      throw new Error("SQL Server is not connected.");
-    }
-    const started = performance.now();
-    const tempDb = `logixzen_iso_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    let tempConn: SqlConnection | null = null;
-    try {
-      await this.admin.promises.query(`CREATE DATABASE [${tempDb}]`);
-      tempConn = await loadSqlServerModule().promises.open(
-        this.buildConnection(tempDb),
-      );
-      if (setupSql.trim().length > 0) {
-        const setupResults = await this.executeOnConnection(
-          tempConn,
-          setupSql,
-          { maxRows: Number.MAX_SAFE_INTEGER },
-        );
-        const setupError = setupResults.find((item) => item.error !== undefined);
-        if (setupError?.error) {
-          return [emptyResult(0, started, setupError.error)];
-        }
-      }
-      return await this.executeOnConnection(tempConn, sqlText, {
-        maxRows: Number.MAX_SAFE_INTEGER,
-      });
-    } catch (error) {
-      return [
-        emptyResult(
-          0,
-          started,
-          error instanceof Error ? error.message : String(error),
-        ),
-      ];
-    } finally {
-      if (tempConn !== null) {
-        try {
-          await tempConn.promises.close();
-        } catch {}
-      }
-      try {
-        await this.admin.promises.query(
+    return runIsolatedTempDb({
+      connected: this.admin !== null,
+      label: "SQL Server",
+      setupSql,
+      sql: sqlText,
+      createDb: async (tempDb) => {
+        await this.admin!.promises.query(`CREATE DATABASE [${tempDb}]`);
+      },
+      openConn: (tempDb) =>
+        loadSqlServerModule().promises.open(this.buildConnection(tempDb)),
+      closeConn: (conn) => conn.promises.close(),
+      execOnConn: (conn, query, options) =>
+        this.executeOnConnection(conn, query, options),
+      dropDb: async (tempDb) => {
+        await this.admin!.promises.query(
           `IF DB_ID(N'${tempDb}') IS NOT NULL BEGIN ALTER DATABASE [${tempDb}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [${tempDb}]; END`,
         );
-      } catch {}
-    }
+      },
+    });
   }
 
   public async cancel(): Promise<void> {
@@ -531,7 +511,8 @@ export class SqlServerDriver implements EngineDriver {
       const escaped = name.replace(/'/g, "''");
       const columnsResult = await this.connection.promises.query(
         `SELECT ORDINAL_POSITION AS cid, COLUMN_NAME AS name, DATA_TYPE AS type,
-                IS_NULLABLE AS nullable, COLUMN_DEFAULT AS default_value
+                IS_NULLABLE AS nullable, COLUMN_DEFAULT AS default_value,
+                COLUMNPROPERTY(OBJECT_ID(N'${escaped}'), COLUMN_NAME, 'IsIdentity') AS is_identity
          FROM INFORMATION_SCHEMA.COLUMNS
          WHERE TABLE_NAME = '${escaped}'
          ORDER BY ORDINAL_POSITION`,
@@ -558,6 +539,7 @@ export class SqlServerDriver implements EngineDriver {
           type: string;
           nullable: string;
           default_value: unknown;
+          is_identity?: unknown;
         };
         return {
           cid: Number(column.cid),
@@ -566,6 +548,7 @@ export class SqlServerDriver implements EngineDriver {
           notNull: column.nullable === "NO",
           defaultValue: column.default_value,
           primaryKey: primary.has(String(column.name)),
+          autoIncrement: Number(column.is_identity) === 1,
         };
       });
 
@@ -673,18 +656,7 @@ export class SqlServerDriver implements EngineDriver {
       `IF DB_ID(N'${dbName}') IS NULL CREATE DATABASE [${dbName}]`,
     );
     await this.useDatabase(dbName);
-    if (setupSql !== undefined && setupSql.trim().length > 0) {
-      const current = await this.getSchema();
-      if (reset || current.length === 0) {
-        const initResults = await this.execute(setupSql, {
-          maxRows: Number.MAX_SAFE_INTEGER,
-        });
-        const failed = initResults.find((item) => item.error !== undefined);
-        if (failed?.error) {
-          throw new Error(failed.error);
-        }
-      }
-    }
+    await seedDatabaseIfNeeded(this, setupSql, reset);
   }
 
   public currentDatabase(): string | null {
@@ -702,32 +674,4 @@ export class SqlServerDriver implements EngineDriver {
       return false;
     }
   }
-
-  public async getServerVersion(): Promise<string> {
-    const conn = this.connection ?? this.admin;
-    if (conn === null) return "Microsoft SQL Server";
-    try {
-      const result = await conn.promises.query("SELECT @@VERSION AS version");
-      const version = (
-        result.results[0]?.[0] as { version?: string } | undefined
-      )?.version;
-      return version ? version.split("\n")[0]!.trim() : "Microsoft SQL Server";
-    } catch {
-      return "Microsoft SQL Server";
-    }
-  }
-}
-
-export const sqlServerInstance = INSTANCE;
-
-function normalizeDbName(name: string): string {
-  const cleaned = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  if (cleaned.length === 0) {
-    throw new Error(`Invalid database name "${name}".`);
-  }
-  return cleaned;
 }

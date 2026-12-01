@@ -21,6 +21,7 @@ import {
   ENGINE_CATALOG,
   resolveEngineOffers,
 } from "../../shared/engine-catalog";
+import { errorMessage } from "../../shared/format";
 import { currentSnapshot, refreshSnapshot } from "../platform/snapshot";
 import { deleteSecret } from "../secrets";
 import {
@@ -161,8 +162,13 @@ const FINISH_STAGE: CreateStageSpec = {
 
 function installStages(optionId: EngineOptionId): CreateStageSpec[] {
   const entry = catalogEntry(optionId);
-  if (entry.method === "bundled") {
-    return [DETECT_STAGE, VERIFY_STAGE, FINISH_STAGE];
+  if (entry.method === "driver") {
+    return [
+      DETECT_STAGE,
+      { id: "driver", label: "Downloading SQLite runtime", weight: 4 },
+      VERIFY_STAGE,
+      FINISH_STAGE,
+    ];
   }
   const download: CreateStageSpec = {
     id: "download",
@@ -196,6 +202,7 @@ function installStages(optionId: EngineOptionId): CreateStageSpec[] {
 }
 
 const DRIVER_ADDON_MAP: Partial<Record<EngineOptionId, string>> = {
+  sqlite: "com.logixzen.driver-sqlite",
   postgres: "com.logixzen.driver-postgres",
   mysql: "com.logixzen.driver-mysql",
   sqlserver: "com.logixzen.driver-sqlserver",
@@ -260,7 +267,7 @@ async function ensureDriverAddon(
     );
   } catch (error) {
     throw new Error(
-      `Could not install required driver pack "${driverAddonId}". Check internet connection or install the .lzxaddon driver pack from Data Hub. (${stringify(error)})`,
+      `Could not install required package "${driverAddonId}". Check your internet connection and retry. (${errorMessage(error)})`,
     );
   }
 }
@@ -377,7 +384,7 @@ class SetupService {
     } catch (error) {
       return failureResult(
         "unknown",
-        `Could not read this computer's details: ${stringify(error)}`,
+        `Could not read this computer's details: ${errorMessage(error)}`,
       );
     }
   }
@@ -388,7 +395,7 @@ class SetupService {
     } catch (error) {
       return failureResult(
         "unknown",
-        `Could not refresh system details: ${stringify(error)}`,
+        `Could not refresh system details: ${errorMessage(error)}`,
       );
     }
   }
@@ -469,7 +476,7 @@ class SetupService {
       const verification: VerificationResult = {
         ok: false,
         checkedAt,
-        detail: stringify(error),
+        detail: errorMessage(error),
       };
       await updateInstallationStatus(optionId, "needs-repair", verification);
       if (previousOptionId !== null && previousOptionId !== optionId) {
@@ -669,7 +676,7 @@ class SetupService {
       await engineService.select(optionId);
     } catch (error) {
       throw new Error(
-        `${entry.displayName} could not start. ${stringify(error)}\nLog: ${logPathFor(optionId)}`,
+        `${entry.displayName} could not start. ${errorMessage(error)}\nLog: ${logPathFor(optionId)}`,
       );
     }
 
@@ -846,10 +853,6 @@ class SetupService {
     }
     return { ok: true, data: usage };
   }
-}
-
-function stringify(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export const setupService = new SetupService();

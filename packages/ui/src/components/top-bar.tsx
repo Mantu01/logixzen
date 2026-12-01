@@ -88,16 +88,14 @@ export function AppTopBar({
           <TooltipTrigger asChild>
             <button
               type="button"
-              aria-label="Donate via Razorpay"
+              aria-label="Support LogixZen"
               onClick={openDonateUrl}
               className="flex h-full w-9 items-center justify-center text-muted transition-colors hover:bg-surface-hover hover:text-primary"
             >
               <IndianRupee className="size-3.5" />
             </button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">
-            Support LogixZen (razorpay.me/@mantukumar9570)
-          </TooltipContent>
+          <TooltipContent side="bottom">Support LogixZen</TooltipContent>
         </Tooltip>
 
         {showSettings ? (

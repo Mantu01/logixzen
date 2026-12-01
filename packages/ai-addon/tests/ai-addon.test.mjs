@@ -46,11 +46,11 @@ test.after(() => {
   fs.rmSync(TEST_ROOT, { recursive: true, force: true });
 });
 
-test("packaged ai-assistant .lzxaddon is under 80 KB and uses host React without bundling React", async () => {
+test("packaged ai-assistant .lzxaddon is under 1 MB and uses host React without bundling React", async () => {
   const packPath = path.join(REPO_ROOT, "packages/ai-addon/build/com.logixzen.ai-assistant.lzxaddon");
   assert.ok(fs.existsSync(packPath));
   const sizeBytes = fs.statSync(packPath).size;
-  assert.ok(sizeBytes < 80 * 1024, `Expected < 80 KB, got ${sizeBytes}`);
+  assert.ok(sizeBytes < 1024 * 1024, `Expected < 1 MB, got ${sizeBytes}`);
 
   const manager = new AddonManager();
   await manager.initialize();
@@ -131,15 +131,19 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
   const packPath = path.join(REPO_ROOT, "packages/ai-addon/build/com.logixzen.ai-assistant.lzxaddon");
   await manager.installFromFile(packPath);
 
-  await manager.invoke(ADDON_ID, "key.set", { apiKey: "sk-secret-test-999" });
-  const cfg = await manager.invoke(ADDON_ID, "config.set", {
-    provider: "openai",
-    model: "gpt-4o-mini",
-    baseUrl,
-    privacySettings: { sendSchemaOnly: true, sendHistory: true, sendProgress: true },
+  await manager.invoke(ADDON_ID, "key.set", {
+    apiKey: "sk-secret-test-999",
+    modelId: "primary",
   });
-  assert.equal(cfg.hasKey, true);
-  assert.equal(cfg.baseUrl, baseUrl);
+  const cfg = await manager.invoke(ADDON_ID, "config.set", {
+    defaultModelId: "primary",
+    models: [
+      { id: "primary", name: "Primary", model: "gpt-4o-mini", baseUrl },
+    ],
+  });
+  assert.equal(cfg.defaultModelId, "primary");
+  assert.equal(cfg.models[0].baseUrl, baseUrl);
+  assert.equal(cfg.modelViews[0].hasKey, true);
   assert.ok(!JSON.stringify(cfg).includes("sk-secret-test-999"));
 
   const conn = await manager.invoke(ADDON_ID, "connection.test", {});
@@ -185,7 +189,6 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
       "list_tables",
       "{}",
       { page: "schema", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, schema: { selectedTable: "orders", viewMode: "diagram" } },
-      cfg.privacySettings,
     ).output,
   );
   assert.deepEqual(listOut, ["users(2)", "orders(2)"]);
@@ -194,7 +197,6 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
     "describe_tables",
     '{"names":["orders"]}',
     { page: "schema", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, schema: { selectedTable: "orders", viewMode: "diagram" } },
-    cfg.privacySettings,
   ).output;
   assert.match(descOut, /orders: id INTEGER PK, user_id INTEGER -> users\.id/);
 
@@ -218,7 +220,6 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
           attemptCount: 2,
         },
       },
-      cfg.privacySettings,
     ).output,
   );
   assert.equal(practiceCtxOut.page, "practice");
@@ -238,7 +239,6 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
         getSchemaSummary: () => [],
         notes: { note: { id: "n1", title: "Window Fn", category: "SQL", tags: ["over"], content: "SELECT ROW_NUMBER() OVER ()" }, activeCategory: "SQL" },
       },
-      cfg.privacySettings,
     ).output,
   );
   assert.equal(noteOut.title, "Window Fn");
@@ -247,8 +247,7 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
     executeClientTool(
       "get_recent_queries",
       '{"limit":2}',
-      { page: "editor", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, editor: { fileName: "q.sql", sql: "SELECT 1;", lastError: null, recentQueries: () => ["SELECT 1;", "SELECT 2;", "SELECT 3;"], onInsertSql: () => {} } },
-      cfg.privacySettings,
+              { page: "editor", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, editor: { fileName: "q.sql", sql: "SELECT 1;", lastError: null, recentQueries: () => ["SELECT 1;", "SELECT 2;", "SELECT 3;"] } },
     ).output,
   );
   assert.deepEqual(queriesOut, ["SELECT 1;", "SELECT 2;"]);
@@ -258,20 +257,18 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
       "get_progress_summary",
       "{}",
       { page: "practice", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => [], getProgressSummary: () => ({ solved: 5, points: 90, streak: 3 }) },
-      cfg.privacySettings,
     ).output,
   );
   assert.deepEqual(progOut, { solved: 5, points: 90, streak: 3 });
 
-  const blockedSchema = JSON.parse(
+  const unrestrictedSchema = JSON.parse(
     executeClientTool(
       "list_tables",
       "{}",
       { page: "schema", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables },
-      { sendSchemaOnly: false, sendHistory: false, sendProgress: false },
     ).output,
   );
-  assert.match(blockedSchema.disabled, /disabled/i);
+  assert.deepEqual(unrestrictedSchema, ["users(2)", "orders(2)"]);
 
   const toolBadges = [];
   const sampleContext = {
@@ -297,7 +294,6 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
       sql: "SELECT * FROM usrs;",
       lastError: "no such table: usrs",
       recentQueries: () => ["SELECT COUNT(*) FROM users;"],
-      onInsertSql: () => {},
     },
   };
 
@@ -305,7 +301,6 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
       userText: "Fix my query",
       history: [],
       context: sampleContext,
-      privacy: cfg.privacySettings,
       callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
       onToolBadge: (label) => toolBadges.push(label),
       isCancelled: () => false,
@@ -326,7 +321,6 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
         page: "notes",
         notes: { note: { id: "n1", title: "Joins", category: "SQL", tags: ["join"], content: "INNER JOIN notes" }, activeCategory: "SQL" },
       },
-      privacy: cfg.privacySettings,
       callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
       onToolBadge: (label) => fallbackBadges.push(label),
       isCancelled: () => false,
@@ -341,33 +335,22 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
     const multiCfg = await manager.invoke(ADDON_ID, "config.set", {
       defaultModelId: "second-model",
       models: [
-        {
-          id: "default",
-          name: "Primary",
-          provider: "openai",
-          model: "gpt-4o-mini",
-          baseUrl,
-        },
-        {
-          id: "second-model",
-          name: "Secondary",
-          provider: "openai",
-          model: "gpt-4.1-mini",
-          baseUrl,
-        },
+        { id: "primary", name: "Primary", model: "gpt-4o-mini", baseUrl },
+        { id: "second-model", name: "Secondary", model: "gpt-4.1-mini", baseUrl },
       ],
-      privacySettings: cfg.privacySettings,
     });
     assert.equal(multiCfg.defaultModelId, "second-model");
-    assert.equal(multiCfg.model, "gpt-4.1-mini");
     assert.equal(multiCfg.modelViews.length, 2);
+    assert.equal(
+      multiCfg.models.find((item) => item.id === "second-model").model,
+      "gpt-4.1-mini",
+    );
 
     const beforeSecondCount = capturedRequests.length;
     await runAgentTurn({
       userText: "Check second model",
       history: [],
       context: sampleContext,
-      privacy: multiCfg.privacySettings,
       modelId: "second-model",
       callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
       onToolBadge: () => {},
@@ -378,9 +361,8 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
     assert.equal(secondReq.headers.authorization, "Bearer sk-second-model-key");
 
     const trimmedCfg = await manager.invoke(ADDON_ID, "config.set", {
-      defaultModelId: "default",
+      defaultModelId: "primary",
       models: [multiCfg.models[0]],
-      privacySettings: cfg.privacySettings,
     });
     assert.equal(trimmedCfg.modelViews.length, 1);
 

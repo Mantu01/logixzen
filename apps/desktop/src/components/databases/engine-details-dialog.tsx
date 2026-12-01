@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import type { EngineCatalogEntry, InstallationRecord } from "@/shared/engines";
 import { Dialog, DialogContent, DialogTitle } from "@logixzen/ui/components/ui/dialog";
+import { methodLabel } from "@/lib/engine-status";
 import { formatDate } from "@/shared/format";
 
 interface EngineDetailsDialogProps {
@@ -44,7 +45,9 @@ export function EngineDetailsDialog({
                 <span className="shrink-0 text-[10px] uppercase text-muted-dim">
                   Install Method
                 </span>
-                <span className="text-right text-foreground">{record.method}</span>
+                <span className="text-right text-foreground">
+                  {methodLabel(record.method)}
+                </span>
               </div>
               <div className="flex justify-between gap-4 p-2.5">
                 <span className="shrink-0 text-[10px] uppercase text-muted-dim">

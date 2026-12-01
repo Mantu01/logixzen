@@ -15,6 +15,7 @@ import type {
   SqlResult,
   TableInfo,
 } from "../../../shared/desktop-api";
+import { errorMessage } from "../../../shared/format";
 import {
   ensureEngineInstanceDirs,
   getInstanceConfigDir,
@@ -23,29 +24,34 @@ import {
   getPacksDir,
 } from "../paths";
 import { getPackage, memoryProfile } from "../catalog";
-import { splitScript } from "../script-splitter";
 import { formatSqlRow } from "../value-formatter";
 import { findExecutable, generateSecret, packRoot, waitFor } from "../util";
-import { emptyResult, type EngineDriver, type SqlOptions } from "./base";
+import {
+  DEFAULT_MAX_ROWS,
+  emptyResult,
+  isScalarReadOnly,
+  NO_DATABASE_ERROR,
+  normalizeDbName,
+  readRuntimePort,
+  readSecretOrEmpty,
+  runIsolatedTempDb,
+  seedDatabaseIfNeeded,
+  writeRuntimePort,
+  type EngineDriver,
+  type SqlOptions,
+} from "./base";
 import {
   parseConnectStatement,
   parseCreateDatabase,
   parseDropDatabase,
   parseUseStatement,
-  stripLeadingComments,
+  splitScript,
 } from "../../../shared/sql";
 import { findFreePort, supervisor } from "../supervisor";
-import { retrieveSecret, storeSecret } from "../../secrets";
+import { storeSecret } from "../../secrets";
 
 const ADMIN_USER = "postgres";
 const ADMIN_SECRET = "engine:postgres:admin";
-const DEFAULT_MAX_ROWS = 10000;
-const NO_DATABASE_ERROR =
-  "No database selected. Create a database or install a resource pack from Data Hub.";
-
-interface RuntimeConfig {
-  port: number;
-}
 
 interface PgQueryResult {
   fields: Array<{ name: string }>;
@@ -53,15 +59,13 @@ interface PgQueryResult {
   rowCount: number | null;
 }
 
-interface PgClient {
+interface Client {
   connect: () => Promise<void>;
   end: () => Promise<void>;
   query: (sql: string, params?: unknown[]) => Promise<PgQueryResult>;
 }
 
-type Client = PgClient;
-
-interface PgClientConfig {
+interface ClientConfig {
   host: string;
   port: number;
   database: string;
@@ -72,10 +76,8 @@ interface PgClientConfig {
   application_name: string;
 }
 
-type ClientConfig = PgClientConfig;
-
 interface PgModule {
-  Client: new (config: PgClientConfig) => PgClient;
+  Client: new (config: ClientConfig) => Client;
 }
 
 function loadPgModule(): PgModule {
@@ -84,24 +86,6 @@ function loadPgModule(): PgModule {
       "com.logixzen.driver-postgres",
     )
     .load();
-}
-
-function readSecret(key: string): string {
-  try {
-    return retrieveSecret(key) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function isScalarReadOnly(statement: string): boolean {
-  const upper = stripLeadingComments(statement).trim().toUpperCase();
-  return (
-    upper.startsWith("SELECT") ||
-    upper.startsWith("SHOW") ||
-    upper.startsWith("EXPLAIN") ||
-    upper.startsWith("VALUES")
-  );
 }
 
 export class PostgresDriver implements EngineDriver {
@@ -168,38 +152,13 @@ export class PostgresDriver implements EngineDriver {
     });
   }
 
-  private runtimePath(): string {
-    return join(this.paths().configDir, "runtime.json");
-  }
-
-  private readRuntime(): RuntimeConfig | null {
-    try {
-      const parsed = JSON.parse(
-        readFileSync(this.runtimePath(), "utf8"),
-      ) as RuntimeConfig;
-      return typeof parsed.port === "number" ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private writeRuntime(port: number): void {
-    const { configDir } = this.paths();
-    mkdirSync(configDir, { recursive: true, mode: 0o700 });
-    writeFileSync(
-      this.runtimePath(),
-      `${JSON.stringify({ port }, null, 2)}\n`,
-      { encoding: "utf8", mode: 0o600 },
-    );
-  }
-
   private async initialize(): Promise<void> {
     const { dataDir, configDir } = this.paths();
     const initialized = existsSync(join(dataDir, "PG_VERSION"));
 
     if (initialized) {
-      this.serverPort = this.readRuntime()?.port ?? 5432;
-      this.adminPassword = readSecret(ADMIN_SECRET);
+      this.serverPort = readRuntimePort(configDir) ?? 5432;
+      this.adminPassword = await readSecretOrEmpty(ADMIN_SECRET);
       if (this.adminPassword.length === 0) {
         throw new Error(
           "PostgreSQL credentials for this instance are missing. Use Repair in Databases to re-initialize it.",
@@ -211,7 +170,7 @@ export class PostgresDriver implements EngineDriver {
     rmSync(dataDir, { recursive: true, force: true });
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.adminPassword = generateSecret();
-    storeSecret(ADMIN_SECRET, this.adminPassword);
+    await storeSecret(ADMIN_SECRET, this.adminPassword);
 
     const passwordFile = join(configDir, "initdb.pw");
     writeFileSync(passwordFile, this.adminPassword, {
@@ -245,7 +204,7 @@ export class PostgresDriver implements EngineDriver {
     }
 
     this.serverPort = await findFreePort(5432);
-    this.writeRuntime(this.serverPort);
+    writeRuntimePort(configDir, this.serverPort);
 
     const profile = memoryProfile();
     const memory =
@@ -453,7 +412,7 @@ export class PostgresDriver implements EngineDriver {
                 emptyResult(
                   results.length,
                   stmtStart,
-                  error instanceof Error ? error.message : String(error),
+                  errorMessage(error),
                 ),
               );
             }
@@ -497,7 +456,7 @@ export class PostgresDriver implements EngineDriver {
                 emptyResult(
                   results.length,
                   stmtStart,
-                  error instanceof Error ? error.message : String(error),
+                  errorMessage(error),
                 ),
               );
             }
@@ -534,14 +493,14 @@ export class PostgresDriver implements EngineDriver {
                 emptyResult(
                   results.length,
                   stmtStart,
-                  error instanceof Error ? error.message : String(error),
+                  errorMessage(error),
                 ),
               );
             }
             continue;
           }
 
-          if (this.session === null && !isScalarReadOnly(statement)) {
+          if (this.session === null && !isScalarReadOnly(statement, true)) {
             results.push(emptyResult(results.length, stmtStart, NO_DATABASE_ERROR));
             continue;
           }
@@ -573,7 +532,7 @@ export class PostgresDriver implements EngineDriver {
             emptyResult(
               results.length,
               stmtStart,
-              error instanceof Error ? error.message : String(error),
+              errorMessage(error),
             ),
           );
         }
@@ -589,54 +548,31 @@ export class PostgresDriver implements EngineDriver {
   }
 
   public async isolatedRun(setupSql: string, sql: string): Promise<SqlResult[]> {
-    if (this.admin === null) {
-      throw new Error("PostgreSQL is not connected.");
-    }
-    const started = performance.now();
-    const tempDb = `logixzen_iso_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    let tempClient: PgClient | null = null;
-    try {
-      await this.admin.query(`CREATE DATABASE "${tempDb}"`);
-      const { Client } = loadPgModule();
-      tempClient = new Client({
-        ...this.clientOptions(tempDb),
-        user: ADMIN_USER,
-        password: this.adminPassword,
-      });
-      await tempClient.connect();
-      if (setupSql.trim().length > 0) {
-        const setupResults = await this.executeOnClient(
-          tempClient,
-          setupSql,
-          { maxRows: Number.MAX_SAFE_INTEGER },
-          false,
-        );
-        const setupError = setupResults.find((item) => item.error !== undefined);
-        if (setupError?.error) {
-          return [emptyResult(0, started, setupError.error)];
-        }
-      }
-      return await this.executeOnClient(tempClient, sql, {
-        maxRows: Number.MAX_SAFE_INTEGER,
-      });
-    } catch (error) {
-      return [
-        emptyResult(
-          0,
-          started,
-          error instanceof Error ? error.message : String(error),
-        ),
-      ];
-    } finally {
-      if (tempClient !== null) {
-        try {
-          await tempClient.end();
-        } catch {}
-      }
-      try {
-        await this.admin.query(`DROP DATABASE IF EXISTS "${tempDb}" WITH (FORCE)`);
-      } catch {}
-    }
+    return runIsolatedTempDb({
+      connected: this.admin !== null,
+      label: "PostgreSQL",
+      setupSql,
+      sql,
+      createDb: async (tempDb) => {
+        await this.admin!.query(`CREATE DATABASE "${tempDb}"`);
+      },
+      openConn: async (tempDb) => {
+        const { Client } = loadPgModule();
+        const tempClient = new Client({
+          ...this.clientOptions(tempDb),
+          user: ADMIN_USER,
+          password: this.adminPassword,
+        });
+        await tempClient.connect();
+        return tempClient;
+      },
+      closeConn: (conn) => conn.end(),
+      execOnConn: (conn, query, options) =>
+        this.executeOnClient(conn, query, options),
+      dropDb: async (tempDb) => {
+        await this.admin!.query(`DROP DATABASE IF EXISTS "${tempDb}" WITH (FORCE)`);
+      },
+    });
   }
 
   public async cancel(): Promise<void> {
@@ -667,7 +603,7 @@ export class PostgresDriver implements EngineDriver {
 
       const columns = await this.session.query(
         `SELECT ordinal_position AS cid, column_name AS name, data_type AS type,
-                is_nullable, column_default AS default_value
+                is_nullable, column_default AS default_value, is_identity
          FROM information_schema.columns
          WHERE table_schema = 'public' AND table_name = $1
          ORDER BY ordinal_position`,
@@ -697,6 +633,9 @@ export class PostgresDriver implements EngineDriver {
         notNull: column.is_nullable === "NO",
         defaultValue: column.default_value,
         primaryKey: primaryColumns.has(String(column.name)),
+        autoIncrement:
+          column.is_identity === "YES" ||
+          /nextval\(/i.test(String(column.default_value ?? "")),
       }));
 
       const foreignKeys = await this.session.query(
@@ -802,18 +741,7 @@ export class PostgresDriver implements EngineDriver {
       await this.admin!.query(`CREATE DATABASE "${dbName}"`);
     }
     await this.useDatabase(dbName);
-    if (setupSql !== undefined && setupSql.trim().length > 0) {
-      const current = await this.getSchema();
-      if (reset || current.length === 0) {
-        const initResults = await this.execute(setupSql, {
-          maxRows: Number.MAX_SAFE_INTEGER,
-        });
-        const failed = initResults.find((item) => item.error !== undefined);
-        if (failed?.error) {
-          throw new Error(failed.error);
-        }
-      }
-    }
+    await seedDatabaseIfNeeded(this, setupSql, reset);
   }
 
   public currentDatabase(): string | null {
@@ -830,17 +758,6 @@ export class PostgresDriver implements EngineDriver {
       return false;
     }
   }
-
-  public async getServerVersion(): Promise<string> {
-    const client = this.session ?? this.admin;
-    if (client === null) return "PostgreSQL";
-    try {
-      const result = await client.query("SELECT version() AS version");
-      return String(result.rows[0]?.version ?? "PostgreSQL");
-    } catch {
-      return "PostgreSQL";
-    }
-  }
 }
 
 function foreignRows(
@@ -851,16 +768,4 @@ function foreignRows(
     table: String(row.target_table),
     to: String(row.target_column),
   }));
-}
-
-function normalizeDbName(name: string): string {
-  const cleaned = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  if (cleaned.length === 0) {
-    throw new Error(`Invalid database name "${name}".`);
-  }
-  return cleaned;
 }
