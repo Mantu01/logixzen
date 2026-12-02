@@ -107,7 +107,7 @@ export default function EnginesPage(): React.ReactElement {
       setActiveOptionId(active);
       setActiveDatabase(dbRes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -174,9 +174,12 @@ export default function EnginesPage(): React.ReactElement {
             stages: updatedStages,
             measurements: {
               ...prev.measurements,
-              download: event.measure.determinate
-                ? event.measure
-                : prev.measurements.download,
+              download:
+                prev.stages[event.stageIndex]?.id === "download"
+                  ? event.measure.determinate
+                    ? event.measure
+                    : prev.measurements.download
+                  : undefined,
             },
             waitingAction: event.waitingAction,
           };
@@ -216,9 +219,7 @@ export default function EnginesPage(): React.ReactElement {
         if (
           finished !== null &&
           finished.state === "succeeded" &&
-          (finished.kind === "switch" ||
-            finished.kind === "uninstall" ||
-            finished.kind === "restore")
+          (finished.kind === "switch" || finished.kind === "uninstall")
         ) {
           await useSqlStore.getState().autoConnect();
         }
@@ -419,15 +420,12 @@ export default function EnginesPage(): React.ReactElement {
                   const bridge = window.logixzen?.setup;
                   const optionId = activeJob.optionId;
                   if (!bridge || optionId === undefined) return;
-                  void bridge
-                    .startJob({
+                  void trackJob(() =>
+                    bridge.startJob({
                       optionId,
                       kind: activeJob.kind,
-                    })
-                    .then((res) => {
-                      if (res.ok) setActiveJob(res.data);
-                      else setError(res.failure.cause);
-                    });
+                    }),
+                  );
                 }}
                 onDismiss={handleJobDismiss}
                 onCheckWaiting={() => {
@@ -522,22 +520,6 @@ export default function EnginesPage(): React.ReactElement {
             />
           </div>
         )}
-
-        <div className="flex items-center justify-between gap-3 border border-border bg-surface px-3.5 py-2.5 text-[11.5px]">
-          <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-foreground">
-                Docker Container Environments
-              </span>
-              <span className="border border-primary/40 bg-primary/10 px-1.5 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-primary">
-                Coming Soon
-              </span>
-            </div>
-            <p className="text-muted-dim">
-              Spin up isolated database environments on demand using Docker containers.
-            </p>
-          </div>
-        </div>
       </div>
 
       <ConfirmActionDialog

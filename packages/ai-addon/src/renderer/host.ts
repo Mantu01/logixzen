@@ -3,7 +3,7 @@ import type { AssistantPageContext } from "../agent/tools";
 
 export const ADDON_ID = "com.logixzen.ai-assistant";
 
-export interface HostUiPrimitives {
+interface HostUiPrimitives {
   Button: ReactType.ComponentType<Record<string, unknown>>;
   Textarea: ReactType.ComponentType<Record<string, unknown>>;
   Markdown: ReactType.ComponentType<{ text: string; className?: string }>;

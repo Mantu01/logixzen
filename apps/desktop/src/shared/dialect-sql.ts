@@ -1,17 +1,14 @@
 import type { EngineDialect } from "./engines";
 
+const DIALECT_LABELS: Record<EngineDialect, string> = {
+  postgres: "PostgreSQL",
+  mysql: "MySQL",
+  tsql: "T-SQL",
+  sqlite: "SQLite",
+};
+
 export function dialectLabel(dialect: EngineDialect): string {
-  switch (dialect) {
-    case "postgres":
-      return "PostgreSQL";
-    case "mysql":
-      return "MySQL";
-    case "tsql":
-      return "T-SQL";
-    case "sqlite":
-    default:
-      return "SQLite";
-  }
+  return DIALECT_LABELS[dialect] ?? "SQLite";
 }
 
 export function looksLikeSqliteSchema(sql: string): boolean {
@@ -21,128 +18,172 @@ export function looksLikeSqliteSchema(sql: string): boolean {
     /^\s*PRAGMA\b/im.test(sql);
 }
 
-function defaultTimestampExpr(dialect: EngineDialect): string {
-  switch (dialect) {
-    case "tsql":
-      return "CONVERT(VARCHAR(19), GETDATE(), 120)";
-    case "postgres":
-      return "TO_CHAR(CURRENT_TIMESTAMP, 'YYYY-MM-DD HH24:MI:SS')";
-    case "mysql":
-      return "(DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s'))";
-    default:
-      return "(datetime('now'))";
+export function resolveAdaptedSetupSql(
+  setupSql: string,
+  sourceDialect: EngineDialect | undefined,
+  targetDialect: EngineDialect,
+): string {
+  const origin = sourceDialect ?? "sqlite";
+  if (
+    setupSql &&
+    targetDialect !== origin &&
+    (origin === "sqlite" || looksLikeSqliteSchema(setupSql))
+  ) {
+    return adaptSchemaSqlToDialect(setupSql, targetDialect);
   }
+  return setupSql;
 }
 
-function defaultDateExpr(dialect: EngineDialect): string {
-  switch (dialect) {
-    case "tsql":
-      return "CONVERT(VARCHAR(10), GETDATE(), 120)";
-    case "postgres":
-      return "TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD')";
-    case "mysql":
-      return "(CURDATE())";
-    default:
-      return "(date('now'))";
+function defaultExpr(kind: "timestamp" | "date", dialect: EngineDialect): string {
+  if (dialect === "tsql") {
+    return kind === "timestamp"
+      ? "CONVERT(VARCHAR(19), GETDATE(), 120)"
+      : "CONVERT(VARCHAR(10), GETDATE(), 120)";
   }
+  if (dialect === "postgres") {
+    return kind === "timestamp"
+      ? "TO_CHAR(CURRENT_TIMESTAMP, 'YYYY-MM-DD HH24:MI:SS')"
+      : "TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD')";
+  }
+  if (dialect === "mysql") {
+    return kind === "timestamp" ? "(DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s'))" : "(CURDATE())";
+  }
+  return kind === "timestamp" ? "(datetime('now'))" : "(date('now'))";
 }
 
-function runtimeTimestampExpr(dialect: EngineDialect): string {
-  switch (dialect) {
-    case "tsql":
-      return "CONVERT(VARCHAR(19), GETDATE(), 120)";
-    case "postgres":
-      return "TO_CHAR(CURRENT_TIMESTAMP, 'YYYY-MM-DD HH24:MI:SS')";
-    case "mysql":
-      return "DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')";
-    default:
-      return "datetime('now')";
+function runtimeExpr(kind: "timestamp" | "date", dialect: EngineDialect): string {
+  if (dialect === "tsql") return defaultExpr(kind, "tsql");
+  if (dialect === "postgres") return defaultExpr(kind, "postgres");
+  if (dialect === "mysql") {
+    return kind === "timestamp"
+      ? "DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')"
+      : "DATE_FORMAT(CURDATE(), '%Y-%m-%d')";
   }
+  return kind === "timestamp" ? "datetime('now')" : "date('now')";
 }
 
-function runtimeDateExpr(dialect: EngineDialect): string {
-  switch (dialect) {
-    case "tsql":
-      return "CONVERT(VARCHAR(10), GETDATE(), 120)";
-    case "postgres":
-      return "TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD')";
-    case "mysql":
-      return "DATE_FORMAT(CURDATE(), '%Y-%m-%d')";
-    default:
-      return "date('now')";
-  }
-}
-
-function adaptCreateTableBody(body: string, dialect: EngineDialect): string {
-  const lines = splitTopLevelComma(body);
-  return lines
-    .map((segment) => {
-      const trimmed = segment.trim();
-      if (!trimmed) return segment;
-      if (/^(PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK|CONSTRAINT)\b/i.test(trimmed)) {
-        return segment;
+function scanSingleQuoteEnd(text: string, openIndex: number): number {
+  let i = openIndex + 1;
+  while (i < text.length) {
+    if (text[i] === "'") {
+      if (text[i + 1] === "'") {
+        i += 2;
+        continue;
       }
+      return i + 1;
+    }
+    i += 1;
+  }
+  return text.length;
+}
 
-      let updated = segment;
-      updated = updated.replace(/\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b/gi, "INT PRIMARY KEY");
-      updated = updated.replace(/\bINTEGER\s+PRIMARY\s+KEY\b/gi, "INT PRIMARY KEY");
-      updated = updated.replace(/\bAUTOINCREMENT\b/gi, "");
-
-      if (/\b(date|datetime)\(\s*'now'\s*\)/i.test(updated)) {
-        const dtType = dialect === "tsql" ? "NVARCHAR(64)" : dialect === "mysql" ? "VARCHAR(64)" : "TEXT";
-        updated = updated.replace(/\bTEXT\b/gi, dtType);
-        updated = updated.replace(/\(\s*datetime\(\s*'now'\s*\)\s*\)/gi, defaultTimestampExpr(dialect));
-        updated = updated.replace(/\(\s*date\(\s*'now'\s*\)\s*\)/gi, defaultDateExpr(dialect));
-      } else {
-        const constrained = /\b(PRIMARY\s+KEY|UNIQUE|DEFAULT|CHECK)\b/i.test(updated);
-        if (dialect === "tsql") {
-          updated = updated.replace(/\bTEXT\b/gi, constrained ? "NVARCHAR(255)" : "NVARCHAR(MAX)");
-        } else if (dialect === "mysql" && constrained) {
-          updated = updated.replace(/\bTEXT\b/gi, "VARCHAR(255)");
-        } else if (dialect === "postgres" && constrained) {
-          updated = updated.replace(/\bTEXT\b/gi, "VARCHAR(255)");
-        }
+function scanSingleQuoteStart(text: string, closeIndex: number): number {
+  let i = closeIndex - 1;
+  while (i >= 0) {
+    if (text[i] === "'") {
+      if (i > 0 && text[i - 1] === "'") {
+        i -= 2;
+        continue;
       }
+      return i;
+    }
+    i -= 1;
+  }
+  return 0;
+}
 
-      if (dialect === "postgres") {
-        updated = updated.replace(/\bREAL\b/gi, "DOUBLE PRECISION");
-      } else if (dialect === "mysql") {
-        updated = updated.replace(/\bREAL\b/gi, "DOUBLE");
-      } else if (dialect === "tsql") {
-        updated = updated.replace(/\bREAL\b/gi, "FLOAT");
-      }
+function scanCommentEnd(text: string, start: number): number | null {
+  if (text[start] === "-" && text[start + 1] === "-") {
+    const nl = text.indexOf("\n", start + 2);
+    return nl === -1 ? text.length : nl + 1;
+  }
+  if (text[start] === "/" && text[start + 1] === "*") {
+    const close = text.indexOf("*/", start + 2);
+    return close === -1 ? text.length : close + 2;
+  }
+  return null;
+}
 
-      updated = updated.replace(/\bINTEGER\b/gi, "INT");
-      return updated;
-    })
-    .join(",");
+function findMatchingParen(text: string, openIndex: number): number {
+  let depth = 0;
+  for (let i = openIndex; i < text.length; i += 1) {
+    if (text[i] === "'") {
+      i = scanSingleQuoteEnd(text, i) - 1;
+      continue;
+    }
+    const commentEnd = scanCommentEnd(text, i);
+    if (commentEnd !== null) {
+      i = commentEnd - 1;
+      continue;
+    }
+    if (text[i] === "(") depth += 1;
+    else if (text[i] === ")") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
 }
 
 function splitTopLevelComma(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
-  let inSingle = false;
   let start = 0;
   for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === "'") {
-      if (inSingle && text[i + 1] === "'") {
-        i += 1;
-      } else {
-        inSingle = !inSingle;
-      }
+    if (text[i] === "'") {
+      i = scanSingleQuoteEnd(text, i) - 1;
       continue;
     }
-    if (inSingle) continue;
-    if (ch === "(") depth += 1;
-    else if (ch === ")" && depth > 0) depth -= 1;
-    else if (ch === "," && depth === 0) {
+    const commentEnd = scanCommentEnd(text, i);
+    if (commentEnd !== null) {
+      i = commentEnd - 1;
+      continue;
+    }
+    if (text[i] === "(") depth += 1;
+    else if (text[i] === ")" && depth > 0) depth -= 1;
+    else if (text[i] === "," && depth === 0) {
       parts.push(text.slice(start, i));
       start = i + 1;
     }
   }
   parts.push(text.slice(start));
   return parts;
+}
+
+function adaptCreateTableBody(body: string, dialect: EngineDialect): string {
+  return splitTopLevelComma(body)
+    .map((segment) => {
+      const trimmed = segment.trim();
+      if (!trimmed || /^(PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK|CONSTRAINT)\b/i.test(trimmed)) {
+        return segment;
+      }
+
+      let updated = segment
+        .replace(/\bINTEGER\s+PRIMARY\s+KEY(?:\s+AUTOINCREMENT)?\b/gi, "INT PRIMARY KEY")
+        .replace(/\bAUTOINCREMENT\b/gi, "");
+
+      if (/\b(date|datetime)\(\s*'now'\s*\)/i.test(updated)) {
+        const dtType = dialect === "tsql" ? "NVARCHAR(64)" : dialect === "mysql" ? "VARCHAR(64)" : "TEXT";
+        updated = updated
+          .replace(/\bTEXT\b/gi, dtType)
+          .replace(/\(\s*datetime\(\s*'now'\s*\)\s*\)/gi, defaultExpr("timestamp", dialect))
+          .replace(/\(\s*date\(\s*'now'\s*\)\s*\)/gi, defaultExpr("date", dialect));
+      } else {
+        const constrained = /\b(PRIMARY\s+KEY|UNIQUE|DEFAULT|CHECK)\b/i.test(updated);
+        if (dialect === "tsql") {
+          updated = updated.replace(/\bTEXT\b/gi, constrained ? "NVARCHAR(255)" : "NVARCHAR(MAX)");
+        } else if (constrained && (dialect === "mysql" || dialect === "postgres")) {
+          updated = updated.replace(/\bTEXT\b/gi, "VARCHAR(255)");
+        }
+      }
+
+      if (dialect === "postgres") updated = updated.replace(/\bREAL\b/gi, "DOUBLE PRECISION");
+      else if (dialect === "mysql") updated = updated.replace(/\bREAL\b/gi, "DOUBLE");
+      else if (dialect === "tsql") updated = updated.replace(/\bREAL\b/gi, "FLOAT");
+
+      return updated.replace(/\bINTEGER\b/gi, "INT");
+    })
+    .join(",");
 }
 
 export function adaptSchemaSqlToDialect(
@@ -152,11 +193,11 @@ export function adaptSchemaSqlToDialect(
   if (targetDialect === "sqlite") return sql;
 
   let output = sql.replace(/^\s*PRAGMA\b[^;]*;?\s*$/gim, "");
-
   if (targetDialect === "mysql") {
-    output = output.replace(/\bINSERT\s+OR\s+IGNORE\s+INTO\b/gi, "INSERT IGNORE INTO");
-    output = output.replace(/\bINSERT\s+OR\s+REPLACE\s+INTO\b/gi, "REPLACE INTO");
-  } else if (targetDialect === "postgres" || targetDialect === "tsql") {
+    output = output
+      .replace(/\bINSERT\s+OR\s+IGNORE\s+INTO\b/gi, "INSERT IGNORE INTO")
+      .replace(/\bINSERT\s+OR\s+REPLACE\s+INTO\b/gi, "REPLACE INTO");
+  } else {
     output = output.replace(/\bINSERT\s+OR\s+IGNORE\s+INTO\b/gi, "INSERT INTO");
   }
 
@@ -168,14 +209,12 @@ export function adaptSchemaSqlToDialect(
   while ((match = createRegex.exec(output)) !== null) {
     result += output.slice(cursor, match.index);
     const tableName = match[1];
-    const openParenIndex = createRegex.lastIndex - 1;
-    const closeParenIndex = findMatchingParen(output, openParenIndex);
-    if (closeParenIndex === -1) {
-      result += output.slice(match.index);
-      return result;
+    const openParen = createRegex.lastIndex - 1;
+    const closeParen = findMatchingParen(output, openParen);
+    if (closeParen === -1) {
+      return result + output.slice(match.index);
     }
-    const rawBody = output.slice(openParenIndex + 1, closeParenIndex);
-    const adaptedBody = adaptCreateTableBody(rawBody, targetDialect);
+    const adaptedBody = adaptCreateTableBody(output.slice(openParen + 1, closeParen), targetDialect);
     if (targetDialect === "tsql") {
       result += `IF OBJECT_ID(N'${tableName}', N'U') IS NULL\nCREATE TABLE [${tableName}] (${adaptedBody})`;
     } else if (targetDialect === "mysql") {
@@ -183,38 +222,14 @@ export function adaptSchemaSqlToDialect(
     } else {
       result += `CREATE TABLE IF NOT EXISTS "${tableName}" (${adaptedBody})`;
     }
-    cursor = closeParenIndex + 1;
+    cursor = closeParen + 1;
     createRegex.lastIndex = cursor;
   }
 
-  result += output.slice(cursor);
-  return result;
+  return result + output.slice(cursor);
 }
 
-function findMatchingParen(text: string, openIndex: number): number {
-  let depth = 0;
-  let inSingle = false;
-  for (let i = openIndex; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === "'") {
-      if (inSingle && text[i + 1] === "'") {
-        i += 1;
-      } else {
-        inSingle = !inSingle;
-      }
-      continue;
-    }
-    if (inSingle) continue;
-    if (ch === "(") depth += 1;
-    else if (ch === ")") {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
-}
-
-function mapOutsideStrings(
+function mapOutsideStringsAndComments(
   sql: string,
   transform: (chunk: string) => string,
 ): string {
@@ -222,24 +237,20 @@ function mapOutsideStrings(
   let i = 0;
   let plainStart = 0;
   while (i < sql.length) {
-    const ch = sql[i];
-    if (ch === "'") {
+    if (sql[i] === "'") {
       if (i > plainStart) segments.push(transform(sql.slice(plainStart, i)));
-      const strStart = i;
-      i += 1;
-      while (i < sql.length) {
-        if (sql[i] === "'") {
-          if (sql[i + 1] === "'") {
-            i += 2;
-            continue;
-          }
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      segments.push(sql.slice(strStart, i));
-      plainStart = i;
+      const end = scanSingleQuoteEnd(sql, i);
+      segments.push(sql.slice(i, end));
+      i = end;
+      plainStart = end;
+      continue;
+    }
+    const commentEnd = scanCommentEnd(sql, i);
+    if (commentEnd !== null) {
+      if (i > plainStart) segments.push(transform(sql.slice(plainStart, i)));
+      segments.push(sql.slice(i, commentEnd));
+      i = commentEnd;
+      plainStart = commentEnd;
       continue;
     }
     i += 1;
@@ -251,16 +262,17 @@ function mapOutsideStrings(
 }
 
 function findFirstConcatOperator(sql: string): number {
-  let inSingle = false;
   for (let i = 0; i < sql.length - 1; i += 1) {
     if (sql[i] === "'") {
-      if (inSingle && sql[i + 1] === "'") i += 1;
-      else inSingle = !inSingle;
+      i = scanSingleQuoteEnd(sql, i) - 1;
       continue;
     }
-    if (!inSingle && sql[i] === "|" && sql[i + 1] === "|") {
-      return i;
+    const commentEnd = scanCommentEnd(sql, i);
+    if (commentEnd !== null) {
+      i = commentEnd - 1;
+      continue;
     }
+    if (sql[i] === "|" && sql[i + 1] === "|") return i;
   }
   return -1;
 }
@@ -269,50 +281,18 @@ function scanLeftOperandStart(sql: string, opIndex: number): number {
   let i = opIndex - 1;
   while (i >= 0 && /\s/.test(sql[i]!)) i -= 1;
   if (i < 0) return 0;
-
-  if (sql[i] === "'") {
-    i -= 1;
-    while (i >= 0) {
-      if (sql[i] === "'") {
-        if (i > 0 && sql[i - 1] === "'") {
-          i -= 2;
-          continue;
-        }
-        return i;
-      }
-      i -= 1;
-    }
-    return 0;
-  }
-
+  if (sql[i] === "'") return scanSingleQuoteStart(sql, i);
   if (sql[i] === ")") {
     let depth = 1;
     i -= 1;
     while (i >= 0 && depth > 0) {
-      if (sql[i] === "'") {
-        i -= 1;
-        while (i >= 0) {
-          if (sql[i] === "'") {
-            if (i > 0 && sql[i - 1] === "'") {
-              i -= 2;
-              continue;
-            }
-            break;
-          }
-          i -= 1;
-        }
-      } else if (sql[i] === ")") {
-        depth += 1;
-      } else if (sql[i] === "(") {
-        depth -= 1;
-      }
+      if (sql[i] === "'") i = scanSingleQuoteStart(sql, i);
+      else if (sql[i] === ")") depth += 1;
+      else if (sql[i] === "(") depth -= 1;
       i -= 1;
     }
     while (i >= 0 && /\s/.test(sql[i]!)) i -= 1;
-    while (i >= 0 && /[A-Za-z0-9_.$`]/.test(sql[i]!)) i -= 1;
-    return i + 1;
   }
-
   while (i >= 0 && /[A-Za-z0-9_.$`]/.test(sql[i]!)) i -= 1;
   return i + 1;
 }
@@ -321,31 +301,15 @@ function scanRightOperandEnd(sql: string, afterOpIndex: number): number {
   let i = afterOpIndex;
   while (i < sql.length && /\s/.test(sql[i]!)) i += 1;
   if (i >= sql.length) return sql.length;
-
-  if (sql[i] === "'") {
-    i += 1;
-    while (i < sql.length) {
-      if (sql[i] === "'") {
-        if (sql[i + 1] === "'") {
-          i += 2;
-          continue;
-        }
-        return i + 1;
-      }
-      i += 1;
-    }
-    return sql.length;
-  }
-
+  if (sql[i] === "'") return scanSingleQuoteEnd(sql, i);
   while (i < sql.length && /[A-Za-z0-9_.$`]/.test(sql[i]!)) i += 1;
-  const afterIdent = i;
   let lookahead = i;
   while (lookahead < sql.length && /\s/.test(sql[lookahead]!)) lookahead += 1;
   if (sql[lookahead] === "(") {
     const close = findMatchingParen(sql, lookahead);
     return close === -1 ? sql.length : close + 1;
   }
-  return afterIdent;
+  return i;
 }
 
 function rewriteConcatForMysql(sql: string): string {
@@ -357,9 +321,8 @@ function rewriteConcatForMysql(sql: string): string {
     const terms: string[] = [current.slice(spanStart, firstOp).trim()];
     let cursor = firstOp;
     while (cursor !== -1) {
-      const termStart = cursor + 2;
-      const termEnd = scanRightOperandEnd(current, termStart);
-      terms.push(current.slice(termStart, termEnd).trim());
+      const termEnd = scanRightOperandEnd(current, cursor + 2);
+      terms.push(current.slice(cursor + 2, termEnd).trim());
       let next = termEnd;
       while (next < current.length && /\s/.test(current[next]!)) next += 1;
       if (current[next] === "|" && current[next + 1] === "|") {
@@ -376,10 +339,36 @@ function rewriteConcatForMysql(sql: string): string {
   return current;
 }
 
+function replaceCallPattern(
+  sql: string,
+  pattern: RegExp,
+  render: (openParen: number, closeParen: number) => string | null,
+): string {
+  let out = "";
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  pattern.lastIndex = 0;
+  while ((match = pattern.exec(sql)) !== null) {
+    const openParen = pattern.lastIndex - 1;
+    const closeParen = findMatchingParen(sql, openParen);
+    if (closeParen === -1) break;
+    const replacement = render(openParen, closeParen);
+    if (replacement === null) continue;
+    out += sql.slice(cursor, match.index) + replacement;
+    cursor = closeParen + 1;
+    pattern.lastIndex = cursor;
+  }
+  return out + sql.slice(cursor);
+}
+
 function replaceStrftime(sql: string, dialect: EngineDialect): string {
-  const regex = /\bstrftime\s*\(\s*'([^']+)'\s*,\s*([^)]+)\)/gi;
-  return sql.replace(regex, (_full, fmt: string, rawExpr: string) => {
-    const expr = rawExpr.trim();
+  return replaceCallPattern(sql, /\bstrftime\s*\(/gi, (openParen, closeParen) => {
+    const args = splitTopLevelComma(sql.slice(openParen + 1, closeParen));
+    if (args.length < 2) return null;
+    const fmtMatch = /^\s*'([^']+)'\s*$/.exec(args[0]!);
+    if (!fmtMatch) return null;
+    const fmt = fmtMatch[1]!;
+    const expr = args.slice(1).join(",").trim();
     if (dialect === "postgres") {
       const pgFmt = fmt
         .replace(/%Y/g, "YYYY")
@@ -390,57 +379,64 @@ function replaceStrftime(sql: string, dialect: EngineDialect): string {
         .replace(/%S/g, "SS");
       return `TO_CHAR((${expr})::timestamp, '${pgFmt}')`;
     }
-    if (dialect === "mysql") {
-      return `DATE_FORMAT(${expr}, '${fmt}')`;
-    }
+    if (dialect === "mysql") return `DATE_FORMAT(${expr}, '${fmt}')`;
     if (dialect === "tsql") {
       if (fmt === "%Y") return `CONVERT(VARCHAR(4), YEAR(TRY_CONVERT(DATE, ${expr})))`;
       if (fmt === "%m") return `RIGHT('0' + CONVERT(VARCHAR(2), MONTH(TRY_CONVERT(DATE, ${expr}))), 2)`;
       if (fmt === "%d") return `RIGHT('0' + CONVERT(VARCHAR(2), DAY(TRY_CONVERT(DATE, ${expr}))), 2)`;
       return `CONVERT(VARCHAR(10), TRY_CONVERT(DATE, ${expr}), 120)`;
     }
-    return _full;
+    return null;
   });
 }
 
 function replaceJulianDiff(sql: string, dialect: EngineDialect): string {
-  const diffRegex = /\bjulianday\s*\(\s*([^)]+)\s*\)\s*-\s*julianday\s*\(\s*([^)]+)\s*\)/gi;
-  return sql.replace(diffRegex, (_full, a: string, b: string) => {
-    const left = a.trim();
-    const right = b.trim();
-    if (dialect === "postgres") {
-      return `((${left})::date - (${right})::date)`;
-    }
-    if (dialect === "mysql") {
-      return `DATEDIFF(${left}, ${right})`;
-    }
-    if (dialect === "tsql") {
-      return `DATEDIFF(DAY, TRY_CONVERT(DATE, ${right}), TRY_CONVERT(DATE, ${left}))`;
-    }
-    return _full;
-  });
+  let out = "";
+  let cursor = 0;
+  const re = /\bjulianday\s*\(/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(sql)) !== null) {
+    const leftClose = findMatchingParen(sql, re.lastIndex - 1);
+    if (leftClose === -1) break;
+    const afterLeft = sql.slice(leftClose + 1);
+    const minusMatch = /^\s*-\s*julianday\s*\(/i.exec(afterLeft);
+    if (!minusMatch) continue;
+    const rightOpen = leftClose + 1 + minusMatch[0].length - 1;
+    const rightClose = findMatchingParen(sql, rightOpen);
+    if (rightClose === -1) break;
+    const left = sql.slice(re.lastIndex, leftClose).trim();
+    const right = sql.slice(rightOpen + 1, rightClose).trim();
+    const replaced =
+      dialect === "postgres"
+        ? `((${left})::date - (${right})::date)`
+        : dialect === "mysql"
+          ? `DATEDIFF(${left}, ${right})`
+          : dialect === "tsql"
+            ? `DATEDIFF(DAY, TRY_CONVERT(DATE, ${right}), TRY_CONVERT(DATE, ${left}))`
+            : null;
+    if (replaced === null) continue;
+    out += sql.slice(cursor, match.index) + replaced;
+    cursor = rightClose + 1;
+    re.lastIndex = cursor;
+  }
+  return out + sql.slice(cursor);
 }
 
 function adaptTsqlLimit(sql: string): string {
   const limitOffsetMatch = /^([\s\S]*?)\s+LIMIT\s+(\d+)\s+OFFSET\s+(\d+)\s*;?\s*$/i.exec(sql);
   if (limitOffsetMatch) {
-    const body = limitOffsetMatch[1];
-    const limit = limitOffsetMatch[2];
-    const offset = limitOffsetMatch[3];
-    if (/\bORDER\s+BY\b/i.test(body)) {
-      return `${body} OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`;
-    }
-    return `${body} ORDER BY (SELECT NULL) OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`;
+    const [, body, limit, offset] = limitOffsetMatch;
+    return /\bORDER\s+BY\b/i.test(body!)
+      ? `${body} OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`
+      : `${body} ORDER BY (SELECT NULL) OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`;
   }
 
   const limitOnlyMatch = /^([\s\S]*?)\s+LIMIT\s+(\d+)\s*;?\s*$/i.exec(sql);
   if (limitOnlyMatch) {
-    const body = limitOnlyMatch[1];
-    const limit = limitOnlyMatch[2];
-    if (/\bORDER\s+BY\b/i.test(body)) {
-      return `${body} OFFSET 0 ROWS FETCH NEXT ${limit} ROWS ONLY`;
-    }
-    return body.replace(/^(\s*SELECT\s+(?:DISTINCT\s+)?)/i, `$1TOP ${limit} `);
+    const [, body, limit] = limitOnlyMatch;
+    return /\bORDER\s+BY\b/i.test(body!)
+      ? `${body} OFFSET 0 ROWS FETCH NEXT ${limit} ROWS ONLY`
+      : body!.replace(/^(\s*SELECT\s+(?:DISTINCT\s+)?)/i, `$1TOP ${limit} `);
   }
   return sql;
 }
@@ -451,24 +447,26 @@ export function adaptReferenceSqlForDialect(
 ): string {
   if (targetDialect === "sqlite") return sql;
 
-  let adapted = sql;
-  adapted = replaceJulianDiff(adapted, targetDialect);
+  let adapted = replaceJulianDiff(sql, targetDialect);
   adapted = replaceStrftime(adapted, targetDialect);
-  adapted = adapted.replace(/\bdatetime\s*\(\s*'now'\s*\)/gi, runtimeTimestampExpr(targetDialect));
-  adapted = adapted.replace(/\bdate\s*\(\s*'now'\s*\)/gi, runtimeDateExpr(targetDialect));
-  adapted = mapOutsideStrings(adapted, (chunk) => {
-    let part = chunk;
-    part = part.replace(/\bIFNULL\s*\(/gi, "COALESCE(");
-    part = part.replace(/\bSUBSTR\s*\(/gi, "SUBSTRING(");
+  adapted = adapted
+    .replace(/\bdatetime\s*\(\s*'now'\s*\)/gi, runtimeExpr("timestamp", targetDialect))
+    .replace(/\bdate\s*\(\s*'now'\s*\)/gi, runtimeExpr("date", targetDialect));
+  adapted = mapOutsideStringsAndComments(adapted, (chunk) => {
+    let part = chunk
+      .replace(/\bIFNULL\s*\(/gi, "COALESCE(")
+      .replace(/\bSUBSTR\s*\(/gi, "SUBSTRING(");
     if (targetDialect === "mysql") {
-      part = part.replace(/\bAS\s+INTEGER\b/gi, "AS SIGNED");
-      part = part.replace(/\bAS\s+INT\b/gi, "AS SIGNED");
-      part = part.replace(/\bAS\s+TEXT\b/gi, "AS CHAR");
-      part = part.replace(/\bAS\s+REAL\b/gi, "AS DECIMAL(18,6)");
+      part = part
+        .replace(/\bAS\s+INTEGER\b/gi, "AS SIGNED")
+        .replace(/\bAS\s+INT\b/gi, "AS SIGNED")
+        .replace(/\bAS\s+TEXT\b/gi, "AS CHAR")
+        .replace(/\bAS\s+REAL\b/gi, "AS DECIMAL(18,6)");
     } else if (targetDialect === "tsql") {
-      part = part.replace(/\bAS\s+INTEGER\b/gi, "AS INT");
-      part = part.replace(/\bAS\s+TEXT\b/gi, "AS NVARCHAR(MAX)");
-      part = part.replace(/\bAS\s+REAL\b/gi, "AS FLOAT");
+      part = part
+        .replace(/\bAS\s+INTEGER\b/gi, "AS INT")
+        .replace(/\bAS\s+TEXT\b/gi, "AS NVARCHAR(MAX)")
+        .replace(/\bAS\s+REAL\b/gi, "AS FLOAT");
     } else if (targetDialect === "postgres") {
       part = part.replace(/\bAS\s+REAL\b/gi, "AS DOUBLE PRECISION");
     }
@@ -476,11 +474,11 @@ export function adaptReferenceSqlForDialect(
   });
 
   if (targetDialect === "mysql") {
-    adapted = rewriteConcatForMysql(adapted);
-  } else if (targetDialect === "tsql") {
-    adapted = mapOutsideStrings(adapted, (chunk) => chunk.replace(/\s*\|\|\s*/g, " + "));
-    adapted = adaptTsqlLimit(adapted);
+    return rewriteConcatForMysql(adapted);
   }
-
+  if (targetDialect === "tsql") {
+    adapted = mapOutsideStringsAndComments(adapted, (chunk) => chunk.replace(/\s*\|\|\s*/g, " + "));
+    return adaptTsqlLimit(adapted);
+  }
   return adapted;
 }

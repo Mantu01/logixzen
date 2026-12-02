@@ -15,7 +15,8 @@ import {
   installResource,
   type ResourceInstallResult,
 } from "@/lib/packs/install";
-import { cn } from "@logixzen/ui/lib/utils";
+import { cn, errorMessage } from "@logixzen/ui/lib/utils";
+import { ZERO_COUNTS } from "@/lib/categories";
 
 const LEVEL_TONE: Record<OfficialResource["level"], string> = {
   Beginner: "border-success/40 text-success",
@@ -37,7 +38,7 @@ export default function ResourcesPage(): React.ReactElement {
       ]}
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4">
-        <p className="mb-5 max-w-2xl text-[12.5px] leading-relaxed text-muted">
+        <p className="max-w-2xl text-[12.5px] leading-relaxed text-muted">
           Every track ships its seeded database together with its questions and
           study notes. The script runs against the SQL engine, the schema is
           read back, and each question is checked against it before a single row
@@ -48,7 +49,7 @@ export default function ResourcesPage(): React.ReactElement {
             <ResourceCard key={resource.id} resource={resource} />
           ))}
         </div>
-        <p className="mt-5 border-t border-border pt-3 text-[11px] text-muted-dim">
+        <p className="border-t border-border pt-3 text-[11px] text-muted-dim">
           Resources install into local storage only. Nothing leaves this machine
           and progress is tracked by the app, never by the files.
         </p>
@@ -70,15 +71,25 @@ function ResourceCard({
 
   const run = async (): Promise<void> => {
     setBusy(true);
-    setResult(await installResource(resource));
-    setBusy(false);
+    try {
+      setResult(await installResource(resource));
+    } catch (error) {
+      setResult({
+        ok: false,
+        counts: ZERO_COUNTS,
+        issues: [{ path: "install", message: errorMessage(error) }],
+        tables: 0,
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const topics = resource.topics?.length ?? null;
   const noteCategories = resource.noteCategories?.length ?? null;
   const message =
     result?.ok === true
-      ? `${result.counts.questions} questions · ${result.counts.notes} notes · ${result.tables} tables installed`
+      ? `${result.counts.questions} ${result.counts.questions === 1 ? "question" : "questions"} · ${result.counts.notes} ${result.counts.notes === 1 ? "note" : "notes"} · ${result.tables} ${result.tables === 1 ? "table" : "tables"} installed`
       : null;
 
   return (
@@ -105,11 +116,15 @@ function ResourceCard({
         </p>
         <div className="numeric mt-1 flex flex-col gap-0.5 text-[10.5px] text-muted-dim">
           <span>1 database</span>
-          <span>{topics === null ? "Every topic" : `${topics} topics`}</span>
+          <span>
+            {topics === null
+              ? "Every topic"
+              : `${topics} ${topics === 1 ? "topic" : "topics"}`}
+          </span>
           <span>
             {noteCategories === null
               ? "Every note category"
-              : `${noteCategories} note categories`}
+              : `${noteCategories} ${noteCategories === 1 ? "note category" : "note categories"}`}
           </span>
         </div>
       </div>

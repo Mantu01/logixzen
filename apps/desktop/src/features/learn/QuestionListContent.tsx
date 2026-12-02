@@ -4,13 +4,19 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Check, Plus, Search, Trash2 } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
-import { WorkspaceSwitcher } from "@/components/learn/WorkspaceSwitcher";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
+import { Label } from "@logixzen/ui/components/ui/label";
 import { Textarea } from "@logixzen/ui/components/ui/textarea";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@logixzen/ui/components/ui/toggle-group";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -34,18 +40,8 @@ import { useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { dialectLabel } from "@/shared/dialect-sql";
 import { cn } from "@logixzen/ui/lib/utils";
-import {
-  DEFAULT_WORKSPACE_ID,
-  UNCATEGORIZED,
-  questionsInCategory,
-  workspaceCategories,
-  type QuestionCategory,
-} from "@/lib/categories";
+import { DEFAULT_WORKSPACE_ID } from "@/lib/categories";
 import type { Question, Topic } from "@logixzen/shared/content";
-
-type ListSource =
-  | { kind: "topic"; id: string }
-  | { kind: "category"; id: string };
 
 const TYPE_LABELS: Record<Question["type"], string> = {
   query: "SQL",
@@ -58,20 +54,15 @@ const TYPE_LABELS: Record<Question["type"], string> = {
 };
 
 export function QuestionListContent({
-  source,
+  topicId,
 }: {
-  source: ListSource;
+  topicId: string;
 }): React.ReactElement {
   const allQuestions = usePackStore((state) => state.questions);
   const topics = usePackStore((state) => state.topics);
-  const allCategories = usePackStore((state) => state.categories);
   const activeWorkspaceId =
     usePackStore((state) => state.activeWorkspaceId) || DEFAULT_WORKSPACE_ID;
   const questionWorkspace = usePackStore((state) => state.questionWorkspace);
-  const assignments = usePackStore((state) => state.questionCategory);
-  const setQuestionCategory = usePackStore(
-    (state) => state.setQuestionCategory,
-  );
   const databases = usePackStore((state) => state.databases);
   const hydrated = usePackStore((state) => state.hydrated);
   const addQuestion = usePackStore((state) => state.addQuestion);
@@ -87,10 +78,6 @@ export function QuestionListContent({
       ),
     [allQuestions, questionWorkspace, activeWorkspaceId],
   );
-  const categories = useMemo(
-    () => workspaceCategories(allCategories, activeWorkspaceId),
-    [allCategories, activeWorkspaceId],
-  );
   const solved = useProgressStore((state) => state.solvedQuestions);
   const [search, setSearch] = useState("");
   const [difficulty, setDifficulty] = useState<
@@ -98,25 +85,22 @@ export function QuestionListContent({
   >("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "unsolved">("all");
 
-  const sourceQuestions = useMemo(
-    () =>
-      source.kind === "topic"
-        ? questions.filter((question) => question.topicId === source.id)
-        : questionsInCategory(questions, assignments, source.id),
-    [questions, source, assignments],
+  const topicQuestions = useMemo(
+    () => questions.filter((question) => question.topicId === topicId),
+    [questions, topicId],
   );
 
   const difficultyCounts = useMemo(() => {
-    const counts = { all: sourceQuestions.length, easy: 0, medium: 0, hard: 0 };
-    for (const q of sourceQuestions) {
+    const counts = { all: topicQuestions.length, easy: 0, medium: 0, hard: 0 };
+    for (const q of topicQuestions) {
       counts[q.difficulty] += 1;
     }
     return counts;
-  }, [sourceQuestions]);
+  }, [topicQuestions]);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return sourceQuestions.filter((question) => {
+    return topicQuestions.filter((question) => {
       if (difficulty !== "all" && question.difficulty !== difficulty)
         return false;
       if (statusFilter === "unsolved" && solved.has(question.id))
@@ -128,101 +112,90 @@ export function QuestionListContent({
         question.tags.some((tag) => tag.toLowerCase().includes(term))
       );
     });
-  }, [sourceQuestions, search, difficulty, statusFilter, solved]);
+  }, [topicQuestions, search, difficulty, statusFilter, solved]);
 
-  const solvedCount = sourceQuestions.filter((question) =>
+  const solvedCount = topicQuestions.filter((question) =>
     solved.has(question.id),
   ).length;
   const pct =
-    sourceQuestions.length === 0
+    topicQuestions.length === 0
       ? 0
-      : Math.round((solvedCount / sourceQuestions.length) * 100);
+      : Math.round((solvedCount / topicQuestions.length) * 100);
 
-  const title =
-    source.kind === "topic"
-      ? topicTitle(topics, source.id)
-      : categoryTitle(categories, source.id);
+  const title = topicTitle(topics, topicId);
+
+  if (!hydrated) {
+    return <LoadingSpinner />;
+  }
 
   return (
     <PageShell
       title={title}
-      subtitle={
-        hydrated
-          ? `${solvedCount}/${sourceQuestions.length} solved (${pct}%) · ${dialectLabel(activeDialect)}`
-          : undefined
-      }
+      subtitle={`${solvedCount}/${topicQuestions.length} solved (${pct}%) · ${dialectLabel(activeDialect)}`}
       backHref="/learn"
       breadcrumbs={[{ label: "Practice", href: "/learn" }, { label: title }]}
       actions={
-        <div className="flex items-center gap-2">
-          <WorkspaceSwitcher />
-          <NewQuestionDialog
-            source={source}
-            databases={databases}
-            onAdd={(newQ) =>
-              addQuestion(
-                newQ,
-                source.kind === "category" && source.id !== UNCATEGORIZED
-                  ? source.id
-                  : null,
-              )
-            }
-          />
-        </div>
+        <NewQuestionDialog
+          topicId={topicId}
+          databases={databases}
+          onAdd={(newQ) => addQuestion(newQ)}
+        />
       }
     >
       <div className="mx-auto flex max-w-5xl flex-col gap-4 px-5 py-5">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+          <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-dim" />
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search questions or tags"
               aria-label="Search questions"
-              className="h-8 w-64 pl-8"
+              className="h-8 w-full pl-8"
             />
           </div>
-          <div className="flex border border-border bg-surface">
+          <ToggleGroup
+            type="single"
+            value={difficulty}
+            onValueChange={(next) => {
+              if (next) setDifficulty(next as "all" | "easy" | "medium" | "hard");
+            }}
+            className="bg-surface"
+          >
             {(["all", "easy", "medium", "hard"] as const).map((value) => (
-              <button
+              <ToggleGroupItem
                 key={value}
-                type="button"
-                onClick={() => setDifficulty(value)}
-                className={cn(
-                  "flex h-8 items-center gap-1.5 px-2.5 text-[11px] capitalize transition-colors",
-                  difficulty === value
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-dim hover:bg-surface-hover hover:text-foreground",
-                )}
+                value={value}
+                className="flex h-8 items-center gap-1.5 px-2.5 text-[11px] capitalize"
               >
                 <span>{value}</span>
                 <span className="numeric font-mono text-[9.5px] opacity-70">
                   {difficultyCounts[value]}
                 </span>
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
-          <div className="flex border border-border bg-surface">
+          </ToggleGroup>
+          <ToggleGroup
+            type="single"
+            value={statusFilter}
+            onValueChange={(next) => {
+              if (next) setStatusFilter(next as "all" | "unsolved");
+            }}
+            className="bg-surface"
+          >
             {(["all", "unsolved"] as const).map((value) => (
-              <button
+              <ToggleGroupItem
                 key={value}
-                type="button"
-                onClick={() => setStatusFilter(value)}
-                className={cn(
-                  "h-8 px-2.5 text-[11px] capitalize transition-colors",
-                  statusFilter === value
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-dim hover:bg-surface-hover hover:text-foreground",
-                )}
+                value={value}
+                className="h-8 px-2.5 text-[11px] capitalize"
               >
                 {value}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         </div>
 
-        {sourceQuestions.length === 0 && hydrated ? (
+        {topicQuestions.length === 0 && hydrated ? (
           <p className="border border-border bg-surface px-4 py-10 text-center text-[12.5px] text-muted-dim">
             No questions here yet.{" "}
             <Link
@@ -246,16 +219,7 @@ export function QuestionListContent({
                 key={question.id}
                 question={question}
                 index={index}
-                source={source}
                 solved={solved.has(question.id)}
-                categories={categories}
-                currentCategoryId={assignments[question.id] ?? UNCATEGORIZED}
-                onMoveCategory={(categoryId) =>
-                  setQuestionCategory(
-                    question.id,
-                    categoryId === UNCATEGORIZED ? null : categoryId,
-                  )
-                }
                 onDelete={() => removeQuestion(question.id)}
               />
             ))}
@@ -272,36 +236,18 @@ function topicTitle(topics: Topic[], id: string): string {
   );
 }
 
-function categoryTitle(
-  categories: Array<{ id: string; name: string }>,
-  id: string,
-): string {
-  if (id === UNCATEGORIZED) return "Uncategorised";
-  return categories.find((category) => category.id === id)?.name ?? "Category";
-}
-
 function QuestionRow({
   question,
   index,
-  source,
   solved,
-  categories,
-  currentCategoryId,
-  onMoveCategory,
   onDelete,
 }: {
   question: Question;
   index: number;
-  source: ListSource;
   solved: boolean;
-  categories: QuestionCategory[];
-  currentCategoryId: string;
-  onMoveCategory: (categoryId: string) => void;
   onDelete: () => void;
 }): React.ReactElement {
-  const practiceHref = `/learn/practice?${
-    source.kind === "category" ? `category=${source.id}&` : ""
-  }topic=${question.topicId}&q=${question.id}`;
+  const practiceHref = `/learn/practice?topic=${question.topicId}&q=${question.id}`;
 
   return (
     <div className="group flex min-h-13 items-center gap-3 px-4 py-2 transition-colors hover:bg-surface-hover">
@@ -344,26 +290,6 @@ function QuestionRow({
           {question.points} pts
         </span>
       </Link>
-      {categories.length > 0 ? (
-        <Select value={currentCategoryId} onValueChange={onMoveCategory}>
-          <SelectTrigger
-            aria-label={`Category for ${question.title}`}
-            className="h-6 w-28 border-border bg-surface-alt px-1.5 text-[10.5px] opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value={UNCATEGORIZED}>Uncategorised</SelectItem>
-              {categories.map((cat) => (
-                <SelectItem key={cat.id} value={cat.id}>
-                  {cat.name}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      ) : null}
       <Tooltip>
         <TooltipTrigger asChild>
           <button
@@ -385,11 +311,11 @@ function QuestionRow({
 }
 
 function NewQuestionDialog({
-  source,
+  topicId,
   databases,
   onAdd,
 }: {
-  source: ListSource;
+  topicId: string;
   databases: Array<{ id: string; name: string }>;
   onAdd: (q: Question) => void;
 }): React.ReactElement {
@@ -399,15 +325,25 @@ function NewQuestionDialog({
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">(
     "easy",
   );
-  const [points, setPoints] = useState(10);
-  const [datasetId, setDatasetId] = useState(databases[0]?.id ?? "school");
+  const [pointsText, setPointsText] = useState("10");
+  const [datasetId, setDatasetId] = useState("");
   const [solutionSql, setSolutionSql] = useState("");
   const [tagsInput, setTagsInput] = useState("sql");
 
+  const resolvedDatasetId =
+    datasetId && databases.some((db) => db.id === datasetId)
+      ? datasetId
+      : (databases[0]?.id ?? "school");
+
   const save = (): void => {
     if (title.trim().length === 0) return;
-    const id = `user-q-${Date.now()}`;
-    const topicId = source.kind === "topic" ? source.id : "custom";
+    const id = `user-q-${crypto.randomUUID()}`;
+    const resolvedTopicId = topicId || "custom";
+    const parsedPoints = Number(pointsText);
+    const points =
+      Number.isFinite(parsedPoints) && parsedPoints > 0
+        ? Math.round(parsedPoints)
+        : 10;
     const tags = tagsInput
       .split(/[,·]+/)
       .map((item) => item.trim())
@@ -415,12 +351,12 @@ function NewQuestionDialog({
 
     const question: Question = {
       id,
-      topicId,
+      topicId: resolvedTopicId,
       type: "query",
       difficulty,
       title: title.trim(),
       description: description.trim(),
-      datasetId: datasetId || databases[0]?.id || "school",
+      datasetId: resolvedDatasetId,
       points,
       tags: tags.length > 0 ? tags : ["sql"],
       hints: ["Inspect the table structure in Schema to plan your query."],
@@ -448,24 +384,31 @@ function NewQuestionDialog({
     setTitle("");
     setDescription("");
     setSolutionSql("");
+    setPointsText("10");
   };
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" className="h-7 text-[11px]">
+        <Button type="button" size="sm" className="h-7 text-[11px]">
           <Plus data-icon="inline-start" />
           New question
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-lg p-0">
-        <DialogHeader className="border-b border-border bg-surface-alt px-4 py-3">
+      <DialogContent className="flex max-h-[85vh] max-w-lg flex-col gap-0 p-0">
+        <DialogHeader className="shrink-0 border-b border-border bg-surface-alt px-4 py-3">
           <DialogTitle className="text-[13px]">Create Question</DialogTitle>
+          <DialogDescription className="text-[11px]">
+            Add a custom SQL practice challenge to this topic.
+          </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <div className="flex flex-col gap-1">
-            <label className="section-label">Title</label>
+            <Label htmlFor="nq-title" className="section-label">
+              Title
+            </Label>
             <Input
+              id="nq-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Find Active Students"
@@ -474,14 +417,16 @@ function NewQuestionDialog({
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div className="flex flex-col gap-1">
-              <label className="section-label">Difficulty</label>
+              <Label htmlFor="nq-difficulty" className="section-label">
+                Difficulty
+              </Label>
               <Select
                 value={difficulty}
                 onValueChange={(v) =>
                   setDifficulty(v as "easy" | "medium" | "hard")
                 }
               >
-                <SelectTrigger size="sm">
+                <SelectTrigger id="nq-difficulty" size="sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -494,18 +439,24 @@ function NewQuestionDialog({
               </Select>
             </div>
             <div className="flex flex-col gap-1">
-              <label className="section-label">Points</label>
+              <Label htmlFor="nq-points" className="section-label">
+                Points
+              </Label>
               <Input
+                id="nq-points"
                 type="number"
-                value={points}
-                onChange={(e) => setPoints(Number(e.target.value) || 10)}
+                min={1}
+                value={pointsText}
+                onChange={(e) => setPointsText(e.target.value)}
                 className="h-8"
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="section-label">Database</label>
-              <Select value={datasetId} onValueChange={setDatasetId}>
-                <SelectTrigger size="sm">
+              <Label htmlFor="nq-db" className="section-label">
+                Database
+              </Label>
+              <Select value={resolvedDatasetId} onValueChange={setDatasetId}>
+                <SelectTrigger id="nq-db" size="sm">
                   <SelectValue placeholder="Database" />
                 </SelectTrigger>
                 <SelectContent>
@@ -521,8 +472,11 @@ function NewQuestionDialog({
             </div>
           </div>
           <div className="flex flex-col gap-1">
-            <label className="section-label">Description</label>
+            <Label htmlFor="nq-description" className="section-label">
+              Description
+            </Label>
             <Textarea
+              id="nq-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Question statement or prompt..."
@@ -531,8 +485,11 @@ function NewQuestionDialog({
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="section-label">Reference Solution SQL</label>
+            <Label htmlFor="nq-solution" className="section-label">
+              Reference Solution SQL
+            </Label>
             <Textarea
+              id="nq-solution"
               value={solutionSql}
               onChange={(e) => setSolutionSql(e.target.value)}
               placeholder="SELECT * FROM students WHERE status = 'Active';"
@@ -541,8 +498,11 @@ function NewQuestionDialog({
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="section-label">Tags (comma-separated)</label>
+            <Label htmlFor="nq-tags" className="section-label">
+              Tags (comma-separated)
+            </Label>
             <Input
+              id="nq-tags"
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="sql, select, filter"
@@ -550,11 +510,17 @@ function NewQuestionDialog({
             />
           </div>
         </div>
-        <DialogFooter className="border-t border-border px-4 py-2.5">
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+        <DialogFooter className="mx-0 mb-0 shrink-0 border-t border-border px-4 py-2.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setOpen(false)}
+          >
             Cancel
           </Button>
           <Button
+            type="button"
             size="sm"
             disabled={title.trim().length === 0}
             onClick={save}

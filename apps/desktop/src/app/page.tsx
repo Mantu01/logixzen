@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { DEFAULT_APP_ROUTE, loadSavedRoute } from "@/lib/workspace-route";
 
 export default function RootEntryPage(): React.ReactElement {
@@ -39,5 +40,5 @@ export default function RootEntryPage(): React.ReactElement {
     };
   }, [router]);
 
-  return <div className="flex flex-1 bg-background" />;
+  return <LoadingSpinner />;
 }

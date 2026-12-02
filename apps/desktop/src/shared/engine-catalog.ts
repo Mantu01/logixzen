@@ -132,7 +132,7 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     pin: "2022",
     sourceUrl: "https://www.microsoft.com/sql-server",
     verification: "Run SELECT @@VERSION over instance connection.",
-    platforms: ["windows-x64", "windows-arm64"],
+    platforms: ["windows-x64"],
     sizes: {
       "windows-x64": { downloadBytes: 63508480, installedBytes: 500 * MIB },
     },
@@ -172,29 +172,14 @@ function platformCheck(
   };
 }
 
-function osVersionCheck(
-  entry: EngineCatalogEntry,
-  snapshot: PlatformSnapshot,
-): RequirementCheck | null {
-  if (entry.minWindowsBuild === undefined) return null;
-  if (snapshot.osFamily !== "windows" || snapshot.osBuild.length === 0) {
-    return { kind: "os-version", status: "unknown" };
-  }
-  const build = Number(snapshot.osBuild);
-  if (Number.isNaN(build)) return { kind: "os-version", status: "unknown" };
-  return {
-    kind: "os-version",
-    status: build >= entry.minWindowsBuild ? "met" : "unmet",
-  };
-}
-
 function memoryCheck(
   entry: EngineCatalogEntry,
   snapshot: PlatformSnapshot,
 ): RequirementCheck | null {
   if (entry.minMemoryBytes === undefined) return null;
-  if (snapshot.totalMemoryBytes < entry.minMemoryBytes)
+  if (snapshot.totalMemoryBytes < entry.minMemoryBytes) {
     return { kind: "memory", status: "unmet" };
+  }
   if (
     entry.recommendedMemoryBytes !== undefined &&
     snapshot.totalMemoryBytes < entry.recommendedMemoryBytes
@@ -210,21 +195,20 @@ function diskCheck(
   platform: CatalogPlatform | null,
 ): RequirementCheck | null {
   const required =
-    entry.minDiskBytes ??
-    (platform === null ? undefined : entry.sizes[platform]?.downloadBytes);
+    (platform !== null ? entry.sizes[platform]?.installedBytes : undefined) ??
+    entry.minDiskBytes;
   if (required === undefined) return null;
-  if (!snapshot.dataDisk.known || !snapshot.tempDisk.known) {
-    return { kind: "disk", status: "warn" };
+  if (!snapshot.dataDisk.known) {
+    return { kind: "disk", status: "unknown" };
   }
-  const enough =
-    snapshot.dataDisk.value.freeBytes >= required &&
-    snapshot.tempDisk.value.freeBytes >= required;
-  return { kind: "disk", status: enough ? "met" : "unmet" };
+  return {
+    kind: "disk",
+    status: snapshot.dataDisk.value.freeBytes >= required ? "met" : "unmet",
+  };
 }
 
 const CHECK_ORDER: RequirementKind[] = [
   "platform",
-  "os-version",
   "memory",
   "disk",
 ];
@@ -234,7 +218,6 @@ export function resolveEngineOffers(snapshot: PlatformSnapshot): EngineOffer[] {
   return ENGINE_CATALOG.map((entry) => {
     const checks = [
       platformCheck(entry, platform),
-      osVersionCheck(entry, snapshot),
       memoryCheck(entry, snapshot),
       diskCheck(entry, snapshot, platform),
     ]

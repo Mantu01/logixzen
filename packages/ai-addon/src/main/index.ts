@@ -1,16 +1,21 @@
-import type {
-  AddonMainHost,
-  AiConfig,
-  AiConfigView,
-  AiModelProfile,
-  AiModelProfileView,
-  ChatTurnRequest,
+import {
+  DEFAULT_SYSTEM_PROMPT,
+  type AddonMainHost,
+  type AiConfig,
+  type AiConfigView,
+  type AiModelProfile,
+  type AiModelProfileView,
+  type ChatTurnRequest,
 } from "../shared/types";
-import { clearApiKey, getApiKey, hasApiKey, setApiKey } from "./secrets";
+import { clearApiKey, getApiKey, setApiKey, type SecretKind } from "./secrets";
 import { resolveEndpoint, runChatTurn, testConnection } from "./providers";
 
 const CONFIG_STORAGE_KEY = "config.json";
-const EMPTY_CONFIG: AiConfig = { defaultModelId: "", models: [] };
+const EMPTY_CONFIG: AiConfig = {
+  defaultModelId: "",
+  models: [],
+  systemPrompt: DEFAULT_SYSTEM_PROMPT,
+};
 
 function asRecord(payload: unknown): Record<string, unknown> {
   return payload !== null && typeof payload === "object"
@@ -26,11 +31,21 @@ function sanitizeProfile(raw: unknown): AiModelProfile | null {
   const baseUrl = typeof obj.baseUrl === "string" ? obj.baseUrl.trim() : "";
   if (id.length === 0 || model.length === 0 || baseUrl.length === 0) return null;
   const name = typeof obj.name === "string" ? obj.name.trim() : "";
+  const providerId =
+    typeof obj.providerId === "string" && obj.providerId.trim().length > 0
+      ? obj.providerId.trim()
+      : undefined;
+  const providerName =
+    typeof obj.providerName === "string" && obj.providerName.trim().length > 0
+      ? obj.providerName.trim()
+      : undefined;
   const profile: AiModelProfile = {
     id,
     model,
     baseUrl,
     name: name.length > 0 ? name : model,
+    ...(providerId ? { providerId } : {}),
+    ...(providerName ? { providerName } : {}),
   };
   resolveEndpoint(profile);
   return profile;
@@ -38,6 +53,10 @@ function sanitizeProfile(raw: unknown): AiModelProfile | null {
 
 function sanitizeConfig(raw: unknown): AiConfig {
   const obj = asRecord(raw);
+  const systemPrompt =
+    typeof obj.systemPrompt === "string" && obj.systemPrompt.trim().length > 0
+      ? obj.systemPrompt.trim()
+      : DEFAULT_SYSTEM_PROMPT;
   const models: AiModelProfile[] = [];
   const seen = new Set<string>();
   for (const entry of Array.isArray(obj.models) ? obj.models : []) {
@@ -47,13 +66,36 @@ function sanitizeConfig(raw: unknown): AiConfig {
       models.push(profile);
     }
   }
-  if (models.length === 0) return EMPTY_CONFIG;
+  if (models.length === 0) return { ...EMPTY_CONFIG, systemPrompt };
   const requested =
     typeof obj.defaultModelId === "string" ? obj.defaultModelId.trim() : "";
   const defaultModelId = models.some((item) => item.id === requested)
     ? requested
     : models[0]!.id;
-  return { defaultModelId, models };
+  return { defaultModelId, models, systemPrompt };
+}
+
+async function resolveProfileKey(
+  host: AddonMainHost,
+  profile: AiModelProfile,
+): Promise<string | null> {
+  if (profile.providerId) {
+    const providerKey = await getApiKey(host, profile.providerId, "provider");
+    if (providerKey !== null) return providerKey;
+  }
+  return getApiKey(host, profile.id, "model");
+}
+
+function resolveKeyTarget(obj: Record<string, unknown>): {
+  id: string;
+  kind: SecretKind;
+} | null {
+  const providerId =
+    typeof obj.providerId === "string" ? obj.providerId.trim() : "";
+  if (providerId.length > 0) return { id: providerId, kind: "provider" };
+  const modelId = typeof obj.modelId === "string" ? obj.modelId.trim() : "";
+  if (modelId.length > 0) return { id: modelId, kind: "model" };
+  return null;
 }
 
 async function readConfig(host: AddonMainHost): Promise<AiConfig> {
@@ -73,11 +115,15 @@ async function buildConfigView(
   const modelViews: AiModelProfileView[] = await Promise.all(
     config.models.map(async (profile) => ({
       ...profile,
-      hasKey: await hasApiKey(host, profile.id),
+      hasKey: (await resolveProfileKey(host, profile)) !== null,
       isDefault: profile.id === config.defaultModelId,
     })),
   );
-  return { ...config, modelViews };
+  return {
+    ...config,
+    systemPrompt: config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
+    modelViews,
+  };
 }
 
 function activeProfile(
@@ -104,7 +150,7 @@ export async function activate(host: AddonMainHost): Promise<void> {
     const config = sanitizeConfig(payload);
     const nextIds = new Set(config.models.map((item) => item.id));
     for (const old of previous.models) {
-      if (!nextIds.has(old.id)) await clearApiKey(host, old.id);
+      if (!nextIds.has(old.id)) await clearApiKey(host, old.id, "model");
     }
     await host.storage.set(CONFIG_STORAGE_KEY, JSON.stringify(config));
     return buildConfigView(host, config);
@@ -112,28 +158,28 @@ export async function activate(host: AddonMainHost): Promise<void> {
 
   host.ipc.handle("key.set", async (payload): Promise<{ hasKey: boolean }> => {
     const obj = asRecord(payload);
-    const modelId = typeof obj.modelId === "string" ? obj.modelId.trim() : "";
-    if (typeof obj.apiKey !== "string" || modelId.length === 0) {
-      throw new Error("Model ID and API key are required.");
+    const target = resolveKeyTarget(obj);
+    if (typeof obj.apiKey !== "string" || target === null) {
+      throw new Error("Provider or model ID and API key are required.");
     }
-    await setApiKey(host, obj.apiKey, modelId);
+    await setApiKey(host, obj.apiKey, target.id, target.kind);
     return { hasKey: true };
   });
 
   host.ipc.handle("key.has", async (payload): Promise<{ hasKey: boolean }> => {
-    const modelId = asRecord(payload).modelId;
-    if (typeof modelId !== "string" || modelId.trim().length === 0) {
-      return { hasKey: false };
-    }
-    return { hasKey: await hasApiKey(host, modelId.trim()) };
+    const target = resolveKeyTarget(asRecord(payload));
+    if (target === null) return { hasKey: false };
+    return {
+      hasKey: (await getApiKey(host, target.id, target.kind)) !== null,
+    };
   });
 
   host.ipc.handle("key.clear", async (payload): Promise<{ hasKey: boolean }> => {
-    const modelId = asRecord(payload).modelId;
-    if (typeof modelId !== "string" || modelId.trim().length === 0) {
-      throw new Error("Model ID is required.");
+    const target = resolveKeyTarget(asRecord(payload));
+    if (target === null) {
+      throw new Error("Provider or model ID is required.");
     }
-    await clearApiKey(host, modelId.trim());
+    await clearApiKey(host, target.id, target.kind);
     return { hasKey: false };
   });
 
@@ -145,13 +191,16 @@ export async function activate(host: AddonMainHost): Promise<void> {
       const override = sanitizeProfile(obj.config);
       const profile = override ?? activeProfile(config, obj.modelId);
       if (profile === null) {
-        return { ok: false, error: "Add a model in Settings first." };
+        return {
+          ok: false,
+          error: "Add an AI provider and model in Settings first.",
+        };
       }
       const overrideKey =
         typeof obj.apiKey === "string" && obj.apiKey.trim().length > 0
           ? obj.apiKey.trim()
           : null;
-      const key = overrideKey ?? (await getApiKey(host, profile.id));
+      const key = overrideKey ?? (await resolveProfileKey(host, profile));
       return testConnection(host, profile, key);
     },
   );
@@ -163,9 +212,11 @@ export async function activate(host: AddonMainHost): Promise<void> {
     }
     const config = await readConfig(host);
     const profile = activeProfile(config, request.modelId);
-    if (profile === null) throw new Error("Add a model in Settings first.");
-    const key = await getApiKey(host, profile.id);
-    return runChatTurn(host, profile, request, key);
+    if (profile === null) {
+      throw new Error("Add an AI provider and model in Settings first.");
+    }
+    const key = await resolveProfileKey(host, profile);
+    return runChatTurn(host, profile, request, key, config.systemPrompt);
   });
 }
 

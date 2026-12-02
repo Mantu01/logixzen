@@ -54,7 +54,7 @@ export async function findFreePort(preferredPort?: number): Promise<number> {
   });
 }
 
-export function killProcessTree(pid: number): Promise<void> {
+function killProcessTree(pid: number): Promise<void> {
   return new Promise<void>((resolve) => {
     if (process.platform === "win32") {
       exec(`taskkill /F /T /PID ${pid}`, { windowsHide: true }, () => {
@@ -74,7 +74,7 @@ export function killProcessTree(pid: number): Promise<void> {
   });
 }
 
-export function isProcessRunning(pid: number): boolean {
+function isProcessRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -83,7 +83,7 @@ export function isProcessRunning(pid: number): boolean {
   }
 }
 
-export function getEnginePid(engineId: EngineOptionId): number | null {
+function getEnginePid(engineId: EngineOptionId): number | null {
   const pidFile = getPidFilePath(engineId);
   if (!existsSync(pidFile)) {
     return null;
@@ -97,12 +97,12 @@ export function getEnginePid(engineId: EngineOptionId): number | null {
   }
 }
 
-export function saveEnginePid(engineId: EngineOptionId, pid: number): void {
+function saveEnginePid(engineId: EngineOptionId, pid: number): void {
   ensureEngineInstanceDirs(engineId);
   writeFileSync(getPidFilePath(engineId), String(pid), "utf8");
 }
 
-export function clearEnginePid(engineId: EngineOptionId): void {
+function clearEnginePid(engineId: EngineOptionId): void {
   const pidFile = getPidFilePath(engineId);
   if (existsSync(pidFile)) {
     try {
@@ -132,7 +132,7 @@ export async function recoverCrashLeftovers(): Promise<void> {
   }
 }
 
-export class EngineLogRotator {
+class EngineLogRotator {
   private logPath: string;
 
   constructor(engineId: EngineOptionId) {
@@ -157,13 +157,9 @@ export class EngineLogRotator {
       closeSync(fd);
     } catch {}
   }
-
-  public getLogPath(): string {
-    return this.logPath;
-  }
 }
 
-export interface RunningEngineProcess {
+interface RunningEngineProcess {
   engineId: EngineOptionId;
   pid: number;
   process: ChildProcess;
@@ -171,7 +167,7 @@ export interface RunningEngineProcess {
   logRotator: EngineLogRotator;
 }
 
-export class EngineSupervisor {
+class EngineSupervisor {
   private currentRunning: RunningEngineProcess | null = null;
 
   public getRunning(): RunningEngineProcess | null {
@@ -210,6 +206,7 @@ export class EngineSupervisor {
         ...process.env,
         ...options.env,
       },
+      detached: process.platform !== "win32",
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });

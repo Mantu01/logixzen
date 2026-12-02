@@ -1,5 +1,5 @@
 import type { EngineDialect } from "@/shared/engines";
-import type { TableInfo } from "@/shared/desktop-api";
+import type { ColumnInfo, TableInfo } from "@/shared/desktop-api";
 import type { StudioGridSort } from "@logixzen/ui/components/studio-data-grid";
 
 export function quoteIdent(name: string, dialect: EngineDialect): string {
@@ -12,7 +12,13 @@ export function quoteIdent(name: string, dialect: EngineDialect): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
-export function quoteSqlLiteral(value: unknown, dialect: EngineDialect): string {
+function escapeSqlString(text: string, dialect: EngineDialect): string {
+  return dialect === "mysql"
+    ? `'${text.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`
+    : `'${text.replace(/'/g, "''")}'`;
+}
+
+function quoteSqlLiteral(value: unknown, dialect: EngineDialect): string {
   if (value === null || value === undefined) return "NULL";
   if (typeof value === "number") {
     return Number.isFinite(value) ? String(value) : "NULL";
@@ -22,15 +28,12 @@ export function quoteSqlLiteral(value: unknown, dialect: EngineDialect): string 
     if (dialect === "tsql") return value ? "1" : "0";
     return value ? "TRUE" : "FALSE";
   }
-  if (typeof value === "object") {
-    const json = JSON.stringify(value).replace(/'/g, "''");
-    return `'${json}'`;
-  }
-  const str = String(value).replace(/'/g, "''");
-  return dialect === "tsql" ? `N'${str}'` : `'${str}'`;
+  const str = typeof value === "object" ? JSON.stringify(value) : String(value);
+  const quoted = escapeSqlString(str, dialect);
+  return dialect === "tsql" && typeof value !== "object" ? `N${quoted}` : quoted;
 }
 
-export function buildFilterWhereClause(
+function buildFilterWhereClause(
   columns: TableInfo["columns"],
   dialect: EngineDialect,
   searchTerm: string,
@@ -38,8 +41,9 @@ export function buildFilterWhereClause(
 ): string {
   const trimmed = searchTerm.trim();
   if (trimmed.length === 0 || columns.length === 0) return "";
-  const escaped = trimmed.replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_");
-  const pattern = dialect === "tsql" ? `N'%${escaped}%'` : `'%${escaped}%'`;
+  const escaped = trimmed.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+  const literal = escapeSqlString(`%${escaped}%`, dialect);
+  const pattern = dialect === "tsql" ? `N${literal}` : literal;
   const targetCols =
     filterColumn === "__all__"
       ? columns
@@ -266,7 +270,7 @@ export function validateColumnValue(
     return /^\d{2}:\d{2}(?::\d{2})?$/.test(value) ? null : "Choose a time.";
   }
   if (kind === "datetime") {
-    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)
+    return /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(value)
       ? null
       : "Choose a date and time.";
   }
@@ -293,7 +297,7 @@ export function validateColumnValue(
   return null;
 }
 
-export function formatColumnLiteral(
+function formatColumnLiteral(
   raw: string,
   columnType: string,
   useNull: boolean,
@@ -302,10 +306,7 @@ export function formatColumnLiteral(
   if (useNull) return "NULL";
   const kind = columnInputKind(columnType);
   const value = raw.trim();
-  const quote = (text: string): string =>
-    dialect === "mysql"
-      ? `'${text.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`
-      : `'${text.replace(/'/g, "''")}'`;
+  const quote = (text: string): string => escapeSqlString(text, dialect);
 
   if (kind === "boolean") {
     const truthy = /^(true|1)$/i.test(value);
@@ -319,18 +320,31 @@ export function formatColumnLiteral(
     return dialect === "postgres" ? `DATE ${quote(value)}` : quote(value);
   }
   if (kind === "time") {
-    return dialect === "postgres" ? `TIME ${quote(value)}` : quote(value);
+    const normalizedTime = /^\d{2}:\d{2}$/.test(value) ? `${value}:00` : value;
+    return dialect === "postgres"
+      ? `TIME ${quote(normalizedTime)}`
+      : quote(normalizedTime);
   }
   if (kind === "datetime") {
-    const normalized = value.replace("T", " ");
+    const withSeconds = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/.test(value)
+      ? `${value}:00`
+      : value;
+    const normalized = withSeconds.replace("T", " ");
     if (dialect === "postgres") return `TIMESTAMP ${quote(normalized)}`;
-    return dialect === "tsql" ? `N'${normalized.replace(/'/g, "''")}'` : quote(normalized);
+    if (dialect === "tsql") {
+      const iso = withSeconds.replace(" ", "T");
+      return `N'${iso.replace(/'/g, "''")}'`;
+    }
+    return quote(normalized);
   }
   if (kind === "binary") {
     const hex = value.replace(/\s+/g, "").toUpperCase();
     if (dialect === "postgres") return quote("\\x" + hex);
     if (dialect === "tsql") return `0x${hex}`;
     return `X'${hex}'`;
+  }
+  if (kind === "text") {
+    return quoteSqlLiteral(raw, dialect);
   }
   return quoteSqlLiteral(value, dialect);
 }
@@ -402,6 +416,7 @@ export function serializeRowsToCsv(
   columns: string[],
   rows: Array<Record<string, unknown>>,
 ): string {
+  if (columns.length === 0) return "";
   const escape = (val: unknown): string => {
     if (val === null || val === undefined) return "";
     const str = typeof val === "object" ? JSON.stringify(val) : String(val);
@@ -413,4 +428,130 @@ export function serializeRowsToCsv(
   const header = columns.map(escape).join(",");
   const body = rows.map((row) => columns.map((col) => escape(row[col])).join(","));
   return [header, ...body].join("\n");
+}
+
+export type InsertFieldMode = "value" | "null" | "default";
+
+export interface ColumnFieldState {
+  mode: InsertFieldMode;
+  raw: string;
+}
+
+export const INSERT_FORMAT_HINTS: Partial<Record<ColumnInputKind, string>> = {
+  integer: "Whole number",
+  decimal: "Decimal number",
+  date: "YYYY-MM-DD",
+  time: "HH:MM:SS",
+  datetime: "Date and time",
+  uuid: "UUID",
+  json: "Valid JSON",
+  binary: "Hex bytes",
+};
+
+export function hasDefaultValue(column: ColumnInfo): boolean {
+  return (
+    column.defaultValue !== null &&
+    column.defaultValue !== undefined &&
+    String(column.defaultValue).trim().length > 0
+  );
+}
+
+export function canUseDefault(column: ColumnInfo): boolean {
+  return Boolean(column.autoIncrement) || hasDefaultValue(column);
+}
+
+export function initialFieldModeFor(column: ColumnInfo): InsertFieldMode {
+  if (canUseDefault(column)) return "default";
+  if (!column.notNull) return "null";
+  return "value";
+}
+
+export function createInitialInsertFields(
+  table: TableInfo,
+): Record<string, ColumnFieldState> {
+  return Object.fromEntries(
+    table.columns.map((col) => [
+      col.name,
+      { mode: initialFieldModeFor(col), raw: "" },
+    ]),
+  );
+}
+
+export function insertPlaceholderFor(
+  column: ColumnInfo,
+  kind: ColumnInputKind,
+  mode: InsertFieldMode,
+): string {
+  if (mode === "null") return "NULL";
+  if (mode === "default") {
+    if (column.autoIncrement) return "AUTO INCREMENT";
+    return `DEFAULT (${String(column.defaultValue).trim()})`;
+  }
+  if (kind === "uuid") return "00000000-0000-0000-0000-000000000000";
+  if (kind === "json") return '{"key": "value"}';
+  if (kind === "binary") return "DEADBEEF";
+  if (kind === "text") return "Empty string '' if left blank";
+  return "Enter value";
+}
+
+export function validateInsertRowFields(
+  table: TableInfo,
+  fields: Record<string, ColumnFieldState>,
+): {
+  payload: Array<{ column: string; useNull: boolean; raw: string; omit: boolean }>;
+  invalidColumns: Record<string, string>;
+} {
+  const payload: Array<{
+    column: string;
+    useNull: boolean;
+    raw: string;
+    omit: boolean;
+  }> = [];
+  const invalidColumns: Record<string, string> = {};
+
+  for (const column of table.columns) {
+    const state = fields[column.name] ?? {
+      mode: initialFieldModeFor(column),
+      raw: "",
+    };
+
+    if (state.mode === "default") {
+      payload.push({ column: column.name, useNull: false, raw: "", omit: true });
+      continue;
+    }
+
+    if (state.mode === "null") {
+      if (column.notNull) {
+        invalidColumns[column.name] = "Column cannot be NULL.";
+      } else {
+        payload.push({ column: column.name, useNull: true, raw: "", omit: false });
+      }
+      continue;
+    }
+
+    const kind = columnInputKind(column.type);
+    const isBlank = kind === "text" ? false : state.raw.trim().length === 0;
+    if (isBlank) {
+      invalidColumns[column.name] =
+        kind === "boolean" ? "Choose TRUE or FALSE." : "Enter a value.";
+      continue;
+    }
+
+    if (kind !== "text") {
+      const invalid = validateColumnValue(kind, state.raw);
+      if (invalid !== null) {
+        invalidColumns[column.name] = invalid;
+        continue;
+      }
+    }
+
+    payload.push({
+      column: column.name,
+      useNull: false,
+      raw: state.raw,
+      omit: false,
+    });
+  }
+
+  return { payload, invalidColumns };
 }

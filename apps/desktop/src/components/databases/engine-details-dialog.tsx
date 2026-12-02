@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import type { EngineCatalogEntry, InstallationRecord } from "@/shared/engines";
-import { Dialog, DialogContent, DialogTitle } from "@logixzen/ui/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@logixzen/ui/components/ui/dialog";
 import { methodLabel } from "@/lib/engine-status";
 import { formatDate } from "@/shared/format";
 
@@ -12,6 +17,39 @@ interface EngineDetailsDialogProps {
   entry: EngineCatalogEntry | null;
   isOpen: boolean;
   onClose: () => void;
+}
+
+function DetailRow({
+  label,
+  value,
+  striped = false,
+  uppercase = false,
+  breakAll = false,
+}: {
+  label: string;
+  value: string;
+  striped?: boolean;
+  uppercase?: boolean;
+  breakAll?: boolean;
+}): React.ReactElement {
+  return (
+    <div
+      className={
+        striped
+          ? "flex justify-between gap-4 bg-surface-alt/40 p-2.5"
+          : "flex justify-between gap-4 p-2.5"
+      }
+    >
+      <span className="shrink-0 text-[10px] uppercase text-muted-dim">
+        {label}
+      </span>
+      <span
+        className={`text-right text-foreground${uppercase ? " uppercase" : ""}${breakAll ? " break-all" : ""}`}
+      >
+        {value}
+      </span>
+    </div>
+  );
 }
 
 export function EngineDetailsDialog({
@@ -31,82 +69,44 @@ export function EngineDetailsDialog({
         showCloseButton
         className="max-h-[90vh] max-w-lg gap-0 overflow-y-auto p-5 text-[12px]"
       >
-        <div className="flex items-center gap-2 border-b border-border pb-3">
-          <Info className="size-4 shrink-0 text-primary" />
-          <DialogTitle className="text-[13.5px] font-semibold">
-            {entry?.displayName} — Technical Details
-          </DialogTitle>
+        <div className="border-b border-border pb-3">
+          <div className="flex items-center gap-2">
+            <Info className="size-4 shrink-0 text-primary" />
+            <DialogTitle className="text-[13.5px] font-semibold">
+              {entry?.displayName} — Technical Details
+            </DialogTitle>
+          </div>
+          <DialogDescription className="mt-1 text-[11px] text-muted">
+            Installed runtime configuration, connection target, and storage paths.
+          </DialogDescription>
         </div>
 
         {record && entry ? (
           <>
             <div className="mt-4 divide-y divide-border border border-border font-mono text-[11.5px]">
-              <div className="flex justify-between gap-4 bg-surface-alt/40 p-2.5">
-                <span className="shrink-0 text-[10px] uppercase text-muted-dim">
-                  Install Method
-                </span>
-                <span className="text-right text-foreground">
-                  {methodLabel(record.method)}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4 p-2.5">
-                <span className="shrink-0 text-[10px] uppercase text-muted-dim">
-                  Version / Pin
-                </span>
-                <span className="text-right text-foreground">
-                  {record.installedVersion ?? entry.pin}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4 bg-surface-alt/40 p-2.5">
-                <span className="shrink-0 text-[10px] uppercase text-muted-dim">
-                  Dialect
-                </span>
-                <span className="text-right uppercase text-foreground">
-                  {entry.dialect}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4 p-2.5">
-                <span className="shrink-0 text-[10px] uppercase text-muted-dim">
-                  Target / Port
-                </span>
-                <span className="text-right text-foreground">
-                  {record.port
-                    ? `127.0.0.1:${record.port}`
-                    : (record.instanceName ?? "Default")}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4 bg-surface-alt/40 p-2.5">
-                <span className="shrink-0 text-[10px] uppercase text-muted-dim">
-                  Install Location
-                </span>
-                <span className="break-all text-right text-foreground">
-                  {record.dataLocation ?? "App Data Directory"}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4 p-2.5">
-                <span className="shrink-0 text-[10px] uppercase text-muted-dim">
-                  License
-                </span>
-                <span className="text-right text-foreground">{entry.license}</span>
-              </div>
-              <div className="flex justify-between gap-4 bg-surface-alt/40 p-2.5">
-                <span className="shrink-0 text-[10px] uppercase text-muted-dim">
-                  Installed Date
-                </span>
-                <span className="text-right text-foreground">
-                  {formatDate(record.createdAt)}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4 p-2.5">
-                <span className="shrink-0 text-[10px] uppercase text-muted-dim">
-                  Last Verification
-                </span>
-                <span className="text-right text-foreground">
-                  {record.lastVerification
+              <DetailRow label="Install Method" value={methodLabel(record.method)} striped />
+              <DetailRow label="Version / Pin" value={record.installedVersion ?? entry.pin} />
+              <DetailRow label="Dialect" value={entry.dialect} striped uppercase />
+              <DetailRow
+                label="Target / Port"
+                value={record.port ? `127.0.0.1:${record.port}` : "Local runtime"}
+              />
+              <DetailRow
+                label="Install Location"
+                value={record.dataLocation ?? "App Data Directory"}
+                striped
+                breakAll
+              />
+              <DetailRow label="License" value={entry.license} />
+              <DetailRow label="Installed Date" value={formatDate(record.createdAt)} striped />
+              <DetailRow
+                label="Last Verification"
+                value={
+                  record.lastVerification
                     ? formatDate(record.lastVerification.checkedAt)
-                    : "Not verified"}
-                </span>
-              </div>
+                    : "Not verified"
+                }
+              />
             </div>
 
             <div className="mt-4">
@@ -129,12 +129,6 @@ export function EngineDetailsDialog({
                     <span className="text-muted-dim">Option ID:</span>{" "}
                     {record.optionId}
                   </div>
-                  {record.resources.service ? (
-                    <div>
-                      <span className="text-muted-dim">Service:</span>{" "}
-                      {record.resources.service}
-                    </div>
-                  ) : null}
                   {record.secretRef ? (
                     <div>
                       <span className="text-muted-dim">Secret Ref:</span>{" "}

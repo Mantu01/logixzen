@@ -1,6 +1,3 @@
-import { execFile } from "node:child_process";
-import { createConnection } from "node:net";
-import { addonManager } from "../../addons/manager";
 import {
   existsSync,
   mkdirSync,
@@ -10,12 +7,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { createConnection } from "node:net";
 import type { EngineDialect } from "../../../shared/engines";
 import type {
   SqlResult,
   TableInfo,
 } from "../../../shared/desktop-api";
-import { errorMessage } from "../../../shared/format";
 import {
   ensureEngineInstanceDirs,
   getInstanceConfigDir,
@@ -27,26 +24,17 @@ import { getPackage, memoryProfile } from "../catalog";
 import { formatSqlRow } from "../value-formatter";
 import { findExecutable, generateSecret, packRoot, waitFor } from "../util";
 import {
-  DEFAULT_MAX_ROWS,
-  emptyResult,
-  isScalarReadOnly,
-  NO_DATABASE_ERROR,
+  addGroupedSet,
+  buildTableInfos,
+  loadDriverModule,
   normalizeDbName,
+  pushGrouped,
   readRuntimePort,
   readSecretOrEmpty,
-  runIsolatedTempDb,
-  seedDatabaseIfNeeded,
+  runPackageBinary,
+  ServerDriverBase,
   writeRuntimePort,
-  type EngineDriver,
-  type SqlOptions,
 } from "./base";
-import {
-  parseConnectStatement,
-  parseCreateDatabase,
-  parseDropDatabase,
-  parseUseStatement,
-  splitScript,
-} from "../../../shared/sql";
 import { findFreePort, supervisor } from "../supervisor";
 import { storeSecret } from "../../secrets";
 
@@ -81,18 +69,16 @@ interface PgModule {
 }
 
 function loadPgModule(): PgModule {
-  return addonManager
-    .resolveDriverModule<{ load: () => PgModule }>(
-      "com.logixzen.driver-postgres",
-    )
-    .load();
+  return loadDriverModule<PgModule>("com.logixzen.driver-postgres");
 }
 
-export class PostgresDriver implements EngineDriver {
+export class PostgresDriver extends ServerDriverBase<Client> {
   readonly dialect: EngineDialect = "postgres";
-  private admin: Client | null = null;
-  private session: Client | null = null;
-  private database: string | null = null;
+  protected readonly engineLabel = "PostgreSQL";
+  protected override useCancelTimer = true;
+  protected override rejectUseError = (name: string) =>
+    `PostgreSQL does not support USE. Use \\c ${name} or \\connect ${name}.`;
+  protected override parseConnect = true;
   private serverPort = 5432;
   private adminPassword = "";
 
@@ -127,37 +113,17 @@ export class PostgresDriver implements EngineDriver {
     return found;
   }
 
-  private runBinary(
-    name: string,
-    args: string[],
-    timeoutMs = 120000,
-  ): Promise<{ stdout: string; stderr: string }> {
-    return new Promise((resolve, reject) => {
-      execFile(
-        this.resolveBinary(name),
-        args,
-        { windowsHide: true, timeout: timeoutMs, env: process.env },
-        (error, stdout, stderr) => {
-          if (error) {
-            reject(
-              new Error(
-                `${name} failed: ${(stderr || stdout || error.message).trim()}`,
-              ),
-            );
-            return;
-          }
-          resolve({ stdout, stderr });
-        },
-      );
-    });
-  }
-
   private async initialize(): Promise<void> {
     const { dataDir, configDir } = this.paths();
-    const initialized = existsSync(join(dataDir, "PG_VERSION"));
+    const configFile = join(dataDir, "postgresql.conf");
+    const port = readRuntimePort(configDir);
+    const initialized =
+      existsSync(join(dataDir, "PG_VERSION")) &&
+      existsSync(configFile) &&
+      port !== null;
 
     if (initialized) {
-      this.serverPort = readRuntimePort(configDir) ?? 5432;
+      this.serverPort = port;
       this.adminPassword = await readSecretOrEmpty(ADMIN_SECRET);
       if (this.adminPassword.length === 0) {
         throw new Error(
@@ -179,8 +145,8 @@ export class PostgresDriver implements EngineDriver {
     });
 
     try {
-      await this.runBinary(
-        "initdb",
+      await runPackageBinary(
+        this.resolveBinary("initdb"),
         [
           "-D",
           dataDir,
@@ -193,7 +159,8 @@ export class PostgresDriver implements EngineDriver {
           "--locale=C",
           `--pwfile=${passwordFile}`,
         ],
-        300000,
+        "initdb",
+        { timeoutMs: 300000 },
       );
     } finally {
       if (existsSync(passwordFile)) {
@@ -235,7 +202,6 @@ export class PostgresDriver implements EngineDriver {
       "",
     ].join("\n");
 
-    const configFile = join(dataDir, "postgresql.conf");
     const existing = existsSync(configFile)
       ? readFileSync(configFile, "utf8")
       : "";
@@ -306,276 +272,106 @@ export class PostgresDriver implements EngineDriver {
     this.database = null;
   }
 
-  public async disconnect(): Promise<void> {
-    if (this.session !== null) {
-      try {
-        await this.session.end();
-      } catch {}
-      this.session = null;
-    }
-    this.database = null;
-    if (this.admin !== null) {
-      try {
-        await this.admin.end();
-      } catch {}
-      this.admin = null;
-    }
+  protected closeConn(conn: Client): Promise<void> {
+    return conn.end();
+  }
 
+  protected override async afterDisconnect(): Promise<void> {
     const { dataDir } = this.paths();
     await supervisor.stopCurrent(async () => {
-      await this.runBinary(
-        "pg_ctl",
+      await runPackageBinary(
+        this.resolveBinary("pg_ctl"),
         ["-D", dataDir, "stop", "-m", "fast", "-w", "-t", "15"],
-        20000,
+        "pg_ctl",
+        { timeoutMs: 20000 },
       );
     });
   }
 
-  public async execute(
-    sql: string,
-    options?: SqlOptions,
-  ): Promise<SqlResult[]> {
-    if (this.admin === null) {
-      throw new Error("PostgreSQL is not connected.");
+  protected async createControlDb(
+    dbName: string,
+    created: { ifClause: boolean; tail: string },
+  ): Promise<void> {
+    if (created.ifClause) {
+      throw new Error(
+        `syntax error at or near "NOT": PostgreSQL does not support CREATE DATABASE IF NOT EXISTS. Use CREATE DATABASE ${dbName}.`,
+      );
     }
-    return this.executeOnClient(this.session ?? this.admin, sql, options, true);
+    const exists = await this.admin!.query(
+      "SELECT 1 FROM pg_database WHERE datname = $1",
+      [dbName],
+    );
+    if (exists.rows.length > 0) {
+      throw new Error(`Database "${dbName}" already exists.`);
+    }
+    const suffix = created.tail.length > 0 ? ` ${created.tail}` : "";
+    await this.admin!.query(`CREATE DATABASE "${dbName}"${suffix}`);
   }
 
-  private async closeSession(): Promise<void> {
-    if (this.session !== null) {
-      try {
-        await this.session.end();
-      } catch {}
-      this.session = null;
-    }
-    this.database = null;
+  protected async dropControlDb(
+    dbName: string,
+    dropped: { ifClause: boolean; tail: string },
+  ): Promise<void> {
+    const suffix = dropped.tail.length > 0 ? ` ${dropped.tail}` : "";
+    await this.admin!.query(
+      (dropped.ifClause
+        ? `DROP DATABASE IF EXISTS "${dbName}"`
+        : `DROP DATABASE "${dbName}"`) + suffix,
+    );
   }
 
-  private async executeOnClient(
+  protected override readonly protectedInitDb = "postgres";
+
+  protected override validateDropDb(dbName: string): string | null {
+    return dbName === "postgres" ? 'Cannot drop system database "postgres".' : null;
+  }
+
+  protected async execStatement(
     client: Client,
-    sql: string,
-    options?: SqlOptions,
-    allowControl = false,
+    statement: string,
+    maxRows: number,
+    stmtStart: number,
   ): Promise<SqlResult[]> {
-    const started = performance.now();
-    const split = splitScript(sql, "postgres");
-    if (split.error !== undefined) {
-      return [emptyResult(0, started, split.error)];
-    }
-
-    const statements = split.statements.length > 0 ? split.statements : [sql];
-    const timeoutMs = options?.timeoutMs ?? 0;
-    const maxRows = options?.maxRows ?? DEFAULT_MAX_ROWS;
-    let timer: NodeJS.Timeout | null = null;
-    if (timeoutMs > 0 && allowControl) {
-      timer = setTimeout(() => {
-        void this.cancel();
-      }, timeoutMs);
-    }
-
-    const results: SqlResult[] = [];
-    let currentClient = client;
-
-    try {
-      for (const statement of statements) {
-        const stmtStart = performance.now();
-        if (allowControl) {
-          const invalidUse = parseUseStatement(statement);
-          if (invalidUse !== null) {
-            results.push(
-              emptyResult(
-                results.length,
-                stmtStart,
-                `PostgreSQL does not support USE. Use \\c ${invalidUse} or \\connect ${invalidUse}.`,
-              ),
-            );
-            continue;
-          }
-
-          const useTarget = parseConnectStatement(statement);
-          if (useTarget !== null) {
-            try {
-              await this.useDatabase(useTarget);
-              if (this.session !== null) {
-                currentClient = this.session;
-              }
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  undefined,
-                  `Switched database to "${useTarget}".`,
-                ),
-              );
-            } catch (error) {
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  errorMessage(error),
-                ),
-              );
-            }
-            continue;
-          }
-
-          const created = parseCreateDatabase(statement);
-          if (created !== null && this.admin !== null) {
-            try {
-              if (created.ifClause) {
-                throw new Error(
-                  `syntax error at or near "NOT": PostgreSQL does not support CREATE DATABASE IF NOT EXISTS. Use CREATE DATABASE ${created.name}.`,
-                );
-              }
-              const dbName = normalizeDbName(created.name);
-              const exists = await this.admin.query(
-                "SELECT 1 FROM pg_database WHERE datname = $1",
-                [dbName],
-              );
-              if (exists.rows.length > 0) {
-                throw new Error(`Database "${dbName}" already exists.`);
-              }
-              const suffix = created.tail.length > 0 ? ` ${created.tail}` : "";
-              await this.admin.query(`CREATE DATABASE "${dbName}"${suffix}`);
-              if (this.session === null) {
-                await this.useDatabase(dbName);
-                if (this.session !== null) {
-                  currentClient = this.session;
-                }
-              }
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  undefined,
-                  `Database "${dbName}" created.`,
-                ),
-              );
-            } catch (error) {
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  errorMessage(error),
-                ),
-              );
-            }
-            continue;
-          }
-
-          const dropped = parseDropDatabase(statement);
-          if (dropped !== null && this.admin !== null) {
-            try {
-              const dbName = normalizeDbName(dropped.name);
-              if (dbName === "postgres") {
-                throw new Error('Cannot drop system database "postgres".');
-              }
-              if (this.database?.toLowerCase() === dbName.toLowerCase()) {
-                await this.closeSession();
-                currentClient = this.admin;
-              }
-              const suffix = dropped.tail.length > 0 ? ` ${dropped.tail}` : "";
-              await this.admin.query(
-                (dropped.ifClause
-                  ? `DROP DATABASE IF EXISTS "${dbName}"`
-                  : `DROP DATABASE "${dbName}"`) + suffix,
-              );
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  undefined,
-                  `Database "${dbName}" removed.`,
-                ),
-              );
-            } catch (error) {
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  errorMessage(error),
-                ),
-              );
-            }
-            continue;
-          }
-
-          if (this.session === null && !isScalarReadOnly(statement, true)) {
-            results.push(emptyResult(results.length, stmtStart, NO_DATABASE_ERROR));
-            continue;
-          }
-        }
-
-        try {
-          const response = (await currentClient.query(statement)) as
-            | PgQueryResult
-            | PgQueryResult[];
-          const elapsed = Math.round(performance.now() - stmtStart);
-          const batch = Array.isArray(response) ? response : [response];
-          for (const item of batch) {
-            const columns = item.fields.map(
-              (field: { name: string }) => field.name,
-            );
-            results.push({
-              columns,
-              rows: item.rows
-                .slice(0, maxRows)
-                .map((row: Record<string, unknown>) => formatSqlRow(row)),
-              rowsAffected: item.rowCount ?? 0,
-              executionTimeMs: elapsed,
-              isSelect: columns.length > 0,
-              statementIndex: results.length,
-            });
-          }
-        } catch (error) {
-          results.push(
-            emptyResult(
-              results.length,
-              stmtStart,
-              errorMessage(error),
-            ),
-          );
-        }
-      }
-
-      if (results.length === 0) {
-        return [emptyResult(0, started, undefined, "Statement completed.")];
-      }
-      return results;
-    } finally {
-      if (timer !== null) clearTimeout(timer);
-    }
-  }
-
-  public async isolatedRun(setupSql: string, sql: string): Promise<SqlResult[]> {
-    return runIsolatedTempDb({
-      connected: this.admin !== null,
-      label: "PostgreSQL",
-      setupSql,
-      sql,
-      createDb: async (tempDb) => {
-        await this.admin!.query(`CREATE DATABASE "${tempDb}"`);
-      },
-      openConn: async (tempDb) => {
-        const { Client } = loadPgModule();
-        const tempClient = new Client({
-          ...this.clientOptions(tempDb),
-          user: ADMIN_USER,
-          password: this.adminPassword,
-        });
-        await tempClient.connect();
-        return tempClient;
-      },
-      closeConn: (conn) => conn.end(),
-      execOnConn: (conn, query, options) =>
-        this.executeOnClient(conn, query, options),
-      dropDb: async (tempDb) => {
-        await this.admin!.query(`DROP DATABASE IF EXISTS "${tempDb}" WITH (FORCE)`);
-      },
+    const response = (await client.query(statement)) as
+      | PgQueryResult
+      | PgQueryResult[];
+    const elapsed = Math.round(performance.now() - stmtStart);
+    const batch = Array.isArray(response) ? response : [response];
+    return batch.map((item) => {
+      const columns = item.fields.map((field: { name: string }) => field.name);
+      return {
+        columns,
+        rows: item.rows
+          .slice(0, maxRows)
+          .map((row: Record<string, unknown>) => formatSqlRow(row)),
+        rowsAffected: item.rowCount ?? 0,
+        executionTimeMs: elapsed,
+        isSelect: columns.length > 0,
+        statementIndex: 0,
+      };
     });
   }
 
-  public async cancel(): Promise<void> {
+  protected async createTempDb(tempDb: string): Promise<void> {
+    await this.admin!.query(`CREATE DATABASE "${tempDb}"`);
+  }
+
+  protected async openTempConn(tempDb: string): Promise<Client> {
+    const { Client } = loadPgModule();
+    const tempClient = new Client({
+      ...this.clientOptions(tempDb),
+      user: ADMIN_USER,
+      password: this.adminPassword,
+    });
+    await tempClient.connect();
+    return tempClient;
+  }
+
+  protected async dropTempDb(tempDb: string): Promise<void> {
+    await this.admin!.query(`DROP DATABASE IF EXISTS "${tempDb}" WITH (FORCE)`);
+  }
+
+  protected override async cancelActive(): Promise<void> {
     if (this.admin === null || this.session === null) return;
     const backendPid = (this.session as unknown as { processID?: number })
       .processID;
@@ -586,97 +382,96 @@ export class PostgresDriver implements EngineDriver {
     }
   }
 
+  protected async ensureInitDb(dbName: string): Promise<void> {
+    const exists = await this.admin!.query(
+      "SELECT 1 FROM pg_database WHERE datname = $1",
+      [dbName],
+    );
+    if (exists.rows.length === 0) {
+      await this.admin!.query(`CREATE DATABASE "${dbName}"`);
+    }
+  }
+
   public async getSchema(): Promise<TableInfo[]> {
     if (this.session === null) return [];
 
     const tables = await this.session.query(
       `SELECT table_name FROM information_schema.tables
-       WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+       WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
        ORDER BY table_name`,
     );
+    if (tables.rows.length === 0) return [];
 
-    const schema: TableInfo[] = [];
+    const columnsRes = await this.session.query(
+      `SELECT table_name, ordinal_position AS cid, column_name AS name, data_type AS type,
+              is_nullable, column_default AS default_value, is_identity
+       FROM information_schema.columns
+       WHERE table_schema = current_schema()
+       ORDER BY table_name, ordinal_position`,
+    );
 
-    for (const table of tables.rows as Array<{ table_name: string }>) {
-      const name = table.table_name;
-      const quoted = `"${name.replace(/"/g, '""')}"`;
+    const pkRes = await this.session.query(
+      `SELECT tc.table_name, kcu.column_name
+       FROM information_schema.table_constraints tc
+       JOIN information_schema.key_column_usage kcu
+         ON tc.constraint_name = kcu.constraint_name
+        AND tc.table_schema = kcu.table_schema
+       WHERE tc.constraint_type = 'PRIMARY KEY'
+         AND tc.table_schema = current_schema()`,
+    );
 
-      const columns = await this.session.query(
-        `SELECT ordinal_position AS cid, column_name AS name, data_type AS type,
-                is_nullable, column_default AS default_value, is_identity
-         FROM information_schema.columns
-         WHERE table_schema = 'public' AND table_name = $1
-         ORDER BY ordinal_position`,
-        [name],
-      );
+    const fkRes = await this.session.query(
+      `SELECT tc.table_name,
+              kcu.column_name AS from_column,
+              ccu.table_name AS target_table,
+              ccu.column_name AS target_column
+       FROM information_schema.table_constraints tc
+       JOIN information_schema.key_column_usage kcu
+         ON tc.constraint_name = kcu.constraint_name
+        AND tc.table_schema = kcu.table_schema
+       JOIN information_schema.constraint_column_usage ccu
+         ON ccu.constraint_name = tc.constraint_name
+        AND ccu.table_schema = tc.table_schema
+       WHERE tc.constraint_type = 'FOREIGN KEY'
+         AND tc.table_schema = current_schema()`,
+    );
 
-      const primaryKey = await this.session.query(
-        `SELECT kcu.column_name
-         FROM information_schema.table_constraints tc
-         JOIN information_schema.key_column_usage kcu
-           ON tc.constraint_name = kcu.constraint_name
-          AND tc.table_schema = kcu.table_schema
-         WHERE tc.constraint_type = 'PRIMARY KEY'
-           AND tc.table_schema = 'public'
-           AND tc.table_name = $1`,
-        [name],
-      );
+    const pkByTable = new Map<string, Set<string>>();
+    for (const row of pkRes.rows) {
+      addGroupedSet(pkByTable, String(row.table_name), String(row.column_name));
+    }
 
-      const primaryColumns = new Set(
-        primaryKey.rows.map((row) => String(row.column_name)),
-      );
-
-      const mapped = columns.rows.map((column) => ({
-        cid: Number(column.cid),
-        name: String(column.name),
-        type: String(column.type),
-        notNull: column.is_nullable === "NO",
-        defaultValue: column.default_value,
-        primaryKey: primaryColumns.has(String(column.name)),
+    const colsByTable = new Map<string, TableInfo["columns"]>();
+    for (const row of columnsRes.rows) {
+      const tbl = String(row.table_name);
+      const colName = String(row.name);
+      pushGrouped(colsByTable, tbl, {
+        cid: Number(row.cid),
+        name: colName,
+        type: String(row.type),
+        notNull: row.is_nullable === "NO",
+        defaultValue: row.default_value,
+        primaryKey: pkByTable.get(tbl)?.has(colName) ?? false,
         autoIncrement:
-          column.is_identity === "YES" ||
-          /nextval\(/i.test(String(column.default_value ?? "")),
-      }));
-
-      const foreignKeys = await this.session.query(
-        `SELECT kcu.column_name AS from_column,
-                ccu.table_name AS target_table,
-                ccu.column_name AS target_column
-         FROM information_schema.table_constraints tc
-         JOIN information_schema.key_column_usage kcu
-           ON tc.constraint_name = kcu.constraint_name
-          AND tc.table_schema = kcu.table_schema
-         JOIN information_schema.constraint_column_usage ccu
-           ON ccu.constraint_name = tc.constraint_name
-          AND ccu.table_schema = tc.table_schema
-         WHERE tc.constraint_type = 'FOREIGN KEY'
-           AND tc.table_schema = 'public'
-           AND tc.table_name = $1`,
-        [name],
-      );
-
-      let sampleRows: Record<string, unknown>[] = [];
-      try {
-        const sample = await this.session.query(
-          `SELECT * FROM ${quoted} LIMIT 5`,
-        );
-        sampleRows = sample.rows.map((row) => formatSqlRow(row));
-      } catch {}
-
-      const primary = mapped
-        .filter((column) => column.primaryKey)
-        .map((column) => column.name);
-
-      schema.push({
-        name,
-        columns: mapped,
-        sampleRows,
-        primaryKey: primary.length > 0 ? primary : undefined,
-        foreignKeys: foreignRows(foreignKeys.rows),
+          row.is_identity === "YES" ||
+          /nextval\(/i.test(String(row.default_value ?? "")),
       });
     }
 
-    return schema;
+    const fkByTable = new Map<string, TableInfo["foreignKeys"]>();
+    for (const row of fkRes.rows) {
+      pushGrouped(fkByTable, String(row.table_name), {
+        from: String(row.from_column),
+        table: String(row.target_table),
+        to: String(row.target_column),
+      });
+    }
+
+    return buildTableInfos(
+      (tables.rows as Array<{ table_name: string }>).map((r) => r.table_name),
+      colsByTable,
+      fkByTable,
+    );
   }
 
   public async listDatabases(): Promise<string[]> {
@@ -711,61 +506,4 @@ export class PostgresDriver implements EngineDriver {
       } catch {}
     }
   }
-
-  public async initializeDatabase(
-    setupSql?: string,
-    name?: string,
-    reset = false,
-  ): Promise<void> {
-    if (this.admin === null) {
-      await this.connect();
-    }
-    const target = name?.trim() || this.database;
-    if (!target) {
-      throw new Error(NO_DATABASE_ERROR);
-    }
-    const dbName = normalizeDbName(target);
-    if (reset && dbName !== "postgres") {
-      if (this.database === dbName && this.session !== null) {
-        await this.closeSession();
-      }
-      await this.admin!.query(
-        `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`,
-      );
-    }
-    const exists = await this.admin!.query(
-      "SELECT 1 FROM pg_database WHERE datname = $1",
-      [dbName],
-    );
-    if (exists.rows.length === 0) {
-      await this.admin!.query(`CREATE DATABASE "${dbName}"`);
-    }
-    await this.useDatabase(dbName);
-    await seedDatabaseIfNeeded(this, setupSql, reset);
-  }
-
-  public currentDatabase(): string | null {
-    return this.database;
-  }
-
-  public async healthCheck(): Promise<boolean> {
-    const client = this.session ?? this.admin;
-    if (client === null) return this.ping();
-    try {
-      const result = await client.query("SELECT 1 AS ok");
-      return result.rows[0]?.ok === 1;
-    } catch {
-      return false;
-    }
-  }
-}
-
-function foreignRows(
-  rows: Array<Record<string, unknown>>,
-): TableInfo["foreignKeys"] {
-  return rows.map((row) => ({
-    from: String(row.from_column),
-    table: String(row.target_table),
-    to: String(row.target_column),
-  }));
 }

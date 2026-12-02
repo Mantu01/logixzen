@@ -32,14 +32,6 @@ export function sqliteDatabasesDir(): string {
   return join(dataDir(), "sqlite");
 }
 
-export function backupsDir(): string {
-  return join(dataDir(), "backups");
-}
-
-export function stagingDir(): string {
-  return join(dataDir(), "staging");
-}
-
 export function logsDir(): string {
   return join(dataDir(), "logs");
 }

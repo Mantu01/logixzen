@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -32,6 +32,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
   DialogTrigger,
 } from "@logixzen/ui/components/ui/dialog";
@@ -74,13 +75,18 @@ export default function ImportPage(): React.ReactElement {
           missing={missingDatasets}
           onExportSql={exportDatabasesSql}
           onExportQuestions={() =>
-            exportJson(
+            void saveTextFile(
               "logixzen-questions.json",
               serializeQuestionsPack(packState.topics, packState.questions),
+              [{ name: "JSON", extensions: ["json"] }],
             )
           }
           onExportNotes={() =>
-            exportJson("logixzen-notes.json", serializeNotesPack(packState.notes))
+            void saveTextFile(
+              "logixzen-notes.json",
+              serializeNotesPack(packState.notes),
+              [{ name: "JSON", extensions: ["json"] }],
+            )
           }
           onClear={() => packState.resetAll()}
           canClear={
@@ -164,7 +170,6 @@ function InstalledPanel({
     ["databases", summary.databases],
     ["questions", summary.questions],
     ["topics", summary.topics],
-    ["categories", summary.categories],
     ["notes", summary.notes],
   ];
   return (
@@ -173,7 +178,7 @@ function InstalledPanel({
       description="Everything stored on this machine, with a reference check across all of it."
     >
       <div className="border border-border bg-surface">
-        <div className="grid grid-cols-2 divide-x divide-y divide-border sm:grid-cols-3 md:grid-cols-5 md:divide-y-0">
+        <div className="grid grid-cols-2 divide-x divide-y divide-border sm:grid-cols-4 sm:divide-y-0">
           {stats.map(([label, value]) => (
             <div key={label} className="px-3 py-2.5">
               <div className="numeric text-[17px] font-semibold leading-none">
@@ -262,14 +267,14 @@ function InstalledPanel({
                 <AlertDialogHeader>
                   <AlertDialogTitle>Remove all installed content?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This removes every database, question, category and note
+                    This removes every database, question, topic and note
                     from this machine. Your progress is not affected.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
                   <AlertDialogAction
-                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    variant="destructive"
                     onClick={onClear}
                   >
                     Remove everything
@@ -332,6 +337,12 @@ function ImportSection(): React.ReactElement {
     (file: File) => {
       const reader = new FileReader();
       reader.onload = () => void run(String(reader.result ?? ""), file.name);
+      reader.onerror = () => {
+        setStatus({
+          ok: false,
+          issues: [{ path: "file", message: `Failed to read ${file.name}.` }],
+        });
+      };
       reader.readAsText(file);
     },
     [run],
@@ -359,7 +370,10 @@ function ImportSection(): React.ReactElement {
         }}
         onClick={() => inputRef.current?.click()}
         onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") inputRef.current?.click();
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            inputRef.current?.click();
+          }
         }}
         className={cn(
           "flex h-28 cursor-pointer flex-col items-center justify-center gap-1.5 border border-dashed transition-colors",
@@ -440,14 +454,14 @@ function PasteImport({
             className="min-h-[320px] resize-none font-mono text-[12px]"
           />
         </div>
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-2.5">
+        <DialogFooter className="mx-0 mb-0 shrink-0 border-t border-border px-4 py-2.5">
           <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
             Cancel
           </Button>
           <Button size="sm" disabled={text.trim().length === 0} onClick={submit}>
             Validate &amp; import
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -476,10 +490,27 @@ function PromptCard({
   kind: keyof typeof PACK_PROMPTS;
 }): React.ReactElement {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    },
+    [],
+  );
+
   const copy = useCallback(async () => {
     await navigator.clipboard.writeText(PACK_PROMPTS[kind]);
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+    }
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setCopied(false);
+    }, 1600);
   }, [kind]);
 
   return (
@@ -516,21 +547,9 @@ function exportDatabasesSql(): void {
         `${header(dataset.name, dataset.description)}${dataset.setupSql.trim()}`,
     )
     .join("\n\n");
-  exportTextFile("logixzen-databases.sql", `${body}\n`, [
+  void saveTextFile("logixzen-databases.sql", `${body}\n`, [
     { name: "SQL", extensions: ["sql"] },
   ]);
-}
-
-function exportJson(fileName: string, content: string): void {
-  exportTextFile(fileName, content, [{ name: "JSON", extensions: ["json"] }]);
-}
-
-function exportTextFile(
-  fileName: string,
-  content: string,
-  filters: Array<{ name: string; extensions: string[] }>,
-): void {
-  void saveTextFile(fileName, content, filters);
 }
 
 function looksLikeJson(text: string, fileName: string): boolean {
@@ -543,9 +562,11 @@ function describeCounts(counts: InstallCounts): string {
     parts.push(`${counts.databases} database${counts.databases === 1 ? "" : "s"}`);
   }
   if (counts.questions > 0) {
-    parts.push(`${counts.questions} questions`);
+    parts.push(`${counts.questions} question${counts.questions === 1 ? "" : "s"}`);
   }
-  if (counts.notes > 0) parts.push(`${counts.notes} notes`);
+  if (counts.notes > 0) {
+    parts.push(`${counts.notes} note${counts.notes === 1 ? "" : "s"}`);
+  }
   return `${parts.join(" · ") || "Content"} installed`;
 }
 

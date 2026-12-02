@@ -24,15 +24,10 @@ export type Probe<T> = { known: true; value: T } | { known: false };
 
 export type LifecycleStatus =
   | "not-installed"
-  | "detected"
-  | "activating"
   | "installing"
-  | "installed"
-  | "verifying"
   | "ready"
   | "stopped"
   | "needs-repair"
-  | "uninstalling"
   | "failed";
 
 type JobState =
@@ -47,35 +42,21 @@ type JobState =
 export type JobKind =
   | "install"
   | "activate"
-  | "configure"
-  | "initialize"
   | "uninstall"
   | "verify"
   | "switch"
-  | "backup"
-  | "restore"
   | "repair";
 
 export type FailureCode =
-  | "cancelled"
-  | "unsupported"
   | "prerequisite"
   | "permission"
-  | "network"
-  | "integrity"
   | "conflict"
-  | "resources"
-  | "timeout"
   | "runtime"
   | "unknown";
 
 export type RecoveryActionId =
   | "retry"
   | "choose-different-engine"
-  | "grant-permission"
-  | "open-official-download"
-  | "free-resources"
-  | "repair-connection"
   | "open-logs";
 
 interface RuntimeVersions {
@@ -89,45 +70,14 @@ export interface DiskSpace {
   totalBytes: number;
 }
 
-export interface DetectedService {
-  name: string;
-  running: boolean;
-}
-
-export interface LocalDbInstance {
-  name: string;
-  version: string;
-}
-
-export type DetectedInstallation =
-  | { engine: "sqlite"; practiceFileBytes: Probe<number> }
-  | {
-      engine: "mssql-localdb";
-      utility: Probe<string>;
-      instance: Probe<LocalDbInstance | null>;
-    }
-  | {
-      engine: "mssql-express";
-      services: DetectedService[];
-      products: string[];
-      packages: string[];
-    };
-
 export interface PlatformSnapshot {
   osFamily: OsFamily;
-  osName: string;
-  osVersion: string;
-  osBuild: string;
-  kernelVersion: string;
   arch: CpuArch;
   nativeArch: CpuArch;
   runtime: RuntimeVersions;
   totalMemoryBytes: number;
-  availableMemoryBytes: number;
   dataDisk: Probe<DiskSpace>;
   tempDisk: Probe<DiskSpace>;
-  elevationAvailable: Probe<boolean>;
-  existing: DetectedInstallation[];
 }
 
 export interface VariantMetadata {
@@ -149,11 +99,6 @@ export interface EngineStorageUsage {
   dataBytes?: number;
 }
 
-interface OwnedResources {
-  service?: string;
-  instance?: string;
-}
-
 export interface InstallationRecord {
   optionId: EngineOptionId;
   engine: EngineId;
@@ -161,23 +106,16 @@ export interface InstallationRecord {
   variant: VariantMetadata;
   status: LifecycleStatus;
   installedVersion?: string;
-  instanceName?: string;
   port?: number;
   dataLocation?: string;
-  practiceSchemaVersion?: number;
-  licenseAcceptedAt?: string;
   secretRef?: string;
-  installLog?: string;
   createdAt: string;
   updatedAt: string;
   lastVerification?: VerificationResult;
-  resources: OwnedResources;
 }
 
 export interface JournalResourceRecord {
   files?: string[];
-  service?: string;
-  instance?: string;
 }
 
 export interface InstallJournalEntry {
@@ -225,7 +163,6 @@ export interface JobStage {
   label: string;
   status: JobStageStatus;
   irreversible?: boolean;
-  weight?: number;
 }
 
 export type ProgressMeasure =
@@ -239,7 +176,6 @@ export type ProgressMeasure =
 
 interface JobMeasurements {
   download?: ProgressMeasure;
-  diskBytes?: number;
 }
 
 export interface OperationFailure {
@@ -264,7 +200,6 @@ export interface Job {
   updatedAt: string;
   elapsedMs?: number;
   waitingAction?: string;
-  queuePosition?: number;
   rollbackResources?: JournalResourceRecord;
 }
 
@@ -336,7 +271,6 @@ export interface EngineCatalogEntry {
   minMemoryBytes?: number;
   recommendedMemoryBytes?: number;
   minDiskBytes?: number;
-  minWindowsBuild?: number;
   elevation: ElevationNeed;
   restart: RestartNeed;
   capabilities: EngineCapabilities;

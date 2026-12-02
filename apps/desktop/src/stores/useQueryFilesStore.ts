@@ -26,6 +26,10 @@ interface QueryFilesState {
   setActive: (id: string) => void;
 }
 
+function createFileId(): string {
+  return `q-${crypto.randomUUID()}`;
+}
+
 function nextName(existing: QueryFile[]): string {
   let index = 1;
   const taken = new Set(existing.map((file) => file.name));
@@ -56,7 +60,7 @@ export const useQueryFilesStore = create<QueryFilesState>()(
       activeId: "q1",
 
       newFile: (name, content = "") => {
-        const id = `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const id = createFileId();
         const resolvedName = uniqueName(
           get().files,
           name !== undefined ? normalizeSqlName(name) : nextName(get().files),
@@ -81,7 +85,7 @@ export const useQueryFilesStore = create<QueryFilesState>()(
             return existing.id;
           }
         }
-        const id = `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const id = createFileId();
         const file: QueryFile = {
           id,
           name: uniqueName(get().files, name),
@@ -115,7 +119,7 @@ export const useQueryFilesStore = create<QueryFilesState>()(
           dot > 0
             ? `${source.name.slice(0, dot)}_copy${source.name.slice(dot)}`
             : `${source.name}_copy.sql`;
-        const nextId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const nextId = createFileId();
         const duplicated: QueryFile = {
           id: nextId,
           name: uniqueName(current, baseName),
@@ -180,22 +184,16 @@ export const useQueryFilesStore = create<QueryFilesState>()(
 
       markSaved: (id, filePath, name) =>
         set((state) => ({
-          files: state.files.map((file) => {
-            if (file.id !== id) return file;
-            const nextFileName =
-              name !== undefined
-                ? uniqueName(
-                    state.files.filter((f) => f.id !== id),
-                    name,
-                  )
-                : file.name;
-            return {
-              ...file,
-              name: nextFileName,
-              filePath: filePath ?? file.filePath,
-              savedContent: file.content,
-            };
-          }),
+          files: state.files.map((file) =>
+            file.id === id
+              ? {
+                  ...file,
+                  name: name ?? file.name,
+                  filePath: filePath ?? file.filePath,
+                  savedContent: file.content,
+                }
+              : file,
+          ),
         })),
 
       setActive: (id) => set({ activeId: id }),
@@ -203,6 +201,7 @@ export const useQueryFilesStore = create<QueryFilesState>()(
     {
       name: "logixzen-query-files",
       version: 2,
+      migrate: (persisted) => persisted,
       storage: createJSONStorage(() => nativeStorage),
       partialize: (state) => ({ files: state.files, activeId: state.activeId }),
       merge: (persisted, current) => {

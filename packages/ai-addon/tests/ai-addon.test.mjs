@@ -366,6 +366,54 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
     });
     assert.equal(trimmedCfg.modelViews.length, 1);
 
+    await manager.invoke(ADDON_ID, "key.set", {
+      apiKey: "sk-shared-provider-key",
+      providerId: "prov-openai",
+    });
+    const customPrompt = "Answer in strict SQLite syntax only.";
+    const providerCfg = await manager.invoke(ADDON_ID, "config.set", {
+      defaultModelId: "p-fast",
+      systemPrompt: customPrompt,
+      models: [
+        {
+          id: "p-fast",
+          name: "Fast",
+          model: "gpt-4o-mini",
+          baseUrl,
+          providerId: "prov-openai",
+          providerName: "OpenAI",
+        },
+        {
+          id: "p-deep",
+          name: "Deep",
+          model: "gpt-4.1",
+          baseUrl,
+          providerId: "prov-openai",
+          providerName: "OpenAI",
+        },
+      ],
+    });
+    assert.equal(providerCfg.systemPrompt, customPrompt);
+    assert.equal(providerCfg.modelViews.length, 2);
+    assert.equal(providerCfg.modelViews[0].hasKey, true);
+    assert.equal(providerCfg.modelViews[1].hasKey, true);
+
+    const beforeProviderChat = capturedRequests.length;
+    await runAgentTurn({
+      userText: "Test provider model & prompt",
+      history: [],
+      context: sampleContext,
+      modelId: "p-deep",
+      callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
+      onToolBadge: () => {},
+      isCancelled: () => false,
+    });
+    const provReq = capturedRequests[beforeProviderChat];
+    assert.equal(provReq.body.model, "gpt-4.1");
+    assert.equal(provReq.headers.authorization, "Bearer sk-shared-provider-key");
+    assert.equal(provReq.body.messages[0].role, "system");
+    assert.equal(provReq.body.messages[0].content, customPrompt);
+
     await manager.uninstall(ADDON_ID, true);
   } finally {
     server.closeAllConnections();

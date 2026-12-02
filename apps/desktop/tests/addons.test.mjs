@@ -32,11 +32,22 @@ Module._load = function (request) {
 };
 
 const req = Module.createRequire(import.meta.url);
-const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([a-zA-Z]:)/, "$1")), "../../..");
-const DIST_ELECTRON = path.join(REPO_ROOT, "apps/desktop/dist-electron");
-const { verifyAndExtractAddon } = req(path.join(DIST_ELECTRON, "electron/addons/extract.js"));
-const { AddonManager } = req(path.join(DIST_ELECTRON, "electron/addons/manager.js"));
-const { canonicalManifestBytes } = req(path.join(DIST_ELECTRON, "electron/addons/manifest.js"));
+const APP_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([a-zA-Z]:)/, "$1")), "..");
+const REPO_ROOT = path.resolve(APP_ROOT, "../..");
+const DIST_ELECTRON = path.join(APP_ROOT, "dist-electron");
+let addonsDist = DIST_ELECTRON;
+if (!fs.existsSync(path.join(DIST_ELECTRON, "electron/addons/extract.js"))) {
+  addonsDist = path.join(TEST_ROOT, "dist-electron");
+  const tscBin = req.resolve("typescript/bin/tsc", { paths: [APP_ROOT] });
+  execFileSync(
+    process.execPath,
+    [tscBin, "-p", "tsconfig.electron.json", "--outDir", addonsDist],
+    { cwd: APP_ROOT, stdio: "pipe" },
+  );
+}
+const { verifyAndExtractAddon } = req(path.join(addonsDist, "electron/addons/extract.js"));
+const { AddonManager } = req(path.join(addonsDist, "electron/addons/manager.js"));
+const { canonicalManifestBytes } = req(path.join(addonsDist, "electron/addons/manifest.js"));
 
 function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -270,7 +281,7 @@ test("built signed driver packs verify and load lazily", async () => {
       return orig.apply(this, arguments);
     };
     (async () => {
-      const { AddonManager } = require(${JSON.stringify(path.join(DIST_ELECTRON, "electron/addons/manager.js"))});
+      const { AddonManager } = require(${JSON.stringify(path.join(addonsDist, "electron/addons/manager.js"))});
       const m = new AddonManager();
       await m.initialize();
       const mssqlMod = m.resolveDriverModule("com.logixzen.driver-sqlserver").load();

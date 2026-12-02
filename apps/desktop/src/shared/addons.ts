@@ -1,7 +1,7 @@
 import type { TableInfo } from "./desktop-api";
 import type { EngineDialect } from "./engines";
 
-export interface AssistantNoteSnapshot {
+interface AssistantNoteSnapshot {
   id: string;
   title: string;
   category: string;
@@ -9,7 +9,7 @@ export interface AssistantNoteSnapshot {
   content: string;
 }
 
-export interface AssistantQuestionSnapshot {
+interface AssistantQuestionSnapshot {
   id: string;
   topicId: string;
   title: string;
@@ -36,7 +36,7 @@ export type AddonLifecycleState = "active" | "disabled" | "failed";
 
 export const ASSISTANT_ADDON_ID = "com.logixzen.ai-assistant";
 
-export const OFFICIAL_ADDONS_BASE_URL =
+const OFFICIAL_ADDONS_BASE_URL =
   "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons";
 
 export const OFFICIAL_ASSISTANT_URL = `${OFFICIAL_ADDONS_BASE_URL}/com.logixzen.ai-assistant.lzxaddon`;
@@ -52,6 +52,7 @@ export interface AssistantPageContext {
   dialect: EngineDialect;
   engineName: string;
   databaseName: string | null;
+  selectedModelId?: string;
   getSchemaSummary: () => TableInfo[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
   editor?: {
@@ -99,7 +100,7 @@ export interface AddonInstallResult {
   addon: AddonInfo;
 }
 
-export type AddonInstallPhase = "download" | "verify" | "extract" | "activate";
+type AddonInstallPhase = "download" | "verify" | "extract" | "activate";
 
 export interface AddonInstallProgress {
   id?: string;
@@ -109,15 +110,6 @@ export interface AddonInstallProgress {
   totalBytes: number;
   percent: number | null;
   determinate: boolean;
-}
-
-export interface AddonUpdateInfo {
-  id: string;
-  installedVersion: string;
-  latestVersion: string;
-  downloadUrl: string;
-  sha256: string;
-  size: number;
 }
 
 export interface AddonSlotContext {

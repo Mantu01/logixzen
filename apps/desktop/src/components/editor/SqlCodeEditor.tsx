@@ -5,8 +5,6 @@ import CodeMirror, { EditorView, type Extension } from "@uiw/react-codemirror";
 import { sql, PostgreSQL, SQLite, MSSQL, MySQL } from "@codemirror/lang-sql";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
-import { keymap } from "@codemirror/view";
-import { Prec } from "@codemirror/state";
 import type { EngineDialect } from "@/shared/engines";
 
 interface SqlCodeEditorProps {
@@ -20,7 +18,6 @@ interface SqlCodeEditorProps {
   tables?: Record<string, string[]>;
   dialect?: EngineDialect;
   minHeight?: string;
-  maxHeight?: string;
 }
 
 export function SqlCodeEditor({
@@ -34,7 +31,6 @@ export function SqlCodeEditor({
   tables,
   dialect = "sqlite",
   minHeight = "120px",
-  maxHeight = "none",
 }: SqlCodeEditorProps): React.ReactElement {
   const extensions = useMemo(() => {
     const cmDialect =
@@ -50,37 +46,30 @@ export function SqlCodeEditor({
       sql({ dialect: cmDialect, schema: tables, upperCaseKeywords: true }),
       syntaxHighlighting(highlightStyle),
       EditorView.lineWrapping,
-      Prec.high(
-        keymap.of([
-          {
-            key: "Mod-Enter",
-            preventDefault: true,
-            run: () => {
-              if (onRun === undefined) return false;
-              onRun();
-              return true;
-            },
-          },
-          {
-            key: "Mod-s",
-            preventDefault: true,
-            run: () => {
-              if (onSubmit === undefined) return false;
-              onSubmit();
-              return true;
-            },
-          },
-        ]),
-      ),
     ];
     return list;
-  }, [tables, dialect, onRun, onSubmit]);
+  }, [tables, dialect]);
 
   return (
     <div
       data-editor-root
       className="cm-logixzen h-full min-h-0 overflow-hidden"
-      style={{ minHeight, maxHeight }}
+      style={{ minHeight }}
+      onKeyDownCapture={(event) => {
+        if (readOnly) return;
+        const mod = event.ctrlKey || event.metaKey;
+        if (!mod || event.altKey || event.shiftKey) return;
+        const key = event.key.toLowerCase();
+        if (key === "enter" && onRun !== undefined) {
+          event.preventDefault();
+          event.stopPropagation();
+          onRun();
+        } else if (key === "s" && onSubmit !== undefined) {
+          event.preventDefault();
+          event.stopPropagation();
+          onSubmit();
+        }
+      }}
     >
       <CodeMirror
         value={value}

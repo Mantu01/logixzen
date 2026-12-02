@@ -10,7 +10,7 @@ interface QuestionResult {
   hintsUsed: number;
 }
 
-export interface StreakState {
+interface StreakState {
   currentStreak: number;
   lastActiveDate: string;
   longestStreak: number;
@@ -49,7 +49,6 @@ interface ProgressState {
 interface ProgressActions {
   markSolved: (questionId: string, timeMs: number, hintsUsed: number) => number;
   addPoints: (points: number) => void;
-  recordActivity: (delta: number) => void;
   updateStreak: () => number;
   earnBadge: (badgeId: string) => void;
   saveLastPosition: (topicId: string, questionId: string) => void;
@@ -135,9 +134,6 @@ export const useProgressStore = create<ProgressStore>()(
         set((state) => ({
           totalPoints: Math.max(0, state.totalPoints + points),
         })),
-
-      recordActivity: (delta) =>
-        set((state) => ({ activity: bumpActivity(state.activity, delta) })),
 
       updateStreak: () => {
         const state = get();
@@ -247,15 +243,7 @@ export const useProgressStore = create<ProgressStore>()(
           },
         };
       },
-      migrate: () => ({
-        solvedQuestions: new Map(),
-        totalPoints: 0,
-        streak: EMPTY_STREAK,
-        activity: new Map(),
-        lastPosition: null,
-        badges: { earned: new Map() },
-        settings: { editorFontSize: 14, resultFontSize: 13 },
-      }),
+      migrate: (persisted) => persisted,
     },
   ),
 );

@@ -17,12 +17,5 @@ function PracticeInner(): React.ReactElement {
   const params = useSearchParams();
   const topicId = params.get("topic") ?? "";
   const questionId = params.get("q") ?? "";
-  const categoryId = params.get("category") ?? undefined;
-  return (
-    <QuestionDetailContent
-      topicId={topicId}
-      questionId={questionId}
-      categoryId={categoryId}
-    />
-  );
+  return <QuestionDetailContent topicId={topicId} questionId={questionId} />;
 }

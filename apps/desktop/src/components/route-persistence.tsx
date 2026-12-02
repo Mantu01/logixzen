@@ -9,7 +9,6 @@ import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 function RouteTracker(): null {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const setLastRoute = useWorkspaceStore((state) => state.setLastRoute);
   const setActiveSubject = useWorkspaceStore((state) => state.setActiveSubject);
 
   useEffect(() => {
@@ -23,10 +22,8 @@ function RouteTracker(): null {
 
     if (!isRestorableRoute(pathname)) return;
     const query = searchParams.toString();
-    const fullRoute = query ? `${pathname}?${query}` : pathname;
-    saveLastRoute(fullRoute);
-    setLastRoute(fullRoute);
-  }, [pathname, searchParams, setLastRoute, setActiveSubject]);
+    saveLastRoute(query ? `${pathname}?${query}` : pathname);
+  }, [pathname, searchParams, setActiveSubject]);
 
   return null;
 }

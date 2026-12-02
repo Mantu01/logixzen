@@ -7,6 +7,16 @@ const FINISHED_STATES = new Set([
   "interrupted",
 ]);
 
+const JOB_STATE_LABELS: Record<Job["state"], string> = {
+  queued: "Queued",
+  running: "Running",
+  "waiting-for-user": "Waiting for you",
+  succeeded: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  interrupted: "Interrupted",
+};
+
 const POLL_INTERVAL_MS = 250;
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -15,28 +25,12 @@ export function isJobFinished(job: Job | null | undefined): boolean {
 }
 
 export function jobStateLabel(job: Job): string {
-  switch (job.state) {
-    case "queued":
-      return "Queued";
-    case "running":
-      return "Running";
-    case "waiting-for-user":
-      return "Waiting for you";
-    case "succeeded":
-      return "Completed";
-    case "failed":
-      return "Failed";
-    case "cancelled":
-      return "Cancelled";
-    case "interrupted":
-      return "Interrupted";
-    default:
-      return "Working";
-  }
+  return JOB_STATE_LABELS[job.state] ?? "Working";
 }
 
 export async function waitForJob(
   jobId: string,
+  onUpdate?: (job: Job) => void,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<Job | null> {
   const bridge = window.logixzen?.setup;
@@ -46,8 +40,10 @@ export async function waitForJob(
 
   while (Date.now() < deadline) {
     const result = await bridge.getJob(jobId);
-    if (result.ok && result.data) {
+    if (!result.ok) break;
+    if (result.data) {
       latest = result.data;
+      onUpdate?.(result.data);
       if (FINISHED_STATES.has(result.data.state)) return result.data;
     }
     await new Promise((resolve) => {

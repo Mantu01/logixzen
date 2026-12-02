@@ -1,16 +1,8 @@
 import type { Dataset } from "@logixzen/shared/content";
 import type { TableInfo } from "@/shared/desktop-api";
-import { adaptSchemaSqlToDialect } from "@/shared/dialect-sql";
+import { resolveAdaptedSetupSql } from "@/shared/dialect-sql";
 import type { EngineDialect, EngineOptionId } from "@/shared/engines";
-
-export function slugify(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "db"
-  );
-}
+import { BRIDGE_ERROR, slugify } from "@/shared/format";
 
 export function normalizeDbKey(value: string): string {
   return value
@@ -123,15 +115,12 @@ export async function buildDatasetFromSql(
 ): Promise<Dataset> {
   const bridge = window.logixzen?.database;
   if (bridge === undefined) {
-    throw new Error("Desktop bridge unavailable. Run the Electron app.");
+    throw new Error(BRIDGE_ERROR);
   }
   const trimmed = name.trim() || "imported-db";
   const sourceDialect = engine?.sourceDialect ?? "sqlite";
   const activeDialect = engine?.dialect ?? sourceDialect;
-  const initSql =
-    sourceDialect === "sqlite" && activeDialect !== "sqlite"
-      ? adaptSchemaSqlToDialect(sql, activeDialect)
-      : sql;
+  const initSql = resolveAdaptedSetupSql(sql, sourceDialect, activeDialect);
   await bridge.initialize(initSql, trimmed);
   const tables = await bridge.getSchema();
   const baseSlug = slugify(trimmed);

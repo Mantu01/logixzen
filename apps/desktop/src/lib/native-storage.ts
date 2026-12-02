@@ -2,10 +2,17 @@ import type { StateStorage } from "zustand/middleware";
 
 async function getNative(key: string): Promise<string | null> {
   const bridge = typeof window !== "undefined" ? window.logixzen : undefined;
-  if (bridge === undefined) {
-    return localStorage.getItem(key);
+  if (bridge !== undefined) {
+    try {
+      const value = await bridge.storage.get(key);
+      if (value !== null) return value;
+    } catch {}
   }
-  return (await bridge.storage.get(key)) ?? localStorage.getItem(key);
+  try {
+    return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
 }
 
 export const nativeStorage: StateStorage = {
@@ -13,15 +20,23 @@ export const nativeStorage: StateStorage = {
   setItem: async (name, value) => {
     const bridge = typeof window !== "undefined" ? window.logixzen : undefined;
     if (bridge !== undefined) {
-      await bridge.storage.set(name, value);
+      try {
+        await bridge.storage.set(name, value);
+      } catch {}
     }
-    localStorage.setItem(name, value);
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(name, value);
+    } catch {}
   },
   removeItem: async (name) => {
     const bridge = typeof window !== "undefined" ? window.logixzen : undefined;
     if (bridge !== undefined) {
-      await bridge.storage.delete(name);
+      try {
+        await bridge.storage.delete(name);
+      } catch {}
     }
-    localStorage.removeItem(name);
+    try {
+      if (typeof localStorage !== "undefined") localStorage.removeItem(name);
+    } catch {}
   },
 };

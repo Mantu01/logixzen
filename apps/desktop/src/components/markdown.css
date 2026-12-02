@@ -351,9 +351,26 @@
 }
 
 .md-root mark {
-  background: color-mix(in oklab, var(--warning, #b45309) 25%, transparent);
+  background: color-mix(in oklab, var(--warning, #b45309) 28%, transparent);
   color: var(--foreground);
-  padding: 0 0.15rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--warning, #b45309) 60%, transparent);
+  padding: 0 0.2rem;
+}
+
+.md-root sup,
+.md-root sub {
+  font-size: 0.75em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+.md-root sup {
+  top: -0.45em;
+}
+
+.md-root sub {
+  bottom: -0.22em;
 }
 
 .md-root details {

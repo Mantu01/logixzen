@@ -110,6 +110,8 @@ export function EditorTabStrip({
       ) : (
         <div
           ref={scrollRef}
+          role="tablist"
+          aria-label="Open query files"
           onWheel={handleWheel}
           className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
         >
@@ -135,7 +137,7 @@ export function EditorTabStrip({
                 className={cn(
                   "group relative flex h-7 min-w-[116px] max-w-[196px] shrink-0 items-center border transition-colors",
                   active
-                    ? "border-border bg-surface text-foreground shadow-[inset_0_2px_0_0_var(--primary)]"
+                    ? "border-border border-t-2 border-t-primary bg-surface text-foreground"
                     : "border-transparent bg-transparent text-muted-dim hover:border-border/70 hover:bg-surface/60 hover:text-foreground",
                 )}
               >
@@ -168,6 +170,8 @@ export function EditorTabStrip({
                 ) : (
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => onSelect(file.id)}
                     onDoubleClick={() => {
                       setEditingId(file.id);

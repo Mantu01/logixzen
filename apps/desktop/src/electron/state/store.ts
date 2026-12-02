@@ -8,15 +8,14 @@ import type {
   InstallationRecord,
   JobKind,
   LifecycleStatus,
+  ProgressMeasure,
   VariantMetadata,
   VerificationResult,
 } from "../../shared/engines";
 import {
-  closeSync,
+  copyFileSync,
   existsSync,
-  fsyncSync,
   mkdirSync,
-  openSync,
   readFileSync,
   renameSync,
   writeFileSync,
@@ -37,28 +36,19 @@ const METHODS: InstallMethod[] = [
 
 const STATUSES: LifecycleStatus[] = [
   "not-installed",
-  "detected",
-  "activating",
   "installing",
-  "installed",
-  "verifying",
   "ready",
   "stopped",
   "needs-repair",
-  "uninstalling",
   "failed",
 ];
 
 const JOB_KINDS: JobKind[] = [
   "install",
   "activate",
-  "configure",
-  "initialize",
   "uninstall",
   "verify",
   "switch",
-  "backup",
-  "restore",
   "repair",
 ];
 
@@ -146,7 +136,6 @@ function parseRecord(value: unknown): InstallationRecord | null {
   if (!STATUSES.includes(status as LifecycleStatus)) return null;
   const variant = parseVariant(value.variant);
   if (variant === null) return null;
-  const resources = isObject(value.resources) ? value.resources : {};
   const verification = isObject(value.lastVerification)
     ? value.lastVerification
     : null;
@@ -158,13 +147,9 @@ function parseRecord(value: unknown): InstallationRecord | null {
     variant,
     status: status as LifecycleStatus,
     installedVersion: optionalText(value.installedVersion),
-    instanceName: optionalText(value.instanceName),
     port: optionalNumber(value.port),
     dataLocation: optionalText(value.dataLocation),
-    practiceSchemaVersion: optionalNumber(value.practiceSchemaVersion),
-    licenseAcceptedAt: optionalText(value.licenseAcceptedAt),
     secretRef: optionalText(value.secretRef),
-    installLog: optionalText(value.installLog),
     createdAt,
     updatedAt,
     lastVerification:
@@ -175,11 +160,23 @@ function parseRecord(value: unknown): InstallationRecord | null {
             checkedAt: optionalText(verification.checkedAt) ?? updatedAt,
             detail: optionalText(verification.detail),
           },
-    resources: {
-      service: optionalText(resources.service),
-      instance: optionalText(resources.instance),
-    },
   };
+}
+
+function parseDownloadMeasure(value: unknown): ProgressMeasure | undefined {
+  if (!isObject(value) || typeof value.determinate !== "boolean") {
+    return undefined;
+  }
+  if (!value.determinate) {
+    return { determinate: false };
+  }
+  const bytesDone = optionalNumber(value.bytesDone);
+  const bytesTotal = optionalNumber(value.bytesTotal);
+  const percent = optionalNumber(value.percent);
+  if (bytesDone === undefined || bytesTotal === undefined || percent === undefined) {
+    return undefined;
+  }
+  return { determinate: true, bytesDone, bytesTotal, percent };
 }
 
 function parseState(value: unknown): InstallState | null {
@@ -195,17 +192,21 @@ function parseState(value: unknown): InstallState | null {
   for (const entry of value.installations) {
     if (isLegacyContainerRecord(entry)) continue;
     const record = parseRecord(entry);
-    if (record === null) return null;
-    installations.push(record);
+    if (record !== null) installations.push(record);
   }
   const rawActiveOptionId = optionalText(value.activeOptionId);
   const activeOptionId =
     rawActiveOptionId !== undefined &&
-    ENGINE_IDS.includes(rawActiveOptionId as EngineId)
+    installations.some((item) => item.optionId === rawActiveOptionId)
       ? (rawActiveOptionId as EngineOptionId)
       : installations.find((item) => item.status === "ready")?.optionId;
   const journal = isObject(value.journal) ? value.journal : null;
   const journalOptionId = journal ? text(journal.optionId) : null;
+  const rawMeasurements =
+    journal && isObject(journal.measurements) ? journal.measurements : null;
+  const downloadMeasure = rawMeasurements
+    ? parseDownloadMeasure(rawMeasurements.download)
+    : undefined;
   const journalEntry =
     journal !== null &&
     text(journal.jobId) !== null &&
@@ -229,10 +230,10 @@ function parseState(value: unknown): InstallState | null {
                       (f) => typeof f === "string",
                     ) as string[])
                   : undefined,
-                service: optionalText(journal.resources.service),
-                instance: optionalText(journal.resources.instance),
               }
             : undefined,
+          measurements:
+            downloadMeasure !== undefined ? { download: downloadMeasure } : undefined,
           waitingAction: optionalText(journal.waitingAction),
         }
       : undefined;
@@ -244,18 +245,18 @@ function parseState(value: unknown): InstallState | null {
   };
 }
 
+let cachedStatePath: string | null = null;
+let cachedStateLoad: InstallStateLoad | null = null;
+
 function persist(state: InstallState): void {
   const file = stateFile();
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${process.pid}.tmp`;
-  const handle = openSync(temp, "w", 0o600);
-  try {
-    writeFileSync(handle, `${JSON.stringify(state, null, 2)}\n`, "utf8");
-    fsyncSync(handle);
-  } finally {
-    closeSync(handle);
-  }
-  if (existsSync(file)) renameSync(file, stateBackupFile());
+  writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  if (existsSync(file)) copyFileSync(file, stateBackupFile());
   renameSync(temp, file);
 }
 
@@ -274,28 +275,49 @@ function readFileState(file: string): FileOutcome {
 }
 
 export async function loadInstallState(): Promise<InstallStateLoad> {
+  const file = stateFile();
+  if (cachedStateLoad !== null && cachedStatePath === file) {
+    return cachedStateLoad;
+  }
   const issues: InstallStateIssue[] = [];
-  const primary = readFileState(stateFile());
+  const primary = readFileState(file);
   const backup = readFileState(stateBackupFile());
   const source = primary.state ?? backup.state;
   if (primary.state === null && backup.state !== null)
     issues.push("backup-restored");
   if (!primary.exists && !backup.exists) {
-    return { state: emptyState(), issues, readOnly: false };
+    const empty: InstallStateLoad = {
+      state: emptyState(),
+      issues,
+      readOnly: false,
+    };
+    cachedStatePath = file;
+    cachedStateLoad = empty;
+    return empty;
   }
   if (source === null) {
     issues.push("state-corrupt");
-    return { state: emptyState(), issues, readOnly: false };
+    const corrupt: InstallStateLoad = {
+      state: emptyState(),
+      issues,
+      readOnly: false,
+    };
+    cachedStatePath = file;
+    cachedStateLoad = corrupt;
+    return corrupt;
   }
   if (source.schemaVersion > SCHEMA_VERSION) {
     issues.push("state-read-only");
   }
   if (source.journal !== undefined) issues.push("journal-interrupted");
-  return {
+  const loaded: InstallStateLoad = {
     state: source,
     issues,
     readOnly: issues.includes("state-read-only"),
   };
+  cachedStatePath = file;
+  cachedStateLoad = loaded;
+  return loaded;
 }
 
 let tail: Promise<unknown> = Promise.resolve();
@@ -315,9 +337,14 @@ export async function mutateInstallState(
   return withInstallLock(async () => {
     const loaded = await loadInstallState();
     if (loaded.readOnly) return loaded;
-    const next = change(loaded.state) ?? loaded.state;
-    persist({ ...next, schemaVersion: SCHEMA_VERSION });
-    return { ...loaded, state: { ...next, schemaVersion: SCHEMA_VERSION } };
+    const draft = structuredClone(loaded.state);
+    const next = change(draft) ?? draft;
+    const finalized: InstallState = { ...next, schemaVersion: SCHEMA_VERSION };
+    persist(finalized);
+    const updated: InstallStateLoad = { ...loaded, state: finalized };
+    cachedStatePath = stateFile();
+    cachedStateLoad = updated;
+    return updated;
   });
 }
 
@@ -360,4 +387,23 @@ export async function updateInstallationStatus(
     });
     return { ...state, installations };
   });
+}
+
+export function reconcileActiveStatuses(
+  state: InstallState,
+  activeOptionId?: EngineOptionId,
+  forceActiveReady = false,
+): void {
+  if (activeOptionId !== undefined) {
+    state.activeOptionId = activeOptionId;
+  }
+  for (const item of state.installations) {
+    if (item.optionId === state.activeOptionId) {
+      if (forceActiveReady || item.status === "stopped") {
+        item.status = "ready";
+      }
+    } else if (item.status === "ready") {
+      item.status = "stopped";
+    }
+  }
 }

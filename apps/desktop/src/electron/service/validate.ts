@@ -18,13 +18,9 @@ const VALID_OPTION_IDS: ReadonlySet<string> = new Set(
 const VALID_JOB_KINDS: ReadonlySet<JobKind> = new Set([
   "install",
   "activate",
-  "configure",
-  "initialize",
   "uninstall",
   "verify",
   "switch",
-  "backup",
-  "restore",
   "repair",
 ]);
 

@@ -1,13 +1,13 @@
 import type { DatabaseSync as SqliteDatabase } from "node:sqlite";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { addonManager } from "../../addons/manager";
 import {
   parseCreateDatabase,
   parseDropDatabase,
   parseUseStatement,
   splitScript,
   stripLeadingComments,
+  stripSqlStringsAndComments,
 } from "../../../shared/sql";
 import type {
   SqlResult,
@@ -19,7 +19,11 @@ import { formatSqlRow } from "../value-formatter";
 import {
   DEFAULT_MAX_ROWS,
   emptyResult,
+  loadDriverModule,
+  makeTableInfo,
   NO_DATABASE_ERROR,
+  normalizeDbName,
+  resolveInitDbName,
   type EngineDriver,
   type SqlOptions,
 } from "./base";
@@ -35,8 +39,9 @@ const FORBIDDEN = [
 ];
 
 function safetyError(sql: string): string | null {
+  const cleaned = stripSqlStringsAndComments(sql, "sqlite");
   for (const rule of FORBIDDEN) {
-    if (rule.regex.test(sql)) return rule.message;
+    if (rule.regex.test(cleaned)) return rule.message;
   }
   return null;
 }
@@ -53,36 +58,12 @@ function returnsRows(sql: string): boolean {
   );
 }
 
-function normalizeDbKey(name: string): string {
-  const trimmed = name.trim();
-  if (
-    trimmed.length === 0 ||
-    trimmed.includes("/") ||
-    trimmed.includes("\\") ||
-    trimmed.includes("..")
-  ) {
-    throw new Error(`Invalid SQLite database name "${name}".`);
-  }
-  const cleaned = trimmed
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  if (cleaned.length === 0) {
-    throw new Error(`Invalid SQLite database name "${name}".`);
-  }
-  return cleaned;
-}
-
 interface SqliteRuntimeModule {
   DatabaseSync: typeof import("node:sqlite").DatabaseSync;
 }
 
 function loadSqliteModule(): SqliteRuntimeModule {
-  return addonManager
-    .resolveDriverModule<{ load: () => SqliteRuntimeModule }>(
-      "com.logixzen.driver-sqlite",
-    )
-    .load();
+  return loadDriverModule<SqliteRuntimeModule>("com.logixzen.driver-sqlite");
 }
 
 function runPreparedOrExec(
@@ -153,7 +134,7 @@ class SqliteEngine {
   }
 
   public open(filePath: string, name: string): void {
-    const key = normalizeDbKey(name);
+    const key = normalizeDbName(name);
     mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
     this.close(key);
     const { DatabaseSync } = loadSqliteModule();
@@ -189,17 +170,12 @@ class SqliteEngine {
     this.currentName = null;
   }
 
-  public has(name: string): boolean {
-    const key = normalizeDbKey(name);
-    return this.databases.has(key) || existsSync(this.fileFor(key));
-  }
-
   public initialize(
     setupSql: string | undefined,
     name: string,
     reset: boolean,
   ): void {
-    const key = normalizeDbKey(name);
+    const key = normalizeDbName(name);
     const filePath = this.fileFor(key);
     if (reset) {
       this.close(key);
@@ -243,7 +219,7 @@ class SqliteEngine {
   }
 
   public use(name: string): void {
-    const key = normalizeDbKey(name);
+    const key = normalizeDbName(name);
     if (this.databases.has(key)) {
       this.currentName = key;
       return;
@@ -261,25 +237,31 @@ class SqliteEngine {
   }
 
   private create(name: string, ifMissing: boolean): string {
-    const key = normalizeDbKey(name);
+    const key = normalizeDbName(name);
     const filePath = this.fileFor(key);
     if (this.databases.has(key) || existsSync(filePath)) {
       if (!ifMissing) {
         throw new Error(`Database "${name}" already exists.`);
       }
-      if (!this.databases.has(key)) {
-        this.open(filePath, key);
-      } else {
-        this.currentName = key;
+      if (this.currentName === null) {
+        if (!this.databases.has(key)) {
+          this.open(filePath, key);
+        } else {
+          this.currentName = key;
+        }
       }
       return `Database "${name}" already exists.`;
     }
+    const previousName = this.currentName;
     this.open(filePath, key);
+    if (previousName !== null) {
+      this.currentName = previousName;
+    }
     return `Database "${name}" created.`;
   }
 
   private drop(name: string, ifMissing: boolean): string {
-    const key = normalizeDbKey(name);
+    const key = normalizeDbName(name);
     const filePath = this.fileFor(key);
     const existsOnDisk = existsSync(filePath);
     const isOpen = this.databases.has(key);
@@ -444,18 +426,13 @@ class SqliteEngine {
 
     const tables = database
       .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       )
-      .all() as Array<{ name: string }>;
+      .all() as Array<{ name: string; sql?: unknown }>;
 
-    return tables.map(({ name }) => {
+    return tables.map(({ name, sql }) => {
       const quoted = `"${name.replace(/"/g, '""')}"`;
-      const ddlRow = database
-        .prepare(
-          "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
-        )
-        .get(name) as { sql?: unknown } | undefined;
-      const ddl = typeof ddlRow?.sql === "string" ? ddlRow.sql : "";
+      const ddl = typeof sql === "string" ? sql : "";
       const rawColumns = database
         .prepare(`PRAGMA table_info(${quoted})`)
         .all();
@@ -478,11 +455,6 @@ class SqliteEngine {
         };
       });
 
-      const sampleRows = database
-        .prepare(`SELECT * FROM ${quoted} LIMIT 5`)
-        .all()
-        .map((row) => formatSqlRow(row as Record<string, unknown>));
-
       const foreignKeys = database
         .prepare(`PRAGMA foreign_key_list(${quoted})`)
         .all()
@@ -492,17 +464,7 @@ class SqliteEngine {
           to: String(key.to),
         }));
 
-      const primaryKey = columns
-        .filter((column) => column.primaryKey)
-        .map((column) => column.name);
-
-      return {
-        name,
-        columns,
-        sampleRows,
-        primaryKey: primaryKey.length > 0 ? primaryKey : undefined,
-        foreignKeys,
-      };
+      return makeTableInfo(name, columns, foreignKeys);
     });
   }
 }
@@ -514,7 +476,11 @@ export function isolatedSqliteRun(setupSql: string, sql: string): SqlResult[] {
   engine.openMemory("isolated");
   try {
     if (setupSql.trim().length > 0) {
-      engine.execute(setupSql, Number.MAX_SAFE_INTEGER);
+      const setupResults = engine.execute(setupSql, Number.MAX_SAFE_INTEGER);
+      const failed = setupResults.find((item) => item.error !== undefined);
+      if (failed?.error) {
+        return [emptyResult(0, performance.now(), failed.error)];
+      }
     }
     return engine.execute(sql, Number.MAX_SAFE_INTEGER);
   } finally {
@@ -551,15 +517,7 @@ export class SqliteDriver implements EngineDriver {
     name?: string,
     reset = false,
   ): Promise<void> {
-    const target = name?.trim() || sqliteEngine.current();
-    if (!target) {
-      throw new Error(NO_DATABASE_ERROR);
-    }
-    sqliteEngine.initialize(setupSql, target, reset);
-  }
-
-  public async cancel(): Promise<void> {
-    return Promise.resolve();
+    sqliteEngine.initialize(setupSql, resolveInitDbName(name, sqliteEngine.current()), reset);
   }
 
   public async getSchema(): Promise<TableInfo[]> {
@@ -576,14 +534,5 @@ export class SqliteDriver implements EngineDriver {
 
   public currentDatabase(): string | null {
     return sqliteEngine.current();
-  }
-
-  public async healthCheck(): Promise<boolean> {
-    try {
-      const results = await this.execute("SELECT 1 AS ok;", { maxRows: 1 });
-      return results[0]?.rows[0]?.ok === 1;
-    } catch {
-      return false;
-    }
   }
 }

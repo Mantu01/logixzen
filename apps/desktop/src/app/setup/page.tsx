@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -10,95 +10,35 @@ import {
   Check,
   CheckCircle2,
   Database,
-  ExternalLink,
-  HardDrive,
   Loader2,
   ShieldAlert,
 } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { EnvironmentSummary } from "@/components/app-shell/environment-summary";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { JobProgressBar, JobStageList } from "@/components/jobs/job-stages";
+import {
+  EngineDetails,
+  REQUIREMENT_LABELS,
+  ReviewRow,
+  StepBar,
+  downloadBytesFor,
+  installedBytesFor,
+  methodLabel,
+  statusLabel,
+} from "@/components/setup/setup-parts";
+import { Alert, AlertDescription } from "@logixzen/ui/components/ui/alert";
 import { Button } from "@logixzen/ui/components/ui/button";
+import { Checkbox } from "@logixzen/ui/components/ui/checkbox";
 import { StatusChip, StatusDot } from "@logixzen/ui/components/ui/status-chip";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@logixzen/ui/components/ui/tooltip";
-import { platformOf } from "@/shared/engine-catalog";
+import { useSetupWizard } from "@/features/setup/useSetupWizard";
 import { formatBytes } from "@/shared/format";
-import { methodLabel as formatMethodLabel } from "@/lib/engine-status";
-import {
-  type EngineCatalogEntry,
-  type EngineOffer,
-  type EngineOptionId,
-  type InstallationRecord,
-  type Job,
-  type PlatformSnapshot,
-  type RequirementKind,
-  type VerificationResult,
-} from "@/shared/engines";
-import { isJobFinished, waitForJob } from "@/lib/engine-jobs";
-import { useSqlStore } from "@/sql/useSqlStore";
-import { cn, errorMessage } from "@logixzen/ui/lib/utils";
-
-type Step = "select" | "review" | "install" | "done";
-
-const STEPS: Array<{ id: Step; label: string }> = [
-  { id: "select", label: "Select" },
-  { id: "review", label: "Review" },
-  { id: "install", label: "Install" },
-  { id: "done", label: "Ready" },
-];
-
-const LICENSE_IDS = new Set<string>(["mysql", "sqlserver"]);
-
-const REQUIREMENT_LABELS: Record<RequirementKind, string> = {
-  platform: "Operating system",
-  "os-version": "Windows version",
-  memory: "Memory",
-  disk: "Free disk space",
-};
-
-function downloadBytesFor(
-  entry: EngineCatalogEntry,
-  snapshot: PlatformSnapshot | null,
-): number {
-  const platform = snapshot === null ? null : platformOf(snapshot);
-  if (platform !== null && entry.sizes[platform] !== undefined) {
-    return entry.sizes[platform]?.downloadBytes ?? 0;
-  }
-  return Object.values(entry.sizes)[0]?.downloadBytes ?? 0;
-}
-
-function installedBytesFor(
-  entry: EngineCatalogEntry,
-  snapshot: PlatformSnapshot | null,
-): number {
-  const platform = snapshot === null ? null : platformOf(snapshot);
-  const size =
-    (platform !== null ? entry.sizes[platform] : undefined) ??
-    Object.values(entry.sizes)[0];
-  return size?.installedBytes ?? entry.minDiskBytes ?? 0;
-}
-
-function methodLabel(entry: EngineCatalogEntry): string {
-  return formatMethodLabel(entry.method);
-}
-
-function statusLabel(record: InstallationRecord | undefined): {
-  label: string;
-  tone: "success" | "warning" | "info" | "neutral";
-} {
-  if (record === undefined) return { label: "Not installed", tone: "neutral" };
-  if (record.status === "ready") return { label: "Installed", tone: "success" };
-  if (record.status === "needs-repair") {
-    return { label: "Needs repair", tone: "warning" };
-  }
-  if (record.status === "stopped") return { label: "Stopped", tone: "info" };
-  return { label: record.status, tone: "neutral" };
-}
-
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { cn } from "@logixzen/ui/lib/utils";
 
 export default function SetupPage(): React.ReactElement {
   return (
@@ -109,273 +49,41 @@ export default function SetupPage(): React.ReactElement {
 }
 
 function SetupContent(): React.ReactElement {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const engineParam =
     searchParams.get("engine") ?? searchParams.get("preselect");
-  const directEngineMode = Boolean(engineParam);
-  const [step, setStep] = useState<Step>(engineParam ? "review" : "select");
-  const [snapshot, setSnapshot] = useState<PlatformSnapshot | null>(null);
-  const [offers, setOffers] = useState<EngineOffer[]>([]);
-  const [installations, setInstallations] = useState<InstallationRecord[]>([]);
-  const [selectedId, setSelectedId] = useState<EngineOptionId | null>(
-    (engineParam as EngineOptionId) || null,
-  );
-  const [licenseAccepted, setLicenseAccepted] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [job, setJob] = useState<Job | null>(null);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [activity, setActivity] = useState("");
-  const [percent, setPercent] = useState<number | null>(null);
-  const [verification, setVerification] = useState<VerificationResult | null>(
-    null,
-  );
-  const [installedName, setInstalledName] = useState("");
-
-  const fetchSetupState = useCallback(async () => {
-    const bridge = window.logixzen?.setup;
-    if (bridge === undefined) {
-      return {
-        snapshot: null as PlatformSnapshot | null,
-        offers: null as EngineOffer[] | null,
-        installations: null as InstallationRecord[] | null,
-        error: null as string | null,
-      };
-    }
-    const [snapshotResult, offerResult, installationResult] = await Promise.all([
-      bridge.snapshot(),
-      bridge.compatibility(),
-      bridge.installations(),
-    ]);
-    return {
-      snapshot: snapshotResult.ok ? snapshotResult.data : null,
-      offers: offerResult.ok ? offerResult.data : null,
-      installations: installationResult.ok ? installationResult.data : null,
-      error: null as string | null,
-    };
-  }, []);
-
-  const load = useCallback(async (): Promise<void> => {
-    try {
-      const next = await fetchSetupState();
-      if (next.snapshot !== null) setSnapshot(next.snapshot);
-      if (next.offers !== null) setOffers(next.offers);
-      if (next.installations !== null) setInstallations(next.installations);
-      setError(next.error);
-    } catch (loadError) {
-      setError(errorMessage(loadError));
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchSetupState]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchSetupState()
-      .then((next) => {
-        if (cancelled) return;
-        if (next.snapshot !== null) setSnapshot(next.snapshot);
-        if (next.offers !== null) setOffers(next.offers);
-        if (next.installations !== null) setInstallations(next.installations);
-        setError(next.error);
-      })
-      .catch((loadError: unknown) => {
-        if (!cancelled) setError(errorMessage(loadError));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchSetupState]);
-
-  useEffect(() => {
-    const bridge = window.logixzen?.setup;
-    if (bridge === undefined) return;
-    return bridge.subscribeProgress((event) => {
-      setActivity(event.activity);
-      if (event.measure.determinate) {
-        setPercent(event.measure.percent);
-      } else {
-        setPercent(null);
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    if (jobId === null) return;
-    let cancelled = false;
-    const poll = window.setInterval(() => {
-      void window.logixzen?.setup.getJob(jobId).then((result) => {
-        if (cancelled || !result.ok || result.data === null) return;
-        setJob(result.data);
-        if (isJobFinished(result.data)) {
-          window.clearInterval(poll);
-        }
-      });
-    }, 350);
-    return () => {
-      cancelled = true;
-      window.clearInterval(poll);
-    };
-  }, [jobId]);
-
-  const installedIds = useMemo(
-    () => new Set(installations.map((item) => item.optionId)),
-    [installations],
-  );
-
-  const available = useMemo(
-    () =>
-      offers
-        .filter((offer) => offer.visible && !installedIds.has(offer.entry.id))
-        .sort((left, right) =>
-          left.entry.displayName.localeCompare(right.entry.displayName),
-        ),
-    [offers, installedIds],
-  );
-
-  const installed = useMemo(
-    () =>
-      offers.filter(
-        (offer) => offer.visible && installedIds.has(offer.entry.id),
-      ),
-    [offers, installedIds],
-  );
-
-  const selected = useMemo(
-    () => offers.find((offer) => offer.entry.id === selectedId) ?? null,
-    [offers, selectedId],
-  );
-
-  const requiresLicense =
-    selected !== null && LICENSE_IDS.has(selected.entry.id);
-
-  const unmetChecks = useMemo(
-    () =>
-      selected === null
-        ? []
-        : selected.checks.filter(
-            (check) => check.status === "unmet" || check.status === "unknown",
-          ),
-    [selected],
-  );
-
-  const canContinue =
-    selected !== null &&
-    selected.visible &&
-    unmetChecks.length === 0;
-
-  const canInstall =
-    canContinue && (!requiresLicense || licenseAccepted);
-
-  const runUse = async (optionId: EngineOptionId): Promise<void> => {
-    const bridge = window.logixzen?.setup;
-    if (bridge === undefined) return;
-    setError(null);
-    try {
-      const started = await bridge.switch(optionId);
-      if (!started.ok) {
-        setError(started.failure.cause);
-        return;
-      }
-      const finished = await waitForJob(started.data.id);
-      if (finished !== null && finished.state === "failed") {
-        setError(finished.failure?.cause ?? "The engine could not start.");
-      }
-      await load();
-    } catch (useError) {
-      setError(errorMessage(useError));
-    }
-  };
-
-  const runInstall = async (): Promise<void> => {
-    if (selected === null) return;
-    const bridge = window.logixzen?.setup;
-    if (bridge === undefined) return;
-
-    setStep("install");
-    setError(null);
-    setJob(null);
-    setPercent(null);
-    setActivity("Preparing installation");
-    setInstalledName(selected.entry.displayName);
-
-    try {
-      const started = await bridge.startJob({
-        optionId: selected.entry.id,
-        kind: "install",
-      });
-      if (!started.ok) {
-        setError(started.failure.cause);
-        return;
-      }
-      setJob(started.data);
-      setJobId(started.data.id);
-      const finished = await waitForJob(started.data.id);
-      if (finished !== null) setJob(finished);
-
-      if (finished === null) {
-        setError("Installation did not report a result. Check the job state.");
-        return;
-      }
-      if (finished.state === "cancelled") {
-        setError("Installation cancelled.");
-        return;
-      }
-      if (finished.state !== "succeeded") {
-        setError(
-          finished.failure?.cause ??
-            finished.failure?.detail ??
-            "Installation failed.",
-        );
-        return;
-      }
-
-      const check = await bridge.verifyConnection(selected.entry.id);
-      if (check.ok) {
-        setVerification(check.data);
-        if (!check.data.ok) {
-          setError(check.data.detail ?? "Connection verification failed.");
-          return;
-        }
-      }
-
-      await load();
-      void useSqlStore.getState().autoConnect();
-      setStep("done");
-    } catch (installError) {
-      setError(errorMessage(installError));
-    } finally {
-      setJobId(null);
-    }
-  };
-
-  useEffect(() => {
-    if (step !== "done") return;
-    const timer = window.setTimeout(() => {
-      router.push("/engines");
-    }, 1400);
-    return () => window.clearTimeout(timer);
-  }, [step, router]);
-
-  const resetToSelect = (): void => {
-    if (directEngineMode) {
-      router.push("/engines");
-      return;
-    }
-    setStep("select");
-    setSelectedId(null);
-    setLicenseAccepted(false);
-    setJob(null);
-    setPercent(null);
-    setActivity("");
-    setError(null);
-    setVerification(null);
-    void load();
-  };
+  const {
+    directEngineMode,
+    step,
+    setStep,
+    snapshot,
+    installations,
+    selectedId,
+    licenseAccepted,
+    setLicenseAccepted,
+    loading,
+    error,
+    job,
+    jobId,
+    activity,
+    percent,
+    verification,
+    installedName,
+    available,
+    installed,
+    selected,
+    requiresLicense,
+    canContinue,
+    canInstall,
+    load,
+    selectEngine,
+    runUse,
+    runInstall,
+    cancelActiveJob,
+    confirmIrreversibleCancel,
+    resetToSelect,
+    goBackFromReview,
+  } = useSetupWizard(engineParam);
 
   return (
     <PageShell
@@ -396,10 +104,10 @@ function SetupContent(): React.ReactElement {
         </div>
 
         {error !== null ? (
-          <div className="mt-3 flex items-start gap-2 border border-destructive/40 bg-destructive/10 p-2.5 text-[11.5px] text-destructive">
-            <AlertCircle className="mt-px size-3.5 shrink-0" />
-            <span className="leading-relaxed">{error}</span>
-          </div>
+          <Alert variant="destructive" className="mt-3">
+            <AlertCircle className="size-3.5" />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         ) : null}
 
         {step === "select" ? (
@@ -478,21 +186,21 @@ function SetupContent(): React.ReactElement {
                       const entry = offer.entry;
                       const isSelected = selectedId === entry.id;
                       const download = downloadBytesFor(entry, snapshot);
-                      const blocked = offer.checks.some(
-                        (check) =>
-                          check.status === "unmet" ||
-                          check.status === "unknown",
+                      const hasUnmet = offer.checks.some(
+                        (check) => check.status === "unmet",
                       );
+                      const blocked =
+                        hasUnmet ||
+                        offer.checks.some(
+                          (check) => check.status === "unknown",
+                        );
                       return (
                         <button
                           key={entry.id}
                           type="button"
                           disabled={blocked}
                           aria-pressed={isSelected}
-                          onClick={() => {
-                            setSelectedId(entry.id);
-                            setLicenseAccepted(false);
-                          }}
+                          onClick={() => selectEngine(entry.id)}
                           className={cn(
                             "flex w-full items-start justify-between gap-3 px-3 py-2.5 text-left transition-colors",
                             blocked
@@ -538,7 +246,15 @@ function SetupContent(): React.ReactElement {
                               </div>
                             </div>
                           </div>
-                          <StatusChip tone={blocked ? "warning" : "neutral"}>
+                          <StatusChip
+                            tone={
+                              hasUnmet
+                                ? "danger"
+                                : blocked
+                                  ? "warning"
+                                  : "neutral"
+                            }
+                          >
                             {blocked ? "Unsupported" : "Ready to install"}
                           </StatusChip>
                         </button>
@@ -624,9 +340,11 @@ function SetupContent(): React.ReactElement {
                             tone={
                               check.status === "met"
                                 ? "success"
-                                : check.status === "warn"
-                                  ? "warning"
-                                  : "warning"
+                                : check.status === "unmet"
+                                  ? "danger"
+                                  : check.status === "warn"
+                                    ? "warning"
+                                    : "neutral"
                             }
                           >
                             {check.status}
@@ -651,14 +369,16 @@ function SetupContent(): React.ReactElement {
                     <p className="mt-0.5 text-[11.5px] leading-relaxed text-foreground">
                       {selected.entry.license}
                     </p>
-                    <label className="mt-2 flex cursor-pointer items-start gap-2 text-[11.5px]">
-                      <input
-                        type="checkbox"
+                    <label
+                      htmlFor="setup-license-accept"
+                      className="mt-2 flex cursor-pointer items-center gap-2 text-[11.5px]"
+                    >
+                      <Checkbox
+                        id="setup-license-accept"
                         checked={licenseAccepted}
-                        onChange={(event) =>
-                          setLicenseAccepted(event.target.checked)
+                        onCheckedChange={(checked) =>
+                          setLicenseAccepted(Boolean(checked))
                         }
-                        className="mt-0.5 size-3.5 accent-[var(--primary)]"
                       />
                       <span>I accept the license terms of this engine.</span>
                     </label>
@@ -674,13 +394,7 @@ function SetupContent(): React.ReactElement {
                       variant="ghost"
                       size="sm"
                       className="h-7 gap-1.5 px-2 text-[11px] text-muted-dim hover:text-foreground"
-                      onClick={() => {
-                        if (directEngineMode) {
-                          router.push("/engines");
-                        } else {
-                          setStep("select");
-                        }
-                      }}
+                      onClick={goBackFromReview}
                     >
                       <ArrowLeft className="size-3" />
                       {directEngineMode ? "Back to Engines" : "Back"}
@@ -738,79 +452,50 @@ function SetupContent(): React.ReactElement {
             </header>
             <div className="flex flex-col gap-3 px-3 py-3">
               <div>
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
                   <span className="text-muted">{activity || "Working"}</span>
                   {percent !== null ? (
                     <span className="font-mono text-foreground">{percent}%</span>
                   ) : null}
                 </div>
-                <div className="mt-1.5 h-1 border border-border bg-surface-alt">
-                  <div
-                    className="h-full bg-primary transition-all duration-150"
-                    style={{
-                      width: `${
-                        percent !== null
-                          ? Math.min(100, Math.max(0, percent))
-                          : job && job.stages.length > 0
-                            ? Math.round(
-                                (job.currentStageIndex / job.stages.length) * 100,
-                              )
-                            : 0
-                      }%`,
-                    }}
-                  />
-                </div>
+                {job !== null ? (
+                  <JobProgressBar job={job} />
+                ) : (
+                  <div className="h-1.5 w-full overflow-hidden border border-border bg-surface-alt">
+                    <div className="h-full w-1/3 animate-pulse bg-primary/70" />
+                  </div>
+                )}
               </div>
 
-              {job !== null ? (
-                <ol className="divide-y divide-border border border-border">
-                  {job.stages.map((stage, index) => {
-                    const active =
-                      job.state !== "succeeded" &&
-                      index === job.currentStageIndex;
-                    const failed =
-                      job.state === "failed" && index === job.currentStageIndex;
-                    const passed =
-                      job.state === "succeeded" || index < job.currentStageIndex;
-                    return (
-                      <li
-                        key={stage.id}
-                        className="flex items-center justify-between px-2.5 py-1.5 text-[11px]"
-                      >
-                        <span className="flex items-center gap-2">
-                          <span
-                            className={cn(
-                              "size-1.5",
-                              failed
-                                ? "bg-destructive"
-                                : passed
-                                  ? "bg-success"
-                                  : active
-                                    ? "bg-primary animate-pulse"
-                                    : "bg-border",
-                            )}
-                          />
-                          <span
-                            className={cn(
-                              passed ? "text-foreground" : "text-muted-dim",
-                            )}
-                          >
-                            {stage.label}
-                          </span>
-                        </span>
-                        <span className="font-mono text-[10px] text-muted-dim">
-                          {failed
-                            ? "failed"
-                            : passed
-                              ? "done"
-                              : active
-                                ? "running"
-                                : "pending"}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ol>
+              {job !== null ? <JobStageList job={job} /> : null}
+
+              {job?.state === "waiting-for-user" &&
+              job.waitingAction === "confirm-cancel" ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px]">
+                  <span className="text-foreground">
+                    Cancel during an irreversible stage?
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={() => void confirmIrreversibleCancel(false)}
+                    >
+                      Keep running
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={() => void confirmIrreversibleCancel(true)}
+                    >
+                      Confirm cancel
+                    </Button>
+                  </div>
+                </div>
               ) : null}
 
               {jobId !== null ? (
@@ -820,11 +505,7 @@ function SetupContent(): React.ReactElement {
                     variant="outline"
                     size="sm"
                     className="h-7 border-border px-2 text-[11px] text-muted-dim hover:text-destructive"
-                    onClick={() => {
-                      if (jobId !== null) {
-                        void window.logixzen?.setup.cancelJob(jobId);
-                      }
-                    }}
+                    onClick={() => void cancelActiveJob()}
                   >
                     Cancel installation
                   </Button>
@@ -865,7 +546,7 @@ function SetupContent(): React.ReactElement {
               </div>
               <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-muted-dim">
                 <Loader2 className="size-3 animate-spin" />
-                Redirecting to Databases...
+                Redirecting to Engines...
               </span>
             </div>
             <div className="flex flex-col gap-3 px-3 py-3">
@@ -926,232 +607,5 @@ function SetupContent(): React.ReactElement {
         ) : null}
       </div>
     </PageShell>
-  );
-}
-
-function StepBar({ step }: { step: Step }): React.ReactElement {
-  const current = STEPS.findIndex((entry) => entry.id === step);
-  return (
-    <ol className="flex items-center gap-1.5">
-      {STEPS.map((entry, index) => (
-        <li key={entry.id} className="flex items-center gap-1.5">
-          <span
-            className={cn(
-              "flex items-center gap-1.5 border px-1.5 py-0.5 text-[10px] uppercase tracking-wider",
-              index === current
-                ? "border-primary/40 bg-primary/10 text-primary"
-                : index < current
-                  ? "border-success/35 bg-success/10 text-success"
-                  : "border-border text-muted-dim",
-            )}
-          >
-            <span className="font-mono">{index + 1}</span>
-            {entry.label}
-          </span>
-          {index < STEPS.length - 1 ? (
-            <span className="text-[10px] text-muted-dim">/</span>
-          ) : null}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function ReviewRow({
-  label,
-  value,
-  mono = false,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-}): React.ReactElement {
-  return (
-    <div className="flex items-start justify-between gap-4 px-3 py-2">
-      <dt className="text-muted-dim">{label}</dt>
-      <dd
-        className={cn(
-          "max-w-[70%] break-words text-right text-foreground",
-          mono && "font-mono text-[10.5px]",
-        )}
-      >
-        {value}
-      </dd>
-    </div>
-  );
-}
-
-function EngineDetails({
-  offer,
-  record,
-  snapshot,
-}: {
-  offer: EngineOffer | null;
-  record: InstallationRecord | undefined;
-  snapshot: PlatformSnapshot | null;
-}): React.ReactElement {
-  if (offer === null) {
-    return (
-      <aside className="border border-border bg-surface p-3 text-[11.5px] text-muted-dim">
-        Select an engine to see its requirements, license and install source.
-      </aside>
-    );
-  }
-
-  const { entry } = offer;
-  const download = downloadBytesFor(entry, snapshot);
-  const status = statusLabel(record);
-  const capabilities = [
-    entry.capabilities.backup && "Backup",
-    entry.capabilities.portConfig && "Port config",
-    entry.capabilities.introspection && "Schema introspection",
-    entry.capabilities.multipleInstances && "Multiple databases",
-  ].filter(Boolean) as string[];
-
-  return (
-    <aside className="flex flex-col gap-3 border border-border bg-surface p-3 text-[11.5px]">
-      <div>
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Database className="size-4 shrink-0 text-primary" />
-            <div>
-              <h2 className="font-semibold text-foreground">
-                {entry.displayName}
-              </h2>
-              <p className="font-mono text-[10px] text-muted-dim">
-                {entry.advancedName}
-              </p>
-            </div>
-          </div>
-          <StatusChip tone={status.tone}>{status.label}</StatusChip>
-        </div>
-        <p className="mt-1.5 leading-relaxed text-muted">{entry.purpose}</p>
-      </div>
-
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-y border-border py-2.5 font-mono text-[10.5px]">
-        <div>
-          <dt className="text-muted-dim">Version</dt>
-          <dd className="text-foreground">{entry.pin}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-dim">Publisher</dt>
-          <dd className="truncate text-foreground">{entry.publisher}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-dim">Method</dt>
-          <dd className="text-foreground">{methodLabel(entry)}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-dim">Dialect</dt>
-          <dd className="uppercase text-foreground">{entry.dialect}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-dim">Download</dt>
-          <dd className="text-foreground">
-            {download > 0 ? formatBytes(download) : "Remote pack"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-dim">Min disk / RAM</dt>
-          <dd className="text-foreground">
-            {formatBytes(entry.minDiskBytes ?? 0)} /{" "}
-            {entry.minMemoryBytes ? formatBytes(entry.minMemoryBytes) : "Minimal"}
-          </dd>
-        </div>
-      </dl>
-
-      <div>
-        <span className="section-label">Supported platforms</span>
-        <div className="mt-1 flex flex-wrap gap-1">
-          {entry.platforms.map((platform) => (
-            <span
-              key={platform}
-              className="border border-border bg-surface-alt px-1.5 py-0.5 font-mono text-[9.5px] text-muted"
-            >
-              {platform}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <span className="section-label">Capabilities</span>
-        <div className="mt-1 flex flex-wrap gap-1">
-          {capabilities.map((cap) => (
-            <span
-              key={cap}
-              className="border border-border bg-surface-alt px-1.5 py-0.5 text-[10px] text-foreground"
-            >
-              {cap}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <span className="section-label">Requirements</span>
-        <ul className="mt-1.5 flex flex-col gap-1">
-          {offer.checks.length === 0 ? (
-            <li className="flex items-center gap-1.5 text-success">
-              <Check className="size-3" />
-              No extra requirements
-            </li>
-          ) : (
-            offer.checks.map((check) => (
-              <li
-                key={check.kind}
-                className="flex items-center justify-between gap-2"
-              >
-                <span className="text-muted">
-                  {REQUIREMENT_LABELS[check.kind]}
-                </span>
-                <span
-                  className={cn(
-                    "font-mono text-[10px]",
-                    check.status === "met"
-                      ? "text-success"
-                      : check.status === "warn"
-                        ? "text-warning"
-                        : "text-destructive",
-                  )}
-                >
-                  {check.status}
-                </span>
-              </li>
-            ))
-          )}
-        </ul>
-      </div>
-
-      <div>
-        <span className="section-label">License</span>
-        <p className="mt-1 leading-relaxed text-muted">{entry.license}</p>
-      </div>
-
-      <div>
-        <span className="section-label">Verification check</span>
-        <p className="mt-1 font-mono text-[10px] text-muted">
-          {entry.verification}
-        </p>
-      </div>
-
-      <div>
-        <span className="section-label">Source</span>
-        <a
-          href={entry.sourceUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-1 flex items-center gap-1 break-all font-mono text-[10px] text-primary hover:underline"
-        >
-          <span>{entry.sourceUrl}</span>
-          <ExternalLink className="size-2.5 shrink-0" />
-        </a>
-      </div>
-
-      <div className="flex items-center gap-1.5 border-t border-border pt-2 text-[10.5px] text-muted-dim">
-        <HardDrive className="size-3 shrink-0" />
-        Engine data is stored in the app data directory.
-      </div>
-    </aside>
   );
 }

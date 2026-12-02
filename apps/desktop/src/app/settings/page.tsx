@@ -3,12 +3,12 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  Bot,
   Info,
   Monitor,
   Moon,
   Palette,
   SlidersHorizontal,
-  Sparkles,
   Sun,
 } from "lucide-react";
 import { AboutSection } from "@logixzen/ui/components/about-section";
@@ -138,7 +138,7 @@ function SettingsContent(): React.ReactElement {
               Appearance
             </TabsTrigger>
             <TabsTrigger value="assistant">
-              <Sparkles data-icon="inline-start" />
+              <Bot data-icon="inline-start" />
               AI Assistant
             </TabsTrigger>
             <TabsTrigger value="about">
@@ -275,7 +275,7 @@ function SettingsContent(): React.ReactElement {
           <TabsContent value="about">
             <AboutSection
               appName="LogixZen Desktop"
-              version="0.1.0"
+              version={process.env.NEXT_PUBLIC_APP_VERSION ?? "0.1.0"}
               description="Local-first SQL workbench, multi-engine practice manager, ER schema visualizer, and reference workspace."
               runtime={
                 connected
@@ -287,10 +287,11 @@ function SettingsContent(): React.ReactElement {
               dialects={["SQLite", "PostgreSQL", "MySQL", "T-SQL"]}
               stack={["Electron 45", "Next.js 16", "React 19", "CodeMirror", "shadcn/ui"]}
               shortcuts={[
-                { keys: "Ctrl+Enter", action: "Run SQL query" },
-                { keys: "Ctrl+S", action: "Save file / submit query" },
+                { keys: "Ctrl+Enter / F5", action: "Run SQL query" },
+                { keys: "Ctrl+S", action: "Export active .sql tab" },
                 { keys: "Ctrl+N / Ctrl+O", action: "New tab / Open .sql file" },
-                { keys: "Ctrl+B", action: "Toggle explorer panel" },
+                { keys: "Ctrl+B", action: "Toggle schema panel" },
+                { keys: "Ctrl+Shift+B / Ctrl+\\", action: "Toggle sidebar" },
                 { keys: "Ctrl+,", action: "Open Settings" },
               ]}
               extraRows={[

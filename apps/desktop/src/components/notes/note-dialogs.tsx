@@ -5,6 +5,7 @@ import { ChevronRight, Plus, Upload } from "lucide-react";
 import { InstallReport, type InstallStatus } from "@/components/packs/install-report";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
+import { Label } from "@logixzen/ui/components/ui/label";
 import { Textarea } from "@logixzen/ui/components/ui/textarea";
 import {
   Dialog,
@@ -69,10 +70,11 @@ export function NoteInlineEditor({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4">
         <span className="section-label">Editing note</span>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={onCancel}>
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
             Cancel
           </Button>
           <Button
+            type="button"
             size="sm"
             disabled={!title.trim() || !content.trim()}
             onClick={handleSave}
@@ -84,13 +86,22 @@ export function NoteInlineEditor({
 
       <div className="mt-5 flex flex-col gap-4">
         <div>
-          <label className="section-label mb-1 block">Title</label>
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+          <Label htmlFor="edit-note-title" className="section-label mb-1 block">
+            Title
+          </Label>
+          <Input
+            id="edit-note-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="section-label mb-1 block">Category</label>
+            <Label htmlFor="edit-note-cat" className="section-label mb-1 block">
+              Category
+            </Label>
             <Input
+              id="edit-note-cat"
               list="note-edit-categories"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
@@ -102,18 +113,22 @@ export function NoteInlineEditor({
             </datalist>
           </div>
           <div>
-            <label className="section-label mb-1 block">
+            <Label htmlFor="edit-note-tags" className="section-label mb-1 block">
               Tags (comma-separated)
-            </label>
+            </Label>
             <Input
+              id="edit-note-tags"
               value={tagsText}
               onChange={(e) => setTagsText(e.target.value)}
             />
           </div>
         </div>
         <div>
-          <label className="section-label mb-1 block">Markdown content</label>
+          <Label htmlFor="edit-note-content" className="section-label mb-1 block">
+            Markdown content
+          </Label>
           <Textarea
+            id="edit-note-content"
             value={content}
             onChange={(e) => setContent(e.target.value)}
             rows={18}
@@ -208,6 +223,7 @@ export function ImportNotesButton({
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
+            type="button"
             variant="outline"
             size="sm"
             className="h-7 gap-1.5 px-2 text-[11px]"
@@ -261,12 +277,14 @@ export function ImportNotesButton({
                 <span className="font-mono text-primary">{workspaceName}</span>
               </div>
               <div className="flex flex-col gap-1">
-                <label className="section-label">Category mapping</label>
+                <Label htmlFor="import-notes-category" className="section-label">
+                  Category mapping
+                </Label>
                 <Select
                   value={targetCategory}
                   onValueChange={setTargetCategory}
                 >
-                  <SelectTrigger className="h-8 text-[11.5px]">
+                  <SelectTrigger id="import-notes-category" className="h-8 text-[11.5px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -309,12 +327,17 @@ export function ImportNotesButton({
               <InstallReport status={status} message={message} />
             </div>
           )}
-          <DialogFooter className="border-t border-border px-4 py-2.5">
-            <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+          <DialogFooter className="mx-0 mb-0 border-t border-border px-4 py-2.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setOpen(false)}
+            >
               {pendingNotes ? "Cancel" : "Close"}
             </Button>
             {pendingNotes ? (
-              <Button size="sm" onClick={confirmImport}>
+              <Button type="button" size="sm" onClick={confirmImport}>
                 Import {pendingNotes.length} notes
               </Button>
             ) : null}
@@ -339,15 +362,21 @@ export function NewNoteDialog({
   const [tags, setTags] = useState("");
   const [content, setContent] = useState("");
 
+  const resolvedCategory =
+    category && (categories.length === 0 || categories.includes(category))
+      ? category
+      : (categories[0] ?? "SQL Basics");
+
   const save = (): void => {
     if (title.trim().length === 0 || content.trim().length === 0) return;
-    const finalCategory = newCat.trim().length > 0 ? newCat.trim() : category;
+    const finalCategory =
+      newCat.trim().length > 0 ? newCat.trim() : resolvedCategory;
     const splitTags = tags
       .split(/[,·]+/)
       .map((t) => t.trim())
       .filter((t) => t.length > 0);
     onAdd({
-      id: `note-${Date.now()}`,
+      id: `note-${crypto.randomUUID()}`,
       title: title.trim(),
       category: finalCategory,
       tags: splitTags,
@@ -365,21 +394,27 @@ export function NewNoteDialog({
       <Tooltip>
         <TooltipTrigger asChild>
           <DialogTrigger asChild>
-            <Button size="sm" className="h-7 gap-1.5 px-2 text-[11px]">
+            <Button type="button" size="sm" className="h-7 gap-1.5 px-2 text-[11px]">
               <Plus className="size-3.5" /> New note
             </Button>
           </DialogTrigger>
         </TooltipTrigger>
         <TooltipContent side="bottom">Create a new study note</TooltipContent>
       </Tooltip>
-      <DialogContent className="max-w-lg p-0">
-        <DialogHeader className="border-b border-border bg-surface-alt px-4 py-3">
+      <DialogContent className="flex max-h-[85vh] max-w-lg flex-col gap-0 p-0">
+        <DialogHeader className="shrink-0 border-b border-border bg-surface-alt px-4 py-3">
           <DialogTitle className="text-[13px]">Create Note</DialogTitle>
+          <DialogDescription className="text-[11px]">
+            Write a new Markdown study note and assign its category.
+          </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <div className="flex flex-col gap-1">
-            <label className="section-label">Title</label>
+            <Label htmlFor="new-note-title" className="section-label">
+              Title
+            </Label>
             <Input
+              id="new-note-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Window Functions Cheat Sheet"
@@ -388,10 +423,12 @@ export function NewNoteDialog({
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div className="flex flex-col gap-1">
-              <label className="section-label">Category</label>
+              <Label htmlFor="new-note-cat" className="section-label">
+                Category
+              </Label>
               {categories.length > 0 ? (
-                <Select value={category} onValueChange={setCategory}>
-                  <SelectTrigger size="sm" className="w-full text-[12px]">
+                <Select value={resolvedCategory} onValueChange={setCategory}>
+                  <SelectTrigger id="new-note-cat" size="sm" className="w-full text-[12px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -406,6 +443,7 @@ export function NewNoteDialog({
                 </Select>
               ) : (
                 <Input
+                  id="new-note-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   placeholder="Category..."
@@ -413,11 +451,12 @@ export function NewNoteDialog({
                 />
               )}
             </div>
-            <div>
-              <label className="section-label mb-1 block">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="new-note-newcat" className="section-label">
                 Or new category
-              </label>
+              </Label>
               <Input
+                id="new-note-newcat"
                 value={newCat}
                 onChange={(e) => setNewCat(e.target.value)}
                 placeholder="New category..."
@@ -425,22 +464,24 @@ export function NewNoteDialog({
               />
             </div>
           </div>
-          <div>
-            <label className="section-label mb-1 block">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="new-note-tags" className="section-label">
               Tags (comma-separated)
-            </label>
+            </Label>
             <Input
+              id="new-note-tags"
               value={tags}
               onChange={(e) => setTags(e.target.value)}
               placeholder="window, over, partition"
               className="h-8"
             />
           </div>
-          <div>
-            <label className="section-label mb-1 block">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="new-note-content" className="section-label">
               Content (Markdown)
-            </label>
+            </Label>
             <Textarea
+              id="new-note-content"
               value={content}
               onChange={(e) => setContent(e.target.value)}
               placeholder={
@@ -451,11 +492,12 @@ export function NewNoteDialog({
             />
           </div>
         </div>
-        <DialogFooter className="border-t border-border px-4 py-2.5">
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+        <DialogFooter className="mx-0 mb-0 shrink-0 border-t border-border px-4 py-2.5">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
             Cancel
           </Button>
           <Button
+            type="button"
             size="sm"
             disabled={title.trim().length === 0 || content.trim().length === 0}
             onClick={save}
@@ -612,11 +654,17 @@ export function CategoryEditor({
             ))}
           </div>
         </div>
-        <DialogFooter className="border-t border-border px-4 py-2.5">
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+        <DialogFooter className="mx-0 mb-0 border-t border-border px-4 py-2.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setOpen(false)}
+          >
             Cancel
           </Button>
           <Button
+            type="button"
             size="sm"
             disabled={draft.trim().length === 0}
             onClick={submit}

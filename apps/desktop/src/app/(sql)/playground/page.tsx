@@ -19,6 +19,7 @@ import {
 } from "react-resizable-panels";
 import {
   FolderOpen,
+  Network,
   Plus,
 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -31,8 +32,8 @@ import { EmptyEditorState } from "@/components/playground/empty-editor-state";
 import { ResultTabs } from "@/components/playground/result-tabs";
 import { SchemaPanel } from "@/components/playground/SchemaPanel";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { ToolIconButton } from "@/components/ui/tool-icon-button";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
+import { ToolButton } from "@logixzen/ui/components/playground-dialogs";
 import { PlaygroundResultPanel } from "@logixzen/ui/components/result-panel";
 import {
   HistoryDialog,
@@ -75,9 +76,8 @@ import { useProgressStore } from "@/stores/useProgressStore";
 import { useQueryHistoryStore } from "@/stores/useQueryHistoryStore";
 import { useQueryFilesStore, type QueryFile } from "@/stores/useQueryFilesStore";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { exportToCsv, exportToJson } from "@logixzen/shared/utils";
 import { errorMessage } from "@logixzen/ui/lib/utils";
-import { saveTextFile, saveTextFileAs } from "@/lib/save-file";
+import { exportResultHandlers, saveTextFileAs } from "@/lib/save-file";
 import { NoEngineBanner } from "@/components/databases/no-engine-banner";
 import { useFontZoom } from "@/hooks/use-font-zoom";
 import { dialectLabel } from "@/shared/dialect-sql";
@@ -101,12 +101,12 @@ function readSavedResultsOpenPct(): number {
 const SqlCodeEditor = dynamic(
   () =>
     import("@/components/editor/SqlCodeEditor").then((m) => m.SqlCodeEditor),
-  { ssr: false },
+  { ssr: false, loading: () => <LoadingSpinner /> },
 );
 
 const ErDiagram = dynamic(
   () => import("@/features/schema/er-diagram").then((m) => m.ErDiagram),
-  { ssr: false },
+  { ssr: false, loading: () => <LoadingSpinner /> },
 );
 
 export default function PlaygroundPage(): React.ReactElement {
@@ -123,6 +123,7 @@ function PlaygroundInner(): React.ReactElement {
   const schema = useSqlStore((state) => state.schema);
   const isLoading = useSqlStore((state) => state.isLoading);
   const activeDatasetId = useSqlStore((state) => state.activeDatasetId);
+  const activeDataset = useSqlStore((state) => state.getActiveDataset());
   const execute = useSqlStore((state) => state.execute);
   const activateDataset = useSqlStore((state) => state.activateDataset);
   const clearError = useSqlStore((state) => state.clearError);
@@ -174,6 +175,7 @@ function PlaygroundInner(): React.ReactElement {
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const savedNoticeTimerRef = useRef<number | null>(null);
   const {
     panelRef: schemaPanelRef,
     collapsed: schemaCollapsed,
@@ -280,18 +282,18 @@ function PlaygroundInner(): React.ReactElement {
 
   const tableMap = useMemo(() => tableMapFrom(schema), [schema]);
 
-  const activeDataset = databases.find((item) => item.id === activeDatasetId);
+  const resultExport = useMemo(
+    () => exportResultHandlers("logixzen-result"),
+    [],
+  );
 
-  const download = useCallback(
-    async (format: "csv" | "json") => {
-      if (!current) return;
-      const content =
-        format === "csv" ? exportToCsv(current) : exportToJson(current);
-      await saveTextFile(`logixzen-result.${format}`, content, [
-        { name: format.toUpperCase(), extensions: [format] },
-      ]);
+  useEffect(
+    () => () => {
+      if (savedNoticeTimerRef.current !== null) {
+        window.clearTimeout(savedNoticeTimerRef.current);
+      }
     },
-    [current],
+    [],
   );
 
   const exportSqlFile = useCallback(
@@ -307,7 +309,13 @@ function PlaygroundInner(): React.ReactElement {
         const savedName = savedPath.split(/[\\/]/).pop() ?? target.name;
         markSaved(target.id, savedPath, savedName);
         setSavedNotice(savedName);
-        window.setTimeout(() => setSavedNotice(null), 1600);
+        if (savedNoticeTimerRef.current !== null) {
+          window.clearTimeout(savedNoticeTimerRef.current);
+        }
+        savedNoticeTimerRef.current = window.setTimeout(() => {
+          savedNoticeTimerRef.current = null;
+          setSavedNotice(null);
+        }, 1600);
       }
     },
     [activeFile, markSaved],
@@ -334,11 +342,14 @@ function PlaygroundInner(): React.ReactElement {
     toggleSchemaRaw();
   }, [activeFile, toggleSchemaRaw]);
 
+  const keydownHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {});
   useEffect(() => {
-    const handler = (event: KeyboardEvent): void => {
+    keydownHandlerRef.current = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         setDiagramOpen(false);
         setHistoryOpen(false);
+        setSnippetsOpen(false);
+        setAssistantOpen(false);
         setPendingDestructive(null);
         return;
       }
@@ -383,19 +394,15 @@ function PlaygroundInner(): React.ReactElement {
         }
       }
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [
-    exportSqlFile,
-    newFile,
-    closeFile,
-    activeFile,
-    openSqlFile,
-    run,
-    toggleSchemaPanel,
-    toggleResultsPanel,
-    schema.length,
-  ]);
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      keydownHandlerRef.current(event);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const pickHistoryOrSnippet = useCallback(
     (picked: string) => {
@@ -507,14 +514,14 @@ function PlaygroundInner(): React.ReactElement {
           </Select>
 
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
-            <ToolIconButton
+            <ToolButton
               label="ER diagram"
               shortcut="Ctrl+D"
               disabled={schema.length === 0}
               onClick={() => setDiagramOpen(true)}
             >
-              <DiagramIcon />
-            </ToolIconButton>
+              <Network className="size-3.5" />
+            </ToolButton>
 
             <HistoryDialog
               open={historyOpen}
@@ -529,13 +536,13 @@ function PlaygroundInner(): React.ReactElement {
               onPick={pickHistoryOrSnippet}
             />
 
-            <ToolIconButton
+            <ToolButton
               label="Open .sql file"
               shortcut="Ctrl+O"
               onClick={() => void openSqlFile()}
             >
               <FolderOpen className="size-3.5" />
-            </ToolIconButton>
+            </ToolButton>
 
             <AddonAssistantControl
               open={assistantOpen}
@@ -641,15 +648,9 @@ function PlaygroundInner(): React.ReactElement {
                         collapsed={resultsCollapsed}
                         collapseShortcut="Ctrl+J"
                         onToggleCollapse={toggleResultsPanel}
-                        onExportCsv={() => void download("csv")}
-                        onExportJson={() => void download("json")}
-                        onCopy={() => {
-                          if (current) {
-                            void navigator.clipboard.writeText(
-                              exportToCsv(current),
-                            );
-                          }
-                        }}
+                        onExportCsv={() => current && resultExport.onExportCsv(current)}
+                        onExportJson={() => current && resultExport.onExportJson(current)}
+                        onCopy={() => current && resultExport.onCopy(current)}
                       />
                     </div>
                   </Panel>
@@ -658,10 +659,10 @@ function PlaygroundInner(): React.ReactElement {
               <Separator className="w-px bg-border transition-colors hover:bg-primary/60" />
               <Panel
                 id="schema"
-                defaultSize={schemaCollapsed ? "4%" : "28%"}
+                defaultSize={schemaCollapsed ? "32px" : "28%"}
                 minSize="14%"
                 collapsible
-                collapsedSize="4%"
+                collapsedSize="32px"
                 panelRef={schemaPanelRef}
                 onResize={handleSchemaResize}
               >
@@ -711,7 +712,7 @@ function PlaygroundInner(): React.ReactElement {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
               onClick={() => {
                 const text = pendingDestructive;
                 setPendingDestructive(null);
@@ -735,7 +736,7 @@ function PlaygroundInner(): React.ReactElement {
                 {activeDataset?.name ?? "Schema"} — ER diagram
               </DialogTitle>
               <span className="numeric shrink-0 text-[10.5px] text-muted-dim">
-                {schema.length} tables
+                {schema.length} {schema.length === 1 ? "table" : "tables"}
               </span>
             </div>
             <DialogClose asChild>
@@ -757,43 +758,5 @@ function PlaygroundInner(): React.ReactElement {
         </DialogContent>
       </Dialog>
     </div>
-  );
-}
-
-function DiagramIcon(): React.ReactElement {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 14 14"
-      fill="none"
-      aria-hidden="true"
-    >
-      <rect
-        x="1"
-        y="1.5"
-        width="5"
-        height="11"
-        stroke="currentColor"
-        strokeWidth="1.1"
-      />
-      <rect
-        x="8"
-        y="1.5"
-        width="5"
-        height="5"
-        stroke="currentColor"
-        strokeWidth="1.1"
-      />
-      <rect
-        x="8"
-        y="7.5"
-        width="5"
-        height="5"
-        stroke="currentColor"
-        strokeWidth="1.1"
-      />
-      <path d="M6 4h2M6 10h2" stroke="currentColor" strokeWidth="1.1" />
-    </svg>
   );
 }

@@ -2,20 +2,17 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { InstallStateLoad } from "../../shared/engines";
 import { ENGINE_CATALOG } from "../../shared/engine-catalog";
-import {
-  backupsDir,
-  logsDir,
-  stagingDir,
-  stateFile,
-} from "../paths";
+import { logsDir, stateFile } from "../paths";
 import { secretStorageAvailable } from "../secrets";
 import { jobManager } from "../service/jobs";
-import { loadInstallState, mutateInstallState } from "./store";
+import {
+  loadInstallState,
+  mutateInstallState,
+  reconcileActiveStatuses,
+} from "./store";
 
 export async function prepareInstallState(): Promise<InstallStateLoad> {
-  for (const directory of [backupsDir(), stagingDir(), logsDir()]) {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-  }
+  mkdirSync(logsDir(), { recursive: true, mode: 0o700 });
   mkdirSync(dirname(stateFile()), { recursive: true, mode: 0o700 });
 
   const known = new Set(ENGINE_CATALOG.map((item) => item.id));
@@ -29,20 +26,7 @@ export async function prepareInstallState(): Promise<InstallStateLoad> {
     ) {
       state.activeOptionId = state.installations[0]?.optionId;
     }
-    for (const item of state.installations) {
-      if (item.optionId === state.activeOptionId) {
-        if (item.status === "stopped" || item.status === "installed") {
-          item.status = "ready";
-        }
-      } else if (
-        item.status === "ready" ||
-        item.status === "installed" ||
-        item.status === "activating" ||
-        item.status === "verifying"
-      ) {
-        item.status = "stopped";
-      }
-    }
+    reconcileActiveStatuses(state);
   });
   const loaded = await loadInstallState();
 

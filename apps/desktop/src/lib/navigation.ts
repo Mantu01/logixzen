@@ -15,8 +15,6 @@ interface NavItem {
   href: string;
   activeMatch?: string;
   label: string;
-  shortcut?: string;
-  description: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
@@ -37,81 +35,25 @@ export function getSubjectNavGroups(subjectId: SubjectId): NavGroup[] {
 
   const subjectItems: NavItem[] = [];
   if (subject.features.editor) {
-    subjectItems.push({
-      href: editorHref,
-      activeMatch: editorHref,
-      label: "Editor",
-      shortcut: "Ctrl+1",
-      description: "Write and run queries against your active database",
-      icon: Terminal,
-    });
+    subjectItems.push({ href: editorHref, activeMatch: editorHref, label: "Editor", icon: Terminal });
   }
   if (subject.features.databases) {
-    subjectItems.push({
-      href: "/databases",
-      activeMatch: "/databases",
-      label: "Databases",
-      shortcut: "Ctrl+Shift+D",
-      description: "Browse created databases, tables and live row data",
-      icon: Database,
-    });
+    subjectItems.push({ href: "/databases", activeMatch: "/databases", label: "Databases", icon: Database });
   }
   if (subject.features.schema) {
-    subjectItems.push({
-      href: "/schema",
-      activeMatch: "/schema",
-      label: "Schema",
-      shortcut: "Ctrl+4",
-      description: "Inspect tables, foreign keys and ER diagrams",
-      icon: Network,
-    });
+    subjectItems.push({ href: "/schema", activeMatch: "/schema", label: "Schema", icon: Network });
   }
   if (subject.features.engines) {
-    subjectItems.push({
-      href: "/engines",
-      activeMatch: "/engines",
-      label: "Engines",
-      shortcut: "Ctrl+Shift+E",
-      description: "Install, start, stop and verify database engines",
-      icon: Server,
-    });
+    subjectItems.push({ href: "/engines", activeMatch: "/engines", label: "Engines", icon: Server });
   }
   if (subject.features.dataHub) {
-    subjectItems.push({
-      href: "/import",
-      activeMatch: "/import",
-      label: "Data Hub",
-      shortcut: "Ctrl+I",
-      description: "Import official bundles or custom workspace JSON",
-      icon: Import,
-    });
+    subjectItems.push({ href: "/import", activeMatch: "/import", label: "Data Hub", icon: Import });
   }
 
   const learnItems: NavItem[] = [
-    {
-      href: `/learn?workspace=${subject.id}`,
-      activeMatch: "/learn",
-      label: "Practice",
-      shortcut: "Ctrl+3",
-      description: "Solve graded questions organized by category",
-      icon: GraduationCap,
-    },
-    {
-      href: `/notes?workspace=${subject.id}`,
-      activeMatch: "/notes",
-      label: "Notes",
-      shortcut: "Ctrl+6",
-      description: "Study, write and filter reference notes",
-      icon: BookOpen,
-    },
-    {
-      href: "/progress",
-      activeMatch: "/progress",
-      label: "Progress",
-      shortcut: "Ctrl+5",
-      description: "Review streaks, accuracy, activity and badges",
-      icon: BarChart3,
-    },
+    { href: `/learn?workspace=${subject.id}`, activeMatch: "/learn", label: "Practice", icon: GraduationCap },
+    { href: `/notes?workspace=${subject.id}`, activeMatch: "/notes", label: "Notes", icon: BookOpen },
+    { href: "/progress", activeMatch: "/progress", label: "Progress", icon: BarChart3 },
   ];
 
   const groups: NavGroup[] = [];
@@ -126,7 +68,5 @@ export const SETTINGS_NAV: NavItem = {
   href: "/settings",
   activeMatch: "/settings",
   label: "Settings",
-  shortcut: "Ctrl+,",
-  description: "Configure appearance, editor, grading and AI provider",
   icon: Settings,
 };

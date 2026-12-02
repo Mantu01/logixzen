@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertTriangle } from "lucide-react";
+import type { ReactNode } from "react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,6 +12,91 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@logixzen/ui/components/ui/alert-dialog";
+
+interface EngineConfirmDialogProps {
+  isOpen: boolean;
+  onConfirm: () => Promise<void>;
+  onCancel: () => void;
+  isExecuting?: boolean;
+  confirmDisabled?: boolean;
+  tone?: "warning" | "destructive";
+  icon?: ReactNode;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  executingLabel: string;
+  children?: ReactNode;
+}
+
+export function EngineConfirmDialog({
+  isOpen,
+  onConfirm,
+  onCancel,
+  isExecuting = false,
+  confirmDisabled = false,
+  tone = "warning",
+  icon,
+  title,
+  description,
+  confirmLabel,
+  executingLabel,
+  children,
+}: EngineConfirmDialogProps): React.ReactElement {
+  const isDestructive = tone === "destructive";
+  return (
+    <AlertDialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open && !isExecuting) onCancel();
+      }}
+    >
+      <AlertDialogContent className={isDestructive ? "border-destructive/50" : undefined}>
+        <AlertDialogHeader>
+          <div className="flex items-start gap-3 text-left">
+            <span
+              className={
+                isDestructive
+                  ? "flex size-8 shrink-0 items-center justify-center border border-destructive/30 bg-destructive/10 text-destructive"
+                  : "flex size-8 shrink-0 items-center justify-center border border-warning/30 bg-warning/10 text-warning"
+              }
+            >
+              {icon ?? <AlertTriangle className="size-4" />}
+            </span>
+            <div className="flex flex-col gap-1">
+              <AlertDialogTitle>{title}</AlertDialogTitle>
+              <AlertDialogDescription>{description}</AlertDialogDescription>
+            </div>
+          </div>
+        </AlertDialogHeader>
+        {children}
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={onCancel} disabled={isExecuting}>
+            Cancel
+          </AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onClick={(event) => {
+              event.preventDefault();
+              if (!isExecuting && !confirmDisabled) {
+                void onConfirm();
+              }
+            }}
+            disabled={confirmDisabled || isExecuting}
+          >
+            {isExecuting ? (
+              <>
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+                {executingLabel}
+              </>
+            ) : (
+              confirmLabel
+            )}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
 interface ConfirmActionDialogProps {
   engineName: string;
@@ -28,36 +114,15 @@ export function ConfirmActionDialog({
   isExecuting = false,
 }: ConfirmActionDialogProps): React.ReactElement {
   return (
-    <AlertDialog open={isOpen} onOpenChange={(open) => !open && onCancel()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <div className="flex items-start gap-3 text-left">
-            <span className="flex size-8 shrink-0 items-center justify-center border border-warning/30 bg-warning/10 text-warning">
-              <AlertTriangle className="size-4" />
-            </span>
-            <div className="flex flex-col gap-1">
-              <AlertDialogTitle>Uninstall {engineName}?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Uninstalling will stop the engine and unregister it from
-                LogixZen. Any databases and files you created remain intact in
-                the app data directory.
-              </AlertDialogDescription>
-            </div>
-          </div>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel onClick={onCancel} disabled={isExecuting}>
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={() => void onConfirm()}
-            disabled={isExecuting}
-          >
-            {isExecuting ? "Processing..." : "Uninstall Engine"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <EngineConfirmDialog
+      isOpen={isOpen}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      isExecuting={isExecuting}
+      title={`Uninstall ${engineName}?`}
+      description="Uninstalling will stop the engine and unregister it from LogixZen. Any databases and files you created remain intact in the app data directory."
+      confirmLabel="Uninstall Engine"
+      executingLabel="Processing..."
+    />
   );
 }

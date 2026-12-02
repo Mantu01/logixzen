@@ -15,9 +15,5 @@ export default function TopicPage(): React.ReactElement {
 
 function TopicInner(): React.ReactElement {
   const params = useSearchParams();
-  return (
-    <QuestionListContent
-      source={{ kind: "topic", id: params.get("id") ?? "" }}
-    />
-  );
+  return <QuestionListContent topicId={params.get("id") ?? ""} />;
 }

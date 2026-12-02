@@ -1,6 +1,6 @@
 import type { EngineDialect } from "./engines";
 
-export interface SplitResult {
+interface SplitResult {
   statements: string[];
   error?: string;
 }
@@ -161,6 +161,10 @@ function scanQuotedOrCommentEnd(
   if (char === "'" || char === '"') {
     let i = start + 1;
     while (i < len) {
+      if (dialect === "mysql" && char === "'" && text[i] === "\\" && i + 1 < len) {
+        i += 2;
+        continue;
+      }
       if (text[i] === char) {
         if (text[i + 1] === char) {
           i += 2;
@@ -191,6 +195,25 @@ function scanQuotedOrCommentEnd(
     return { end: len, isComment: false };
   }
   return null;
+}
+
+export function stripSqlStringsAndComments(
+  sql: string,
+  dialect: EngineDialect,
+): string {
+  let out = "";
+  let i = 0;
+  while (i < sql.length) {
+    const token = scanQuotedOrCommentEnd(sql, i, dialect);
+    if (token !== null) {
+      out += " ";
+      i = token.end;
+      continue;
+    }
+    out += sql[i];
+    i += 1;
+  }
+  return out;
 }
 
 function splitSqlServerControlStatements(batch: string): string[] {
@@ -372,15 +395,17 @@ function splitStandardStatements(
     }
 
     if (dialect === "sqlite") {
-      const remainingWord = sql.slice(i).toUpperCase();
-      if (/^CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/.test(remainingWord)) {
-        isTriggerStatement = true;
-      }
-      if (isTriggerStatement) {
-        if (/^\bBEGIN\b/.test(remainingWord)) {
-          triggerBlockDepth += 1;
-        } else if (/^\bEND\b/.test(remainingWord)) {
-          triggerBlockDepth = Math.max(0, triggerBlockDepth - 1);
+      const prevCh = i > 0 ? sql[i - 1]! : "";
+      if (!/[A-Za-z0-9_]/.test(prevCh)) {
+        const peek = sql.slice(i, i + 32);
+        if (/^CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(peek)) {
+          isTriggerStatement = true;
+        } else if (isTriggerStatement) {
+          if (/^BEGIN\b/i.test(peek)) {
+            triggerBlockDepth += 1;
+          } else if (/^END\b/i.test(peek)) {
+            triggerBlockDepth = Math.max(0, triggerBlockDepth - 1);
+          }
         }
       }
     }

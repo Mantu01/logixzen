@@ -7,31 +7,30 @@ import {
   ArrowRight,
   CheckCircle2,
   Layers,
+  Play,
   Search,
-  Sparkles,
 } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { TopicRow } from "@logixzen/ui/components/topic-row";
-import { WorkspaceSwitcher } from "@/components/learn/WorkspaceSwitcher";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useWorkspaceParamSync } from "@/hooks/use-workspace-param-sync";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
-import { CategoriesSection } from "@/features/learn/categories";
-import { DEFAULT_WORKSPACE_ID, workspaceCategories } from "@/lib/categories";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@logixzen/ui/components/ui/toggle-group";
+import { DEFAULT_WORKSPACE_ID } from "@/lib/categories";
 import { dialectLabel } from "@/shared/dialect-sql";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { cn } from "@logixzen/ui/lib/utils";
 
-type View = "categories" | "topics";
-
 function LearnContent(): React.ReactElement {
   const searchParams = useSearchParams();
   const workspaceParam = searchParams.get("workspace");
   const allQuestions = usePackStore((state) => state.questions);
-  const allCategories = usePackStore((state) => state.categories);
   const topicsMeta = usePackStore((state) => state.topics);
   const workspaces = usePackStore((state) => state.workspaces);
   const activeWorkspaceId =
@@ -59,16 +58,9 @@ function LearnContent(): React.ReactElement {
       ),
     [allQuestions, questionWorkspace, activeWorkspaceId],
   );
-  const categories = useMemo(
-    () => workspaceCategories(allCategories, activeWorkspaceId),
-    [allCategories, activeWorkspaceId],
-  );
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "unsolved">("all");
-  const [choice, setChoice] = useState<View | null>(null);
-  const view: View =
-    choice ?? (categories.length > 0 ? "categories" : "topics");
 
   const topics = useMemo(() => {
     const map = new Map<
@@ -125,22 +117,15 @@ function LearnContent(): React.ReactElement {
         : null,
     [questions, lastPosition],
   );
-  const scope =
-    view === "categories"
-      ? `${categories.length} categories`
-      : `${topics.length} topics`;
-
+  if (!hydrated) {
+    return <LoadingSpinner />;
+  }
   return (
     <PageShell
       title="Practice"
-      subtitle={
-        hydrated
-          ? `${activeWorkspace?.name ?? "Workspace"} · ${scope} · ${totalSolved}/${questions.length} solved`
-          : undefined
-      }
+      subtitle={`${activeWorkspace?.name ?? "Workspace"} · ${topics.length} topic${topics.length === 1 ? "" : "s"} · ${totalSolved}/${questions.length} solved`}
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <WorkspaceSwitcher />
           <Link
             href="/engines"
             className="flex h-7 items-center gap-1.5 border border-border bg-surface-alt px-2 font-mono text-[10px] uppercase tracking-wider text-muted transition-colors hover:border-primary/50 hover:text-foreground"
@@ -148,23 +133,6 @@ function LearnContent(): React.ReactElement {
             <span className="size-1.5 bg-primary" />
             {dialectLabel(activeDialect)}
           </Link>
-          <div className="flex border border-border">
-            {(["categories", "topics"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setChoice(value)}
-                className={cn(
-                  "h-7 px-2.5 text-[11px] capitalize transition-colors",
-                  view === value
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-dim hover:bg-surface-hover hover:text-foreground",
-                )}
-              >
-                {value}
-              </button>
-            ))}
-          </div>
         </div>
       }
     >
@@ -202,7 +170,7 @@ function LearnContent(): React.ReactElement {
                   {questions.length} challenges
                 </div>
                 <div className="text-[10.5px] text-muted-dim">
-                  {categories.length} custom groups · {topics.length} curated topics
+                  {topics.length} topic{topics.length === 1 ? "" : "s"}
                 </div>
               </div>
             </div>
@@ -215,7 +183,7 @@ function LearnContent(): React.ReactElement {
             <div className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0 max-w-48">
                 <div className="flex items-center gap-1 text-[9.5px] font-semibold uppercase tracking-wider text-primary">
-                  <Sparkles className="size-2.5" />
+                  <Play className="size-2.5" />
                   Resume
                 </div>
                 <div className="mt-0.5 truncate text-[12px] font-medium text-foreground">
@@ -233,46 +201,42 @@ function LearnContent(): React.ReactElement {
             </div>
           ) : (
             <div className="flex items-center px-4 py-3 text-[11px] text-muted-dim">
-              Pick a {view === "categories" ? "category" : "topic"} to practice
+              Pick a topic to practice
             </div>
           )}
         </div>
 
-        {view === "categories" ? (
-          <CategoriesSection />
-        ) : (
-          <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+              <div className="relative w-full sm:w-64">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-dim" />
                 <Input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search topics"
                   aria-label="Search topics"
-                  className="h-8 w-full pl-8 sm:w-64"
+                  className="h-8 w-full pl-8"
                 />
               </div>
-              <div className="flex border border-border">
-                {(["all", "unsolved"] as const).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setFilter(value)}
-                    className={cn(
-                      "h-8 px-3 text-[11.5px] capitalize transition-colors",
-                      filter === value
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-dim hover:bg-surface-hover hover:text-foreground",
-                    )}
-                  >
-                    {value}
-                  </button>
-                ))}
-              </div>
+              <ToggleGroup
+                type="single"
+                value={filter}
+                onValueChange={(value) => {
+                  if (value === "all" || value === "unsolved") {
+                    setFilter(value);
+                  }
+                }}
+              >
+                <ToggleGroupItem value="all" className="h-8 px-3 text-[11.5px]">
+                  All
+                </ToggleGroupItem>
+                <ToggleGroupItem value="unsolved" className="h-8 px-3 text-[11.5px]">
+                  Unsolved
+                </ToggleGroupItem>
+              </ToggleGroup>
             </div>
 
-            {visible.length === 0 && hydrated ? (
+            {visible.length === 0 ? (
               <p className="border border-border bg-surface px-4 py-10 text-center text-[12.5px] text-muted-dim">
                 {questions.length === 0
                   ? "No questions installed yet."
@@ -289,26 +253,25 @@ function LearnContent(): React.ReactElement {
                   </>
                 ) : null}
               </p>
-            ) : null}
-
-            <div className="divide-y divide-border border border-border bg-surface">
-              {visible.map((topic, index) => (
-                <TopicRow
-                  key={topic.id}
-                  href={`/learn/topic?id=${topic.id}`}
-                  index={index}
-                  title={topic.title}
-                  description={topic.description}
-                  solved={topic.solved}
-                  total={topic.total}
-                  easy={topic.difficulties.get("easy") ?? 0}
-                  medium={topic.difficulties.get("medium") ?? 0}
-                  hard={topic.difficulties.get("hard") ?? 0}
-                />
-              ))}
-            </div>
-          </div>
-        )}
+            ) : (
+              <div className="divide-y divide-border border border-border bg-surface">
+                {visible.map((topic, index) => (
+                  <TopicRow
+                    key={topic.id}
+                    href={`/learn/topic?id=${topic.id}`}
+                    index={index}
+                    title={topic.title}
+                    description={topic.description}
+                    solved={topic.solved}
+                    total={topic.total}
+                    easy={topic.difficulties.get("easy") ?? 0}
+                    medium={topic.difficulties.get("medium") ?? 0}
+                    hard={topic.difficulties.get("hard") ?? 0}
+                  />
+                ))}
+              </div>
+            )}
+        </div>
       </div>
     </PageShell>
   );

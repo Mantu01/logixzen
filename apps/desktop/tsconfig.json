@@ -20,7 +20,8 @@
     ],
     "paths": {
       "@/*": ["./src/*"],
-      "@logixzen/ui/*": ["../../packages/ui/src/*"]
+      "@logixzen/ui/*": ["../../packages/ui/src/*"],
+      "@logixzen/ai-addon/*": ["../../packages/ai-addon/src/*"]
     }
   },
   "include": [

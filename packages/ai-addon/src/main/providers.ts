@@ -1,29 +1,20 @@
-import type {
-  AddonMainHost,
-  AgentMessage,
-  AgentToolCall,
-  AgentToolDefinition,
-  AiModelProfile,
-  ChatTurnRequest,
-  ChatTurnResponse,
+import {
+  DEFAULT_SYSTEM_PROMPT,
+  isLocalEndpoint,
+  type AddonMainHost,
+  type AgentMessage,
+  type AgentToolCall,
+  type AgentToolDefinition,
+  type AiModelProfile,
+  type ChatTurnRequest,
+  type ChatTurnResponse,
 } from "../shared/types";
 
 type WireFormat = "openai" | "anthropic";
 
-const SYSTEM_PROMPT = [
-  "You are a concise SQL workbench assistant inside LogixZen.",
-  "Always respect the active SQL dialect shown in Context.",
-  "Call read-only context tools only for schema, SQL, errors, or notes you have not read yet.",
-  "Never invent table names, column names, or error details. Give direct SQL fixes and clear explanations.",
-].join(" ");
-
 const MAX_TURNS = 12;
 const MAX_MESSAGE_CHARS = 8192;
 const DEFAULT_MAX_TOKENS = 1024;
-
-function isLocalHost(host: string): boolean {
-  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
-}
 
 function parseBaseUrl(raw: string): URL {
   let parsed: URL;
@@ -33,32 +24,24 @@ function parseBaseUrl(raw: string): URL {
     throw new Error(`Invalid Base URL "${raw}".`);
   }
   if (parsed.protocol === "https:") return parsed;
-  if (parsed.protocol === "http:" && isLocalHost(parsed.hostname.toLowerCase())) {
-    return parsed;
-  }
+  if (parsed.protocol === "http:" && isLocalEndpoint(raw)) return parsed;
   throw new Error(
     "Base URL must use https:// or http:// on localhost only.",
   );
 }
 
-export function wireFormatFor(baseUrl: string): WireFormat {
+function wireFormatFor(baseUrl: string): WireFormat {
   try {
     const parsed = new URL(baseUrl.trim());
     const path = parsed.pathname.toLowerCase().replace(/\/+$/, "");
-    if (parsed.hostname.toLowerCase().includes("anthropic.com")) {
+    if (
+      parsed.hostname.toLowerCase().includes("anthropic.com") ||
+      path.endsWith("/messages")
+    ) {
       return "anthropic";
     }
-    if (path.endsWith("/messages")) return "anthropic";
   } catch {}
   return "openai";
-}
-
-export function isLocalEndpoint(baseUrl: string): boolean {
-  try {
-    return isLocalHost(new URL(baseUrl.trim()).hostname.toLowerCase());
-  } catch {
-    return false;
-  }
 }
 
 export function resolveEndpoint(profile: AiModelProfile): {
@@ -68,21 +51,13 @@ export function resolveEndpoint(profile: AiModelProfile): {
   const parsed = parseBaseUrl(profile.baseUrl);
   const trimmed = parsed.pathname.replace(/\/+$/, "");
   const format = wireFormatFor(profile.baseUrl);
-  if (format === "anthropic") {
-    parsed.pathname =
-      trimmed.length === 0
-        ? "/v1/messages"
-        : trimmed.endsWith("/messages")
-          ? trimmed
-          : `${trimmed}/messages`;
-  } else {
-    parsed.pathname =
-      trimmed.length === 0
-        ? "/v1/chat/completions"
-        : trimmed.endsWith("/chat/completions")
-          ? trimmed
-          : `${trimmed}/chat/completions`;
-  }
+  const suffix = format === "anthropic" ? "/messages" : "/chat/completions";
+  parsed.pathname =
+    trimmed.length === 0
+      ? `/v1${suffix}`
+      : trimmed.endsWith(suffix)
+        ? trimmed
+        : `${trimmed}${suffix}`;
   parsed.search = "";
   parsed.hash = "";
   return { url: parsed.toString(), format };
@@ -139,8 +114,11 @@ function toAnthropicTools(tools: AgentToolDefinition[]): unknown[] {
   }));
 }
 
-function toOpenAiMessages(messages: AgentMessage[]): unknown[] {
-  const out: unknown[] = [{ role: "system", content: SYSTEM_PROMPT }];
+function toOpenAiMessages(
+  messages: AgentMessage[],
+  systemPrompt: string,
+): unknown[] {
+  const out: unknown[] = [{ role: "system", content: systemPrompt }];
   for (const msg of messages) {
     if (msg.role === "tool") {
       out.push({
@@ -225,7 +203,7 @@ function authHeaders(
 
 function requireKey(profile: AiModelProfile, apiKey: string | null): void {
   if (apiKey === null && !isLocalEndpoint(profile.baseUrl)) {
-    throw new Error("Add an API key for this model in Settings.");
+    throw new Error("Add an API key for this provider in Settings.");
   }
 }
 
@@ -265,11 +243,39 @@ export async function testConnection(
   }
 }
 
+async function postChatRequest(
+  host: AddonMainHost,
+  url: string,
+  format: WireFormat,
+  apiKey: string | null,
+  body: Record<string, unknown>,
+  useTools: boolean,
+): Promise<{ ok: true; data: unknown } | { ok: false; fallback: ChatTurnResponse }> {
+  const response = await host.net.fetch(url, {
+    method: "POST",
+    headers: authHeaders(format, apiKey),
+    body: JSON.stringify(body),
+  });
+  if (response.ok) {
+    return { ok: true, data: await response.json() };
+  }
+  const message = parseErrorMessage(await response.text(), response.status);
+  if (
+    response.status === 400 &&
+    useTools &&
+    /tool|function|choice|unsupported|schema/i.test(message)
+  ) {
+    return { ok: false, fallback: { type: "tools_unsupported", error: message } };
+  }
+  throw new Error(message);
+}
+
 export async function runChatTurn(
   host: AddonMainHost,
   profile: AiModelProfile,
   request: ChatTurnRequest,
   apiKey: string | null,
+  systemPrompt?: string,
 ): Promise<ChatTurnResponse> {
   if (profile.model.trim().length === 0) {
     throw new Error("Add a model ID in Settings.");
@@ -280,43 +286,35 @@ export async function runChatTurn(
     DEFAULT_MAX_TOKENS,
     Math.max(64, request.maxTokens ?? DEFAULT_MAX_TOKENS),
   );
+  const resolvedPrompt =
+    typeof systemPrompt === "string" && systemPrompt.trim().length > 0
+      ? systemPrompt.trim()
+      : DEFAULT_SYSTEM_PROMPT;
   const messages = normalizeMessages(request.contextHeader, request.messages);
+  const includeTools = request.useTools && request.tools.length > 0;
 
   if (format === "anthropic") {
     const body: Record<string, unknown> = {
       model: profile.model,
       max_tokens: maxTokens,
-      system: SYSTEM_PROMPT,
+      system: resolvedPrompt,
       messages: toAnthropicMessages(messages),
+      ...(includeTools ? { tools: toAnthropicTools(request.tools) } : {}),
     };
-    if (request.useTools && request.tools.length > 0) {
-      body.tools = toAnthropicTools(request.tools);
-    }
+    const res = await postChatRequest(host, url, format, apiKey, body, request.useTools);
+    if (!res.ok) return res.fallback;
 
-    const response = await host.net.fetch(url, {
-      method: "POST",
-      headers: authHeaders("anthropic", apiKey),
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      const message = parseErrorMessage(await response.text(), response.status);
-      if (response.status === 400 && request.useTools && /tool|schema/i.test(message)) {
-        return { type: "tools_unsupported", error: message };
-      }
-      throw new Error(message);
-    }
-
-    const data = (await response.json()) as {
-      content?: Array<{
-        type: string;
-        text?: string;
-        id?: string;
-        name?: string;
-        input?: unknown;
-      }>;
-    };
-    const blocks = data.content ?? [];
+    const blocks = (
+      (res.data as {
+        content?: Array<{
+          type: string;
+          text?: string;
+          id?: string;
+          name?: string;
+          input?: unknown;
+        }>;
+      }).content ?? []
+    );
     const text = blocks
       .filter((block) => block.type === "text" && typeof block.text === "string")
       .map((block) => block.text!)
@@ -329,51 +327,35 @@ export async function runChatTurn(
         name: block.name!,
         argumentsJson: JSON.stringify(block.input ?? {}),
       }));
-
-    if (calls.length > 0) return { type: "tool_calls", text, calls };
-    return { type: "final", text: text || "(Empty response)" };
+    return calls.length > 0
+      ? { type: "tool_calls", text, calls }
+      : { type: "final", text: text || "(Empty response)" };
   }
 
   const body: Record<string, unknown> = {
     model: profile.model,
     max_tokens: maxTokens,
-    messages: toOpenAiMessages(messages),
+    messages: toOpenAiMessages(messages, resolvedPrompt),
+    ...(includeTools
+      ? { tools: toOpenAiTools(request.tools), tool_choice: "auto" }
+      : {}),
   };
-  if (request.useTools && request.tools.length > 0) {
-    body.tools = toOpenAiTools(request.tools);
-    body.tool_choice = "auto";
-  }
+  const res = await postChatRequest(host, url, format, apiKey, body, request.useTools);
+  if (!res.ok) return res.fallback;
 
-  const response = await host.net.fetch(url, {
-    method: "POST",
-    headers: authHeaders("openai", apiKey),
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    const message = parseErrorMessage(await response.text(), response.status);
-    if (
-      response.status === 400 &&
-      request.useTools &&
-      /tool|function|choice|unsupported|schema/i.test(message)
-    ) {
-      return { type: "tools_unsupported", error: message };
+  const message = (
+    res.data as {
+      choices?: Array<{
+        message?: {
+          content?: string | null;
+          tool_calls?: Array<{
+            id?: string;
+            function?: { name?: string; arguments?: string };
+          }>;
+        };
+      }>;
     }
-    throw new Error(message);
-  }
-
-  const data = (await response.json()) as {
-    choices?: Array<{
-      message?: {
-        content?: string | null;
-        tool_calls?: Array<{
-          id?: string;
-          function?: { name?: string; arguments?: string };
-        }>;
-      };
-    }>;
-  };
-  const message = data.choices?.[0]?.message;
+  ).choices?.[0]?.message;
   const text = (message?.content ?? "").trim();
   const calls: AgentToolCall[] = (message?.tool_calls ?? [])
     .filter((call) => typeof call.function?.name === "string")
@@ -382,7 +364,7 @@ export async function runChatTurn(
       name: call.function!.name!,
       argumentsJson: call.function?.arguments ?? "{}",
     }));
-
-  if (calls.length > 0) return { type: "tool_calls", text, calls };
-  return { type: "final", text: text || "(Empty response)" };
+  return calls.length > 0
+    ? { type: "tool_calls", text, calls }
+    : { type: "final", text: text || "(Empty response)" };
 }

@@ -10,7 +10,7 @@ const TRUSTED_ADDON_PUBLIC_KEYS: readonly string[] = [
   ].join("\n"),
 ];
 
-export function sha256Hex(buffer: Buffer): string {
+function sha256Hex(buffer: Buffer): string {
   return createHash("sha256").update(buffer).digest("hex");
 }
 

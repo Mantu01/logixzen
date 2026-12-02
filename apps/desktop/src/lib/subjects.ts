@@ -18,7 +18,7 @@ interface SubjectFeatureFlags {
   progress: boolean;
 }
 
-export interface SubjectDefinition {
+interface SubjectDefinition {
   id: SubjectId;
   label: string;
   shortLabel: string;

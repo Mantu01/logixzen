@@ -1,17 +1,17 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { nativeStorage } from "@/lib/native-storage";
 
-export interface Snippet {
+interface Snippet {
   id: string;
   title: string;
   sql: string;
   createdAt: number;
-  updatedAt: number;
 }
 
 interface SnippetsState {
   snippets: Snippet[];
-  addSnippet: (input: { id?: string; title: string; sql: string }) => void;
+  addSnippet: (input: { id: string; title: string; sql: string }) => void;
   removeSnippet: (id: string) => void;
 }
 
@@ -20,13 +20,11 @@ export const useSnippetsStore = create<SnippetsState>()(
     (set) => ({
       snippets: [],
       addSnippet: (input) => {
-        const now = Date.now();
         const snippet: Snippet = {
-          id: input.id ?? `snippet-${now}`,
+          id: input.id,
           title: input.title,
           sql: input.sql,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: Date.now(),
         };
         set((state) => ({ snippets: [snippet, ...state.snippets] }));
       },
@@ -35,6 +33,9 @@ export const useSnippetsStore = create<SnippetsState>()(
           snippets: state.snippets.filter((snippet) => snippet.id !== id),
         })),
     }),
-    { name: "logixzen_snippets" },
+    {
+      name: "logixzen_snippets",
+      storage: createJSONStorage(() => nativeStorage),
+    },
   ),
 );

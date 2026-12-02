@@ -1,3 +1,6 @@
+import { exportToCsv, exportToJson } from "@logixzen/shared/utils";
+import type { SqlResult } from "@/shared/desktop-api";
+
 function fallbackDownload(defaultPath: string, content: string): boolean {
   if (typeof document === "undefined") return false;
   const fileName = defaultPath.split(/[\\/]/).pop() || "query.sql";
@@ -35,4 +38,24 @@ export async function saveTextFile(
 ): Promise<boolean> {
   const savedPath = await saveTextFileAs(defaultPath, content, filters);
   return savedPath !== null;
+}
+
+type ExportableResult = Pick<SqlResult, "columns" | "rows">;
+
+export function exportResultHandlers(filePrefix: string) {
+  return {
+    onCopy: (item: ExportableResult) => {
+      void navigator.clipboard.writeText(exportToCsv(item));
+    },
+    onExportCsv: (item: ExportableResult) => {
+      void saveTextFile(`${filePrefix}.csv`, exportToCsv(item), [
+        { name: "CSV", extensions: ["csv"] },
+      ]);
+    },
+    onExportJson: (item: ExportableResult) => {
+      void saveTextFile(`${filePrefix}.json`, exportToJson(item), [
+        { name: "JSON", extensions: ["json"] },
+      ]);
+    },
+  };
 }

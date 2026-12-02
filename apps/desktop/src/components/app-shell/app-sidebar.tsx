@@ -99,12 +99,11 @@ export function AppSidebar(): React.ReactElement {
   useEffect(() => {
     const sync = (): void => {
       const stored = window.localStorage.getItem(STORAGE_KEY);
-      if (
-        stored === "true" ||
-        (stored === null && window.innerWidth < COMPACT_BREAKPOINT)
-      ) {
-        setCollapsed(true);
+      if (stored !== null) {
+        setCollapsed(stored === "true");
+        return;
       }
+      setCollapsed(window.innerWidth < COMPACT_BREAKPOINT);
     };
     sync();
     window.addEventListener("resize", sync);

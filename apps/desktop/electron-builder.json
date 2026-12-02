@@ -11,20 +11,18 @@
   "files": [
     "dist-electron/**/*",
     "out/**/*",
+    "logo.png",
     "package.json",
     "!node_modules/**/*",
     "!**/node_modules/**/*",
-    "!addons/**",
-    "!drivers/**",
-    "!**/*.lzxaddon",
     "!**/*.map",
-    "!**/test*/**",
-    "!**/docs/**"
+    "!**/*.tsbuildinfo"
   ],
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
-    "deleteAppDataOnUninstall": false
+    "deleteAppDataOnUninstall": false,
+    "differentialPackage": false
   },
   "win": {
     "icon": "logo.png",

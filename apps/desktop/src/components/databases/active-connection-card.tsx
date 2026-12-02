@@ -11,8 +11,8 @@ import type {
 import { dialectLabel } from "@/shared/dialect-sql";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Panel } from "@logixzen/ui/components/panel";
-import { StatusChip, type StatusTone } from "@logixzen/ui/components/ui/status-chip";
-import { statusLabel } from "@/lib/engine-status";
+import { StatusChip } from "@logixzen/ui/components/ui/status-chip";
+import { engineTarget, statusLabel, statusTone } from "@/lib/engine-status";
 import {
   Tooltip,
   TooltipContent,
@@ -29,12 +29,6 @@ interface ActiveConnectionCardProps {
   isBusy?: boolean;
 }
 
-function statusTone(status: InstallationRecord["status"]): StatusTone {
-  if (status === "ready") return "success";
-  if (status === "needs-repair" || status === "failed") return "warning";
-  return "neutral";
-}
-
 export function ActiveConnectionCard({
   activeOptionId,
   activeDatabase,
@@ -46,10 +40,7 @@ export function ActiveConnectionCard({
   const [testing, setTesting] = useState(false);
 
   const status = activeRecord?.status ?? "not-installed";
-  const targetValue =
-    activeRecord?.port !== undefined
-      ? `127.0.0.1:${activeRecord.port}`
-      : (activeRecord?.dataLocation ?? "—");
+  const targetValue = engineTarget(activeRecord);
 
   const handleTest = async (): Promise<void> => {
     if (!activeOptionId) return;

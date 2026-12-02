@@ -27,6 +27,7 @@ import { deleteSecret } from "../secrets";
 import {
   loadInstallState,
   mutateInstallState,
+  reconcileActiveStatuses,
   updateInstallation,
   updateInstallationStatus,
 } from "../state/store";
@@ -120,44 +121,27 @@ async function recordReady(optionId: EngineOptionId): Promise<void> {
       checkedAt: now,
       detail: "Engine connection verified.",
     },
-    resources: existing?.resources ?? {},
   });
   await mutateInstallState((state) => {
-    state.activeOptionId = optionId;
-    for (const inst of state.installations) {
-      if (inst.optionId === optionId) {
-        inst.status = "ready";
-      } else if (
-        inst.status === "ready" ||
-        inst.status === "installed" ||
-        inst.status === "activating" ||
-        inst.status === "verifying"
-      ) {
-        inst.status = "stopped";
-      }
-    }
+    reconcileActiveStatuses(state, optionId, true);
   });
 }
 
 const DETECT_STAGE: CreateStageSpec = {
   id: "detect",
   label: "Checking environment",
-  weight: 1,
 };
 const START_STAGE: CreateStageSpec = {
   id: "initialize",
   label: "Starting engine",
-  weight: 2,
 };
 const VERIFY_STAGE: CreateStageSpec = {
   id: "verify",
   label: "Verifying connection",
-  weight: 1,
 };
 const FINISH_STAGE: CreateStageSpec = {
   id: "finish",
   label: "Environment ready",
-  weight: 1,
 };
 
 function installStages(optionId: EngineOptionId): CreateStageSpec[] {
@@ -165,7 +149,7 @@ function installStages(optionId: EngineOptionId): CreateStageSpec[] {
   if (entry.method === "driver") {
     return [
       DETECT_STAGE,
-      { id: "driver", label: "Downloading SQLite runtime", weight: 4 },
+      { id: "driver", label: "Downloading SQLite runtime" },
       VERIFY_STAGE,
       FINISH_STAGE,
     ];
@@ -173,21 +157,18 @@ function installStages(optionId: EngineOptionId): CreateStageSpec[] {
   const download: CreateStageSpec = {
     id: "download",
     label: "Downloading package",
-    weight: 4,
   };
   const integrity: CreateStageSpec = {
     id: "verify-package",
     label: "Verifying package",
-    weight: 1,
   };
   const extract: CreateStageSpec =
     entry.id === "sqlserver"
-      ? { id: "package", label: "Installing system package", weight: 3 }
-      : { id: "extract", label: "Unpacking package", weight: 2 };
+      ? { id: "package", label: "Installing system package" }
+      : { id: "extract", label: "Unpacking package" };
   const driver: CreateStageSpec = {
     id: "driver",
     label: "Installing database driver",
-    weight: 2,
   };
   return [
     DETECT_STAGE,
@@ -281,15 +262,15 @@ function stagesForKind(
     case "activate":
       return installStages(optionId);
     case "switch":
-      return [{ id: "switch", label: "Switching active engine", weight: 1 }];
+      return [{ id: "switch", label: "Switching active engine" }];
     case "verify":
-      return [{ id: "verify", label: "Testing connection", weight: 1 }];
+      return [{ id: "verify", label: "Testing connection" }];
     case "repair":
-      return [{ id: "repair", label: "Repairing engine", weight: 2 }];
+      return [{ id: "repair", label: "Repairing engine" }];
     case "uninstall":
-      return [{ id: "uninstall", label: "Removing engine", weight: 2 }];
+      return [{ id: "uninstall", label: "Removing engine" }];
     default:
-      return [{ id: "task", label: "Working", weight: 1 }];
+      return [{ id: "task", label: "Working" }];
   }
 }
 
@@ -331,8 +312,6 @@ function sumDistinctPaths(paths: Array<string | undefined>): number {
   }
   return roots.reduce((total, target) => total + bytesAt(target), 0);
 }
-
-const cachedUsage = new Map<EngineOptionId, EngineStorageUsage>();
 
 async function measureActiveDatabaseBytes(
   optionId: EngineOptionId,
@@ -378,9 +357,20 @@ async function measureActiveDatabaseBytes(
 }
 
 class SetupService {
+  private opTail: Promise<unknown> = Promise.resolve();
+
+  private withOperationLock<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.opTail.then(task, task);
+    this.opTail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   public async getSnapshot(): Promise<BridgeResult<PlatformSnapshot>> {
     try {
-      return { ok: true, data: currentSnapshot() };
+      return { ok: true, data: await currentSnapshot() };
     } catch (error) {
       return failureResult(
         "unknown",
@@ -391,7 +381,7 @@ class SetupService {
 
   public async refreshStatus(): Promise<BridgeResult<PlatformSnapshot>> {
     try {
-      return { ok: true, data: refreshSnapshot() };
+      return { ok: true, data: await refreshSnapshot() };
     } catch (error) {
       return failureResult(
         "unknown",
@@ -405,7 +395,7 @@ class SetupService {
   }
 
   public async getCompatibility(): Promise<BridgeResult<EngineOffer[]>> {
-    return { ok: true, data: resolveEngineOffers(currentSnapshot()) };
+    return { ok: true, data: resolveEngineOffers(await currentSnapshot()) };
   }
 
   public async getInstallations(): Promise<BridgeResult<InstallationRecord[]>> {
@@ -418,74 +408,76 @@ class SetupService {
     return { ok: true, data: loaded.state.activeOptionId ?? null };
   }
 
-  public async verifyConnection(
+  public verifyConnection(
     optionId: EngineOptionId,
   ): Promise<BridgeResult<VerificationResult>> {
-    const loaded = await loadInstallState();
-    const record = loaded.state.installations.find(
-      (item) => item.optionId === optionId,
-    );
-    if (record === undefined) {
-      return failureResult(
-        "prerequisite",
-        "Engine is not installed. Install it first.",
-        ["choose-different-engine"],
+    return this.withOperationLock(async () => {
+      const loaded = await loadInstallState();
+      const record = loaded.state.installations.find(
+        (item) => item.optionId === optionId,
       );
-    }
+      if (record === undefined) {
+        return failureResult(
+          "prerequisite",
+          "Engine is not installed. Install it first.",
+          ["choose-different-engine"],
+        );
+      }
 
-    const checkedAt = new Date().toISOString();
-    const previousOptionId = engineService.activeEngineId();
+      const checkedAt = new Date().toISOString();
+      const previousOptionId = engineService.activeEngineId();
 
-    try {
-      await engineService.select(optionId);
-      const result = await engineService.runSql("SELECT 1 AS ok;");
-      const ok =
-        result[0]?.error === undefined && (result[0]?.rows.length ?? 0) > 0;
-      const verification: VerificationResult = {
-        ok,
-        checkedAt,
-        detail: ok
-          ? "Engine connection verified."
-          : (result[0]?.error ?? "Engine health check failed."),
-      };
-      await updateInstallationStatus(
-        optionId,
-        ok ? "ready" : "needs-repair",
-        verification,
-      );
-      if (ok && previousOptionId === null) {
-        await mutateInstallState((state) => {
-          state.activeOptionId = optionId;
-          for (const inst of state.installations) {
-            if (inst.optionId !== optionId && inst.status === "ready") {
-              inst.status = "stopped";
+      try {
+        await engineService.select(optionId);
+        const result = await engineService.runSql("SELECT 1 AS ok;");
+        const ok =
+          result[0]?.error === undefined && (result[0]?.rows.length ?? 0) > 0;
+        const verification: VerificationResult = {
+          ok,
+          checkedAt,
+          detail: ok
+            ? "Engine connection verified."
+            : (result[0]?.error ?? "Engine health check failed."),
+        };
+        await updateInstallationStatus(
+          optionId,
+          ok ? "ready" : "needs-repair",
+          verification,
+        );
+        if (ok && previousOptionId === null) {
+          await mutateInstallState((state) => {
+            state.activeOptionId = optionId;
+            for (const inst of state.installations) {
+              if (inst.optionId !== optionId && inst.status === "ready") {
+                inst.status = "stopped";
+              }
             }
-          }
-        });
+          });
+        }
+        if (previousOptionId !== null && previousOptionId !== optionId) {
+          try {
+            await engineService.select(previousOptionId);
+            if (ok) {
+              await updateInstallationStatus(optionId, "stopped");
+            }
+          } catch {}
+        }
+        return { ok: true, data: verification };
+      } catch (error) {
+        const verification: VerificationResult = {
+          ok: false,
+          checkedAt,
+          detail: errorMessage(error),
+        };
+        await updateInstallationStatus(optionId, "needs-repair", verification);
+        if (previousOptionId !== null && previousOptionId !== optionId) {
+          try {
+            await engineService.select(previousOptionId);
+          } catch {}
+        }
+        return { ok: true, data: verification };
       }
-      if (previousOptionId !== null && previousOptionId !== optionId) {
-        try {
-          await engineService.select(previousOptionId);
-          if (ok) {
-            await updateInstallationStatus(optionId, "stopped");
-          }
-        } catch {}
-      }
-      return { ok: true, data: verification };
-    } catch (error) {
-      const verification: VerificationResult = {
-        ok: false,
-        checkedAt,
-        detail: errorMessage(error),
-      };
-      await updateInstallationStatus(optionId, "needs-repair", verification);
-      if (previousOptionId !== null && previousOptionId !== optionId) {
-        try {
-          await engineService.select(previousOptionId);
-        } catch {}
-      }
-      return { ok: true, data: verification };
-    }
+    });
   }
 
   public async startJob(request: StartJobRequest): Promise<BridgeResult<Job>> {
@@ -533,19 +525,7 @@ class SetupService {
       await engineService.select(optionId);
       await updateInstallationStatus(optionId, "ready");
       await mutateInstallState((state) => {
-        state.activeOptionId = optionId;
-        for (const inst of state.installations) {
-          if (inst.optionId === optionId) {
-            inst.status = "ready";
-          } else if (
-            inst.status === "ready" ||
-            inst.status === "installed" ||
-            inst.status === "activating" ||
-            inst.status === "verifying"
-          ) {
-            inst.status = "stopped";
-          }
-        }
+        reconcileActiveStatuses(state, optionId, true);
       });
       return;
     }
@@ -580,34 +560,63 @@ class SetupService {
     if (request.kind === "uninstall") {
       jobManager.setStage(record, 0);
       context.updateProgress({ determinate: false }, "Removing engine");
-      if (engineService.activeEngineId() === optionId) {
-        await engineService.detach();
-      }
-      await uninstallDriverAddonIfPresent(optionId);
-      await engineService.removePack(optionId);
-      let promotedId: EngineOptionId | undefined;
-      await mutateInstallState((state) => {
-        state.installations = state.installations.filter(
-          (item) => item.optionId !== optionId,
-        );
-        if (state.activeOptionId === optionId) {
-          const next = state.installations[0];
-          state.activeOptionId = next?.optionId;
-          promotedId = next?.optionId;
-          if (next !== undefined && next.status === "stopped") {
-            next.status = "ready";
-          }
-        }
-      });
-      if (promotedId !== undefined) {
-        try {
-          await engineService.select(promotedId);
-        } catch {}
-      }
+      await this.withOperationLock(() =>
+        this.removeInstallationAndPromote(optionId, "pack"),
+      );
       return;
     }
 
     throw new Error(`"${request.kind}" is not available for this engine.`);
+  }
+
+  private async removeInstallationAndPromote(
+    optionId: EngineOptionId,
+    scope: "pack" | "data",
+  ): Promise<void> {
+    if (engineService.activeEngineId() === optionId) {
+      await engineService.detach();
+    }
+    if (scope === "data") {
+      const loaded = await loadInstallState();
+      const record = loaded.state.installations.find(
+        (item) => item.optionId === optionId,
+      );
+      if (record?.secretRef !== undefined) {
+        try {
+          deleteSecret(record.secretRef);
+        } catch {}
+      }
+      if (optionId === "sqlite") {
+        const dbDir = sqliteDatabasesDir();
+        if (existsSync(dbDir)) {
+          rmSync(dbDir, { recursive: true, force: true });
+        }
+      }
+      await engineService.removeInstance(optionId);
+      await uninstallDriverAddonIfPresent(optionId);
+    } else {
+      await uninstallDriverAddonIfPresent(optionId);
+      await engineService.removePack(optionId);
+    }
+    let promotedId: EngineOptionId | undefined;
+    await mutateInstallState((state) => {
+      state.installations = state.installations.filter(
+        (item) => item.optionId !== optionId,
+      );
+      if (state.activeOptionId === optionId) {
+        const next = state.installations[0];
+        state.activeOptionId = next?.optionId;
+        promotedId = next?.optionId;
+        if (next !== undefined && next.status === "stopped") {
+          next.status = "ready";
+        }
+      }
+    });
+    if (promotedId !== undefined) {
+      try {
+        await engineService.select(promotedId);
+      } catch {}
+    }
   }
 
   private async installNative(
@@ -693,99 +702,52 @@ class SetupService {
     context.updateProgress({ determinate: false }, "Setup complete");
   }
 
-  public async cancelJob(jobId: string): Promise<BridgeResult<Job>> {
-    const job = jobManager.cancelJob(jobId);
-    if (job === null) {
-      return failureResult("prerequisite", "The task is no longer running.");
-    }
-    return { ok: true, data: job };
+  private jobResult(job: Job | null, cause: string): BridgeResult<Job> {
+    return job === null
+      ? failureResult("prerequisite", cause)
+      : { ok: true, data: job };
   }
 
-  public async resumeJob(jobId: string): Promise<BridgeResult<Job>> {
-    const job = jobManager.resumeJob(jobId);
-    if (job === null) {
-      return failureResult("prerequisite", "The task is not waiting.");
-    }
-    return { ok: true, data: job };
+  public async cancelJob(jobId: string): Promise<BridgeResult<Job>> {
+    return this.jobResult(
+      jobManager.cancelJob(jobId),
+      "The task is no longer running.",
+    );
   }
 
   public async cleanupJob(jobId: string): Promise<BridgeResult<Job>> {
-    const job = await jobManager.cleanupJob(jobId);
-    if (job === null) {
-      return failureResult("prerequisite", "The task was not found.");
-    }
-    return { ok: true, data: job };
+    return this.jobResult(
+      await jobManager.cleanupJob(jobId),
+      "The task was not found.",
+    );
   }
 
   public async checkWaitingJob(jobId: string): Promise<BridgeResult<Job>> {
-    const job = jobManager.getJob(jobId);
-    if (job === null) {
-      return failureResult("prerequisite", "The task was not found.");
-    }
-    if (job.state === "waiting-for-user") {
-      jobManager.resumeJob(jobId);
-    }
-    return { ok: true, data: job };
+    return this.jobResult(
+      jobManager.getJob(jobId),
+      "The task was not found.",
+    );
   }
 
   public async confirmIrreversible(
     jobId: string,
     proceed: boolean,
   ): Promise<BridgeResult<Job>> {
-    const job = jobManager.confirmIrreversible(jobId, proceed);
-    if (job === null) {
-      return failureResult("prerequisite", "The task was not found.");
-    }
-    return { ok: true, data: job };
+    return this.jobResult(
+      jobManager.confirmIrreversible(jobId, proceed),
+      "The task was not found.",
+    );
   }
 
   public async getJob(jobId: string): Promise<BridgeResult<Job | null>> {
     return { ok: true, data: jobManager.getJob(jobId) };
   }
 
-  public async removeData(
-    optionId: EngineOptionId,
-  ): Promise<BridgeResult<void>> {
-    if (engineService.activeEngineId() === optionId) {
-      await engineService.detach();
-    }
-    const loaded = await loadInstallState();
-    const record = loaded.state.installations.find(
-      (item) => item.optionId === optionId,
-    );
-    if (record?.secretRef !== undefined) {
-      try {
-        deleteSecret(record.secretRef);
-      } catch {}
-    }
-    if (optionId === "sqlite") {
-      const dbDir = sqliteDatabasesDir();
-      if (existsSync(dbDir)) {
-        rmSync(dbDir, { recursive: true, force: true });
-      }
-    }
-    await engineService.removeInstance(optionId);
-    await uninstallDriverAddonIfPresent(optionId);
-    let promotedId: EngineOptionId | undefined;
-    await mutateInstallState((state) => {
-      state.installations = state.installations.filter(
-        (item) => item.optionId !== optionId,
-      );
-      if (state.activeOptionId === optionId) {
-        const next = state.installations[0];
-        state.activeOptionId = next?.optionId;
-        promotedId = next?.optionId;
-        if (next !== undefined && next.status === "stopped") {
-          next.status = "ready";
-        }
-      }
+  public removeData(optionId: EngineOptionId): Promise<BridgeResult<void>> {
+    return this.withOperationLock(async () => {
+      await this.removeInstallationAndPromote(optionId, "data");
+      return { ok: true, data: undefined };
     });
-    if (promotedId !== undefined) {
-      try {
-        await engineService.select(promotedId);
-      } catch {}
-    }
-    return { ok: true, data: undefined };
   }
 
   public async getStorageUsage(): Promise<
@@ -803,12 +765,10 @@ class SetupService {
           getInstanceDir("sqlite"),
           record.dataLocation,
         ]);
-        const entryUsage: EngineStorageUsage = {
+        usage.sqlite = {
           practiceBytes: activeDbBytes ?? (dbBytes > 0 ? dbBytes : undefined),
           dataBytes: dataBytes > 0 ? dataBytes : undefined,
         };
-        cachedUsage.set("sqlite", entryUsage);
-        usage.sqlite = entryUsage;
         continue;
       }
 
@@ -828,10 +788,7 @@ class SetupService {
           ? addonDir(driverId)
           : undefined;
 
-      const practiceBytes =
-        (await measureActiveDatabaseBytes(record.optionId)) ??
-        cachedUsage.get(record.optionId)?.practiceBytes;
-
+      const practiceBytes = await measureActiveDatabaseBytes(record.optionId);
       const rawDataBytes = sumDistinctPaths([
         instanceDir,
         dataDir,
@@ -839,21 +796,14 @@ class SetupService {
         localDbDir,
         driverPath,
       ]);
-      const dataBytes =
-        practiceBytes !== undefined
-          ? Math.max(rawDataBytes, practiceBytes)
-          : rawDataBytes;
 
-      const entryUsage: EngineStorageUsage = {
+      usage[record.optionId] = {
         practiceBytes,
-        dataBytes: dataBytes > 0 ? dataBytes : undefined,
+        dataBytes: rawDataBytes > 0 ? rawDataBytes : undefined,
       };
-      cachedUsage.set(record.optionId, entryUsage);
-      usage[record.optionId] = entryUsage;
     }
     return { ok: true, data: usage };
   }
 }
 
 export const setupService = new SetupService();
-export { catalogEntry };

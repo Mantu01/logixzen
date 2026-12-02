@@ -11,6 +11,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +46,7 @@ export default function ProgressPage(): React.ReactElement {
   const exportProgress = useProgressStore((state) => state.exportProgress);
   const resetProgress = useProgressStore((state) => state.resetProgress);
   const questionTotal = usePackStore((state) => state.questions.length);
+  const hydrated = usePackStore((state) => state.hydrated);
 
   const solved = solvedQuestions.size;
   const completion =
@@ -56,24 +58,29 @@ export default function ProgressPage(): React.ReactElement {
     return Number.isFinite(best) ? best : null;
   }, [solvedQuestions]);
 
+  const todayKey = dateKey();
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayKey = dateKey(yesterday);
+  const liveStreak =
+    streak.lastActiveDate === todayKey ||
+    streak.lastActiveDate === yesterdayKey
+      ? streak.currentStreak
+      : 0;
+
   const calendar = useMemo(() => buildMonthlyCalendar(activity), [activity]);
   const activeDays = calendar.activeDays;
 
+  if (!hydrated) {
+    return <LoadingSpinner />;
+  }
+
   const exportFile = async (): Promise<void> => {
-    const saved = await saveTextFile(
+    await saveTextFile(
       "logixzen-progress.json",
       exportProgress(),
       [{ name: "JSON", extensions: ["json"] }],
     );
-    if (!saved) {
-      const blob = new Blob([exportProgress()], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "logixzen-progress.json";
-      anchor.click();
-      URL.revokeObjectURL(url);
-    }
   };
 
   return (
@@ -107,7 +114,7 @@ export default function ProgressPage(): React.ReactElement {
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction
-                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  variant="destructive"
                   onClick={() => resetProgress()}
                 >
                   Reset everything
@@ -139,7 +146,7 @@ export default function ProgressPage(): React.ReactElement {
           />
           <StatTile
             label="Current streak"
-            value={`${streak.currentStreak}d`}
+            value={`${liveStreak}d`}
             hint={`longest ${streak.longestStreak}d`}
             icon={<Flame className="size-3.5" />}
           />
@@ -154,7 +161,8 @@ export default function ProgressPage(): React.ReactElement {
         <section className="border border-border bg-surface">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
             <span className="section-label">
-              {calendar.totalCount} submissions in the last year
+              {calendar.totalCount}{" "}
+              {calendar.totalCount === 1 ? "solve" : "solves"} in the last year
             </span>
             <span className="numeric text-[10.5px] text-muted-dim">
               {activeDays} active days · {streak.longestStreak}d longest streak
@@ -269,37 +277,38 @@ function MonthlyHeatmap({
                     );
                   }
 
-                  const box = (
-                    <span
-                      aria-label={
-                        cell.future
-                          ? `${cell.date} upcoming`
-                          : `${cell.count} ${cell.count === 1 ? "solve" : "solves"} on ${cell.date}`
-                      }
+                  if (cell.future) {
+                    return (
+                      <span
+                        key={cell.date}
+                        aria-label={`${cell.date} upcoming`}
+                        className="block size-[11px] border border-border/25 bg-surface-alt/30"
+                      />
+                    );
+                  }
+
+                  const trigger = (
+                    <button
+                      type="button"
+                      aria-label={`${cell.count} ${cell.count === 1 ? "solve" : "solves"} on ${cell.date}`}
                       className={cn(
-                        "block size-[11px] border transition-colors",
-                        cell.future
-                          ? "border-border/25 bg-surface-alt/30"
-                          : cell.level === 0
-                            ? "border-border/70 bg-surface-alt hover:border-primary/50"
-                            : cn(
-                                "border-transparent hover:border-foreground/40",
-                                cell.level === 1 && "bg-primary/25",
-                                cell.level === 2 && "bg-primary/50",
-                                cell.level === 3 && "bg-primary/75",
-                                cell.level === 4 && "bg-primary",
-                              ),
+                        "block size-[11px] border transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-ring",
+                        cell.level === 0
+                          ? "border-border/70 bg-surface-alt hover:border-primary/50"
+                          : cn(
+                              "border-transparent hover:border-foreground/40",
+                              cell.level === 1 && "bg-primary/25",
+                              cell.level === 2 && "bg-primary/50",
+                              cell.level === 3 && "bg-primary/75",
+                              cell.level === 4 && "bg-primary",
+                            ),
                       )}
                     />
                   );
 
-                  if (cell.future) {
-                    return <span key={cell.date}>{box}</span>;
-                  }
-
                   return (
                     <Tooltip key={cell.date}>
-                      <TooltipTrigger asChild>{box}</TooltipTrigger>
+                      <TooltipTrigger asChild>{trigger}</TooltipTrigger>
                       <TooltipContent className="font-mono text-[10.5px]">
                         {cell.count} {cell.count === 1 ? "solve" : "solves"} on{" "}
                         {cell.date}
@@ -347,14 +356,15 @@ function buildMonthlyCalendar(activity: Map<string, number>): {
     const year = monthStart.getFullYear();
     const month = monthStart.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const columnsCount = Math.ceil(daysInMonth / 7);
+    const startWeekday = monthStart.getDay();
+    const columnsCount = Math.ceil((startWeekday + daysInMonth) / 7);
     const columns: Array<Array<HeatmapCell | null>> = [];
 
     for (let col = 0; col < columnsCount; col += 1) {
       const column: Array<HeatmapCell | null> = [];
       for (let row = 0; row < 7; row += 1) {
-        const dayNumber = col * 7 + row + 1;
-        if (dayNumber > daysInMonth) {
+        const dayNumber = col * 7 + row - startWeekday + 1;
+        if (dayNumber < 1 || dayNumber > daysInMonth) {
           column.push(null);
           continue;
         }

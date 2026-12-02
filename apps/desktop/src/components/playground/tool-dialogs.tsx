@@ -52,7 +52,7 @@ export function SnippetsDialog({
   const handleSave = useCallback(
     (title: string, content: string) => {
       addSnippet({
-        id: `snippet-${Date.now()}`,
+        id: `snippet-${crypto.randomUUID()}`,
         title,
         sql: content,
       });

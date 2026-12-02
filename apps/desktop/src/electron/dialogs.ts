@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 import type { OpenFileOptions, SaveFileOptions } from "../shared/desktop-api";
+import { isAuthorizedSender } from "./service/validate";
 
 function ownerWindow(): BrowserWindow | undefined {
   return BrowserWindow.getFocusedWindow() ?? undefined;
@@ -8,7 +9,8 @@ function ownerWindow(): BrowserWindow | undefined {
 export function registerDialogHandlers(): void {
   ipcMain.handle(
     "dialog:open-file",
-    async (_event, options?: OpenFileOptions) => {
+    async (event, options?: OpenFileOptions) => {
+      if (!isAuthorizedSender(event)) return null;
       const openOptions: Electron.OpenDialogOptions = {
         title: options?.title,
         filters: options?.filters,
@@ -28,7 +30,8 @@ export function registerDialogHandlers(): void {
 
   ipcMain.handle(
     "dialog:save-file",
-    async (_event, options?: SaveFileOptions) => {
+    async (event, options?: SaveFileOptions) => {
+      if (!isAuthorizedSender(event)) return null;
       const saveOptions: Electron.SaveDialogOptions = {
         title: options?.title,
         defaultPath: options?.defaultPath,

@@ -1,5 +1,3 @@
-import { execFile } from "node:child_process";
-import { addonManager } from "../../addons/manager";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineDialect } from "../../../shared/engines";
@@ -7,7 +5,6 @@ import type {
   SqlResult,
   TableInfo,
 } from "../../../shared/desktop-api";
-import { errorMessage } from "../../../shared/format";
 import {
   ensureEngineInstanceDirs,
   getInstanceConfigDir,
@@ -17,12 +14,6 @@ import {
 import { getPackage, memoryProfile } from "../catalog";
 import { findFreePort, supervisor } from "../supervisor";
 import { storeSecret } from "../../secrets";
-import {
-  parseCreateDatabase,
-  parseDropDatabase,
-  parseUseStatement,
-  splitScript,
-} from "../../../shared/sql";
 import { formatSqlRow } from "../value-formatter";
 import {
   findExecutable,
@@ -31,18 +22,16 @@ import {
   waitFor,
 } from "../util";
 import {
-  DEFAULT_MAX_ROWS,
+  buildTableInfos,
   emptyResult,
-  isScalarReadOnly,
-  NO_DATABASE_ERROR,
+  loadDriverModule,
   normalizeDbName,
+  pushGrouped,
   readRuntimePort,
   readSecretOrEmpty,
-  runIsolatedTempDb,
-  seedDatabaseIfNeeded,
+  runPackageBinary,
+  ServerDriverBase,
   writeRuntimePort,
-  type EngineDriver,
-  type SqlOptions,
 } from "./base";
 
 const ENGINE_ID = "mysql" as const;
@@ -85,18 +74,13 @@ interface MysqlModule {
 }
 
 function loadMysqlModule(): MysqlModule {
-  return addonManager
-    .resolveDriverModule<{ load: () => MysqlModule }>(
-      "com.logixzen.driver-mysql",
-    )
-    .load();
+  return loadDriverModule<MysqlModule>("com.logixzen.driver-mysql");
 }
 
-export class MysqlDriver implements EngineDriver {
+export class MysqlDriver extends ServerDriverBase<Connection> {
   readonly dialect: EngineDialect = "mysql";
-  private admin: Connection | null = null;
-  private session: Connection | null = null;
-  private database: string | null = null;
+  protected readonly engineLabel = "MySQL";
+  protected override useCancelTimer = true;
   private serverPort = DEFAULT_PORT;
   private rootPassword = "";
 
@@ -134,42 +118,16 @@ export class MysqlDriver implements EngineDriver {
     return found;
   }
 
-  private runBinary(
-    name: string,
-    args: string[],
-    timeoutMs = 300000,
-  ): Promise<{ stdout: string; stderr: string }> {
-    return new Promise((resolve, reject) => {
-      execFile(
-        this.resolveBinary(name),
-        args,
-        {
-          windowsHide: true,
-          timeout: timeoutMs,
-          cwd: this.paths().packDir,
-          env: process.env,
-        },
-        (error, stdout, stderr) => {
-          if (error) {
-            reject(
-              new Error(
-                `MySQL ${name} failed: ${(stderr || stdout || error.message).trim()}`,
-              ),
-            );
-            return;
-          }
-          resolve({ stdout, stderr });
-        },
-      );
-    });
-  }
-
   private async initialize(): Promise<void> {
     const { dataDir, configDir, packDir, configFile } = this.paths();
-    const initialized = existsSync(join(dataDir, "mysql"));
+    const port = readRuntimePort(configDir);
+    const initialized =
+      existsSync(join(dataDir, "mysql")) &&
+      existsSync(configFile) &&
+      port !== null;
 
     if (initialized) {
-      this.serverPort = readRuntimePort(configDir) ?? DEFAULT_PORT;
+      this.serverPort = port;
       this.rootPassword = await readSecretOrEmpty(ADMIN_SECRET);
       if (this.rootPassword.length === 0) {
         throw new Error(
@@ -184,11 +142,16 @@ export class MysqlDriver implements EngineDriver {
     this.rootPassword = generateSecret();
     await storeSecret(ADMIN_SECRET, this.rootPassword);
 
-    await this.runBinary("mysqld", [
-      "--initialize-insecure",
-      `--datadir=${dataDir}`,
-      `--basedir=${packDir}`,
-    ]);
+    await runPackageBinary(
+      this.resolveBinary("mysqld"),
+      [
+        "--initialize-insecure",
+        `--datadir=${dataDir}`,
+        `--basedir=${packDir}`,
+      ],
+      "MySQL mysqld",
+      { cwd: packDir },
+    );
 
     this.serverPort = await findFreePort(DEFAULT_PORT);
     writeRuntimePort(configDir, this.serverPort);
@@ -317,27 +280,17 @@ export class MysqlDriver implements EngineDriver {
     this.database = null;
   }
 
-  private async closeSession(): Promise<void> {
-    if (this.session !== null) {
-      try {
-        await this.session.end();
-      } catch {}
-      this.session = null;
-    }
-    this.database = null;
+  protected closeConn(conn: Connection): Promise<void> {
+    return conn.end();
   }
 
-  public async disconnect(): Promise<void> {
-    await this.closeSession();
-    if (this.admin !== null) {
-      try {
-        await this.admin.query("SHUTDOWN");
-      } catch {}
-      try {
-        await this.admin.end();
-      } catch {}
-      this.admin = null;
-    }
+  protected override async beforeDisconnectAdmin(): Promise<void> {
+    try {
+      await this.admin!.query("SHUTDOWN");
+    } catch {}
+  }
+
+  protected override async afterDisconnect(): Promise<void> {
     await waitFor(
       () => Promise.resolve(!supervisor.isRunning(ENGINE_ID)),
       20,
@@ -346,256 +299,107 @@ export class MysqlDriver implements EngineDriver {
     await supervisor.stopCurrent();
   }
 
-  public async execute(
-    sql: string,
-    options?: SqlOptions,
-  ): Promise<SqlResult[]> {
-    if (this.admin === null) {
-      throw new Error("MySQL is not connected.");
-    }
-    return this.executeOnConnection(
-      this.session ?? this.admin,
-      sql,
-      options,
-      true,
+  protected async createControlDb(
+    dbName: string,
+    created: { ifClause: boolean; tail: string },
+  ): Promise<void> {
+    const suffix = created.tail.length > 0 ? ` ${created.tail}` : "";
+    await this.admin!.query(
+      (created.ifClause
+        ? `CREATE DATABASE IF NOT EXISTS \`${dbName}\``
+        : `CREATE DATABASE \`${dbName}\``) + suffix,
     );
   }
 
-  private async executeOnConnection(
-    connection: Connection,
-    sql: string,
-    options?: SqlOptions,
-    allowControl = false,
+  protected async dropControlDb(
+    dbName: string,
+    dropped: { ifClause: boolean },
+  ): Promise<void> {
+    await this.admin!.query(
+      dropped.ifClause
+        ? `DROP DATABASE IF EXISTS \`${dbName}\``
+        : `DROP DATABASE \`${dbName}\``,
+    );
+  }
+
+  protected override validateDropDb(dbName: string): string | null {
+    return SYSTEM_SCHEMAS.has(dbName.toLowerCase())
+      ? `Cannot drop system schema "${dbName}".`
+      : null;
+  }
+
+  protected async execStatement(
+    conn: Connection,
+    statement: string,
+    maxRows: number,
+    stmtStart: number,
   ): Promise<SqlResult[]> {
-    const started = performance.now();
-    const split = splitScript(sql, "mysql");
-    if (split.error !== undefined) {
-      return [emptyResult(0, started, split.error)];
-    }
-    const statements = split.statements.length > 0 ? split.statements : [sql];
-    const timeoutMs = options?.timeoutMs ?? 0;
-    const maxRows = options?.maxRows ?? DEFAULT_MAX_ROWS;
-    let timer: NodeJS.Timeout | null = null;
-    if (timeoutMs > 0 && allowControl) {
-      timer = setTimeout(() => {
-        void this.cancel();
-      }, timeoutMs);
-    }
+    const [rawResults, rawFields] = await conn.query(statement);
+    const elapsed = Math.round(performance.now() - stmtStart);
+    const isMulti =
+      Array.isArray(rawResults) &&
+      Array.isArray(rawFields) &&
+      rawFields.some((f) => Array.isArray(f) || f === undefined);
+    const resultSets = isMulti ? (rawResults as unknown[]) : [rawResults];
+    const fieldSets = (
+      isMulti ? rawFields : [rawFields]
+    ) as Array<FieldPacket[] | undefined>;
+    const out: SqlResult[] = [];
 
-    const results: SqlResult[] = [];
-    let currentConnection = connection;
-
-    try {
-      for (const statement of statements) {
-        const stmtStart = performance.now();
-        if (allowControl) {
-          const useTarget = parseUseStatement(statement);
-          if (useTarget !== null) {
-            try {
-              await this.useDatabase(useTarget);
-              if (this.session !== null) {
-                currentConnection = this.session;
-              }
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  undefined,
-                  `Switched database to "${useTarget}".`,
-                ),
-              );
-            } catch (error) {
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  errorMessage(error),
-                ),
-              );
-            }
-            continue;
-          }
-
-          const created = parseCreateDatabase(statement);
-          if (created !== null && this.admin !== null) {
-            try {
-              const dbName = normalizeDbName(created.name);
-              const suffix = created.tail.length > 0 ? ` ${created.tail}` : "";
-              await this.admin.query(
-                (created.ifClause
-                  ? `CREATE DATABASE IF NOT EXISTS \`${dbName}\``
-                  : `CREATE DATABASE \`${dbName}\``) + suffix,
-              );
-              if (this.session === null) {
-                await this.useDatabase(dbName);
-                if (this.session !== null) {
-                  currentConnection = this.session;
-                }
-              }
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  undefined,
-                  `Database "${dbName}" created.`,
-                ),
-              );
-            } catch (error) {
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  errorMessage(error),
-                ),
-              );
-            }
-            continue;
-          }
-
-          const dropped = parseDropDatabase(statement);
-          if (dropped !== null && this.admin !== null) {
-            try {
-              const dbName = normalizeDbName(dropped.name);
-              if (SYSTEM_SCHEMAS.has(dbName.toLowerCase())) {
-                throw new Error(`Cannot drop system schema "${dbName}".`);
-              }
-              if (this.database?.toLowerCase() === dbName.toLowerCase()) {
-                await this.closeSession();
-                currentConnection = this.admin;
-              }
-              await this.admin.query(
-                dropped.ifClause
-                  ? `DROP DATABASE IF EXISTS \`${dbName}\``
-                  : `DROP DATABASE \`${dbName}\``,
-              );
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  undefined,
-                  `Database "${dbName}" removed.`,
-                ),
-              );
-            } catch (error) {
-              results.push(
-                emptyResult(
-                  results.length,
-                  stmtStart,
-                  errorMessage(error),
-                ),
-              );
-            }
-            continue;
-          }
-
-          if (this.session === null && !isScalarReadOnly(statement, true)) {
-            results.push(
-              emptyResult(results.length, stmtStart, NO_DATABASE_ERROR),
-            );
-            continue;
-          }
-        }
-
-        try {
-          const [rawResults, rawFields] =
-            await currentConnection.query(statement);
-          const elapsed = Math.round(performance.now() - stmtStart);
-          const isMulti =
-            Array.isArray(rawResults) &&
-            Array.isArray(rawFields) &&
-            rawFields.some((f) => Array.isArray(f) || f === undefined);
-          const resultSets = isMulti
-            ? (rawResults as unknown[])
-            : [rawResults];
-          const fieldSets = (
-            isMulti ? rawFields : [rawFields]
-          ) as Array<FieldPacket[] | undefined>;
-
-          for (let index = 0; index < resultSets.length; index += 1) {
-            const item = resultSets[index];
-            if (Array.isArray(item)) {
-              const rows = item as RowDataPacket[];
-              const columns = (fieldSets[index] ?? []).map(
-                (field) => field.name,
-              );
-              results.push({
-                columns,
-                rows: rows
-                  .slice(0, maxRows)
-                  .map((row) => formatSqlRow(row as Record<string, unknown>)),
-                rowsAffected: 0,
-                executionTimeMs: elapsed,
-                isSelect: true,
-                statementIndex: results.length,
-              });
-            } else {
-              const header = (item ?? {}) as { affectedRows?: number };
-              results.push({
-                columns: [],
-                rows: [],
-                rowsAffected: header.affectedRows ?? 0,
-                executionTimeMs: elapsed,
-                isSelect: false,
-                statementIndex: results.length,
-              });
-            }
-          }
-        } catch (error) {
-          results.push(
-            emptyResult(
-              results.length,
-              stmtStart,
-              errorMessage(error),
-            ),
-          );
-        }
+    for (let index = 0; index < resultSets.length; index += 1) {
+      const item = resultSets[index];
+      if (Array.isArray(item)) {
+        const rows = item as RowDataPacket[];
+        const columns = (fieldSets[index] ?? []).map((field) => field.name);
+        out.push({
+          columns,
+          rows: rows
+            .slice(0, maxRows)
+            .map((row) => formatSqlRow(row as Record<string, unknown>)),
+          rowsAffected: 0,
+          executionTimeMs: elapsed,
+          isSelect: true,
+          statementIndex: 0,
+        });
+      } else {
+        const header = (item ?? {}) as { affectedRows?: number };
+        out.push({
+          columns: [],
+          rows: [],
+          rowsAffected: header.affectedRows ?? 0,
+          executionTimeMs: elapsed,
+          isSelect: false,
+          statementIndex: 0,
+        });
       }
-
-      if (allowControl && this.session !== null) {
-        try {
-          const [dbRows] = await this.session.query<RowDataPacket[]>(
-            "SELECT DATABASE() AS db",
-          );
-          const activeDb = (dbRows[0] as { db?: string | null } | undefined)
-            ?.db;
-          if (typeof activeDb === "string" && activeDb.length > 0) {
-            this.database = activeDb;
-          }
-        } catch {}
-      }
-
-      if (results.length === 0) {
-        return [emptyResult(0, started, undefined, "Statement completed.")];
-      }
-      return results;
-    } finally {
-      if (timer !== null) clearTimeout(timer);
     }
+    return out.length > 0 ? out : [emptyResult(0, stmtStart)];
   }
 
-  public async isolatedRun(setupSql: string, sql: string): Promise<SqlResult[]> {
-    return runIsolatedTempDb({
-      connected: this.admin !== null,
-      label: "MySQL",
-      setupSql,
-      sql,
-      createDb: async (tempDb) => {
-        await this.admin!.query(`CREATE DATABASE \`${tempDb}\``);
-      },
-      openConn: (tempDb) =>
-        loadMysqlModule().createConnection(
-          this.connectionOptions("root", this.rootPassword, tempDb),
-        ),
-      closeConn: (conn) => conn.end(),
-      execOnConn: (conn, query, options) =>
-        this.executeOnConnection(conn, query, options),
-      dropDb: async (tempDb) => {
-        await this.admin!.query(`DROP DATABASE IF EXISTS \`${tempDb}\``);
-      },
-    });
+  protected override async detectActiveDatabase(): Promise<string | null> {
+    if (this.session === null) return null;
+    const [dbRows] = await this.session.query<RowDataPacket[]>(
+      "SELECT DATABASE() AS db",
+    );
+    const activeDb = (dbRows[0] as { db?: string | null } | undefined)?.db;
+    return typeof activeDb === "string" && activeDb.length > 0 ? activeDb : null;
   }
 
-  public async cancel(): Promise<void> {
+  protected async createTempDb(tempDb: string): Promise<void> {
+    await this.admin!.query(`CREATE DATABASE \`${tempDb}\``);
+  }
+
+  protected openTempConn(tempDb: string): Promise<Connection> {
+    return loadMysqlModule().createConnection(
+      this.connectionOptions("root", this.rootPassword, tempDb),
+    );
+  }
+
+  protected async dropTempDb(tempDb: string): Promise<void> {
+    await this.admin!.query(`DROP DATABASE IF EXISTS \`${tempDb}\``);
+  }
+
+  protected override async cancelActive(): Promise<void> {
     if (this.admin === null || this.session === null) return;
     const threadId = this.session.threadId;
     if (typeof threadId === "number" && threadId > 0) {
@@ -603,6 +407,10 @@ export class MysqlDriver implements EngineDriver {
         await this.admin.query(`KILL QUERY ${threadId}`);
       } catch {}
     }
+  }
+
+  protected async ensureInitDb(dbName: string): Promise<void> {
+    await this.admin!.query(`CREATE DATABASE IF NOT EXISTS \`${dbName}\``);
   }
 
   public async getSchema(): Promise<TableInfo[]> {
@@ -614,22 +422,31 @@ export class MysqlDriver implements EngineDriver {
        ORDER BY table_name`,
       [this.database],
     );
+    if (tables.length === 0) return [];
 
-    const schema: TableInfo[] = [];
+    const [columnsRows] = await this.session.query<RowDataPacket[]>(
+      `SELECT table_name AS table_name, ordinal_position AS cid, column_name AS name,
+              column_type AS type, is_nullable AS is_nullable,
+              column_default AS default_value, column_key AS key_type, extra AS extra
+       FROM information_schema.columns
+       WHERE table_schema = ?
+       ORDER BY table_name, ordinal_position`,
+      [this.database],
+    );
 
-    for (const table of tables) {
-      const name = String(table.table_name);
-      const [columns] = await this.session.query<RowDataPacket[]>(
-        `SELECT ordinal_position AS cid, column_name AS name, column_type AS type,
-                is_nullable AS is_nullable, column_default AS default_value,
-                column_key AS key_type, extra AS extra
-         FROM information_schema.columns
-         WHERE table_schema = ? AND table_name = ?
-         ORDER BY ordinal_position`,
-        [this.database, name],
-      );
+    const [keyRows] = await this.session.query<RowDataPacket[]>(
+      `SELECT table_name AS table_name,
+              column_name AS from_column,
+              referenced_table_name AS target_table,
+              referenced_column_name AS target_column
+       FROM information_schema.key_column_usage
+       WHERE table_schema = ? AND referenced_table_name IS NOT NULL`,
+      [this.database],
+    );
 
-      const mapped = columns.map((column) => ({
+    const colsByTable = new Map<string, TableInfo["columns"]>();
+    for (const column of columnsRows) {
+      pushGrouped(colsByTable, String(column.table_name), {
         cid: Number(column.cid),
         name: String(column.name),
         type: String(column.type),
@@ -637,46 +454,23 @@ export class MysqlDriver implements EngineDriver {
         defaultValue: column.default_value,
         primaryKey: column.key_type === "PRI",
         autoIncrement: /auto_increment/i.test(String(column.extra ?? "")),
-      }));
-
-      const [keyRows] = await this.session.query<RowDataPacket[]>(
-        `SELECT column_name AS from_column,
-                referenced_table_name AS target_table,
-                referenced_column_name AS target_column
-         FROM information_schema.key_column_usage
-         WHERE table_schema = ? AND table_name = ?
-           AND referenced_table_name IS NOT NULL`,
-        [this.database, name],
-      );
-
-      let sampleRows: Record<string, unknown>[] = [];
-      try {
-        const [sample] = await this.session.query<RowDataPacket[]>(
-          `SELECT * FROM \`${name.replace(/`/g, "``")}\` LIMIT 5`,
-        );
-        sampleRows = sample.map((row) =>
-          formatSqlRow(row as Record<string, unknown>),
-        );
-      } catch {}
-
-      const primary = mapped
-        .filter((column) => column.primaryKey)
-        .map((column) => column.name);
-
-      schema.push({
-        name,
-        columns: mapped,
-        sampleRows,
-        primaryKey: primary.length > 0 ? primary : undefined,
-        foreignKeys: keyRows.map((row) => ({
-          from: String(row.from_column),
-          table: String(row.target_table),
-          to: String(row.target_column),
-        })),
       });
     }
 
-    return schema;
+    const fkByTable = new Map<string, TableInfo["foreignKeys"]>();
+    for (const row of keyRows) {
+      pushGrouped(fkByTable, String(row.table_name), {
+        from: String(row.from_column),
+        table: String(row.target_table),
+        to: String(row.target_column),
+      });
+    }
+
+    return buildTableInfos(
+      tables.map((table) => String(table.table_name)),
+      colsByTable,
+      fkByTable,
+    );
   }
 
   public async listDatabases(): Promise<string[]> {
@@ -702,44 +496,5 @@ export class MysqlDriver implements EngineDriver {
       );
     }
     this.database = dbName;
-  }
-
-  public async initializeDatabase(
-    setupSql?: string,
-    name?: string,
-    reset = false,
-  ): Promise<void> {
-    if (this.admin === null) {
-      await this.connect();
-    }
-    const target = name?.trim() || this.database;
-    if (!target) {
-      throw new Error(NO_DATABASE_ERROR);
-    }
-    const dbName = normalizeDbName(target);
-    if (reset) {
-      if (this.database?.toLowerCase() === dbName.toLowerCase()) {
-        await this.closeSession();
-      }
-      await this.admin!.query(`DROP DATABASE IF EXISTS \`${dbName}\``);
-    }
-    await this.admin!.query(`CREATE DATABASE IF NOT EXISTS \`${dbName}\``);
-    await this.useDatabase(dbName);
-    await seedDatabaseIfNeeded(this, setupSql, reset);
-  }
-
-  public currentDatabase(): string | null {
-    return this.database;
-  }
-
-  public async healthCheck(): Promise<boolean> {
-    const conn = this.session ?? this.admin;
-    if (conn === null) return this.canConnect(this.rootPassword);
-    try {
-      const [rows] = await conn.query<RowDataPacket[]>("SELECT 1 AS ok");
-      return (rows[0] as { ok?: number } | undefined)?.ok === 1;
-    } catch {
-      return false;
-    }
   }
 }

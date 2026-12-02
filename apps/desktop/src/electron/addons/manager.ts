@@ -21,7 +21,6 @@ import {
   type AddonInfo,
   type AddonInstallProgress,
   type AddonInstallResult,
-  type AddonUpdateInfo,
 } from "../../shared/addons";
 import {
   addonDataDir,
@@ -30,11 +29,7 @@ import {
   currentFile,
   versionDir,
 } from "./paths";
-import {
-  ADDON_ID_RE,
-  compareSemver,
-  parseAndValidateManifest,
-} from "./manifest";
+import { ADDON_ID_RE, parseAndValidateManifest } from "./manifest";
 import {
   loadAddonsState,
   loadPendingDeletions,
@@ -76,7 +71,7 @@ const IPC_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
 
-export const OFFICIAL_ADDONS_CATALOG_URL =
+const DEFAULT_CATALOG_URL =
   process.env.LOGIXZEN_ADDONS_CATALOG_URL ||
   OFFICIAL_ADDONS_CATALOG_URL_DEFAULT;
 
@@ -262,6 +257,14 @@ function downloadToFile(
         response.on("error", fail);
         writer.on("error", fail);
         writer.on("finish", () => {
+          if (totalBytes > 0 && downloadedBytes !== totalBytes) {
+            rejectDownload(
+              new Error(
+                `Add-on download incomplete (expected ${totalBytes} bytes, got ${downloadedBytes}).`,
+              ),
+            );
+            return;
+          }
           resolveDownload(hash.digest("hex"));
         });
         response.pipe(writer);
@@ -286,6 +289,54 @@ export class AddonManager {
     Map<string, (payload: unknown) => Promise<unknown> | unknown>
   >();
   private initialized = false;
+  private opTail: Promise<unknown> = Promise.resolve();
+
+  private withAddonLock<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.opTail.then(task, task);
+    this.opTail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private mutateAddonRecord(
+    id: string,
+    mutate: (record: AddonRecord) => void,
+  ): void {
+    mutateAddonsState((state) => {
+      const item = state.addons.find((entry) => entry.id === id);
+      if (item !== undefined) {
+        mutate(item);
+        item.updatedAt = new Date().toISOString();
+      }
+    });
+  }
+
+  private queuePendingDeletion(dirPath: string): void {
+    const pending = loadPendingDeletions();
+    if (!pending.includes(dirPath)) {
+      pending.push(dirPath);
+      savePendingDeletions(pending);
+    }
+  }
+
+  private emitPhase(
+    phase: "verify" | "extract" | "activate",
+    totalBytes: number,
+    id?: string,
+    url?: string,
+  ): void {
+    this.emitProgress({
+      id,
+      url,
+      phase,
+      downloadedBytes: totalBytes,
+      totalBytes,
+      percent: null,
+      determinate: false,
+    });
+  }
 
   public async initialize(): Promise<void> {
     if (this.initialized) return;
@@ -338,13 +389,9 @@ export class AddonManager {
 
   private recordActivationFailure(id: string, error: unknown): void {
     const message = errorMessage(error);
-    mutateAddonsState((next) => {
-      const item = next.addons.find((entry) => entry.id === id);
-      if (item !== undefined) {
-        item.state = "failed";
-        item.error = message;
-        item.updatedAt = new Date().toISOString();
-      }
+    this.mutateAddonRecord(id, (item) => {
+      item.state = "failed";
+      item.error = message;
     });
   }
 
@@ -532,13 +579,9 @@ export class AddonManager {
       current !== undefined &&
       (current.state !== "active" || current.error !== undefined)
     ) {
-      mutateAddonsState((state) => {
-        const item = state.addons.find((entry) => entry.id === manifest.id);
-        if (item !== undefined) {
-          item.state = "active";
-          item.error = undefined;
-          item.updatedAt = new Date().toISOString();
-        }
+      this.mutateAddonRecord(manifest.id, (item) => {
+        item.state = "active";
+        item.error = undefined;
       });
     }
   }
@@ -572,18 +615,6 @@ export class AddonManager {
       return record.version;
     }
     return null;
-  }
-
-  public getAddonPath(id: string): string | null {
-    const entry = this.loaded.get(id);
-    if (entry !== undefined) {
-      return entry.dir;
-    }
-    const record = loadAddonsState().addons.find((item) => item.id === id);
-    if (record === undefined || !record.enabled || record.state === "failed") {
-      return null;
-    }
-    return versionDir(record.id, record.version);
   }
 
   public isInstalled(id: string): boolean {
@@ -641,8 +672,10 @@ export class AddonManager {
         new Error(`Add-on file does not exist: ${filePath}`),
       );
     }
-    const archiveBytes = readFileSync(filePath);
-    return this.installFromBuffer(archiveBytes, undefined);
+    return this.withAddonLock(() => {
+      const archiveBytes = readFileSync(filePath);
+      return this.installFromBuffer(archiveBytes, undefined);
+    });
   }
 
   private async installFromBuffer(
@@ -654,15 +687,7 @@ export class AddonManager {
     const stagingPath = join(addonsStagingDir(), stageId);
 
     try {
-      this.emitProgress({
-        id: addonIdHint,
-        url: sourceUrl,
-        phase: "verify",
-        downloadedBytes: archiveBytes.length,
-        totalBytes: archiveBytes.length,
-        percent: 100,
-        determinate: true,
-      });
+      this.emitPhase("verify", archiveBytes.length, addonIdHint, sourceUrl);
 
       const { manifest } = verifyAndExtractAddon(
         archiveBytes,
@@ -670,15 +695,7 @@ export class AddonManager {
         appVersionString(),
       );
 
-      this.emitProgress({
-        id: manifest.id,
-        url: sourceUrl,
-        phase: "extract",
-        downloadedBytes: archiveBytes.length,
-        totalBytes: archiveBytes.length,
-        percent: 100,
-        determinate: true,
-      });
+      this.emitPhase("extract", archiveBytes.length, manifest.id, sourceUrl);
 
       const targetVersionDir = versionDir(manifest.id, manifest.version);
       if (existsSync(targetVersionDir)) {
@@ -728,29 +745,14 @@ export class AddonManager {
         }
       });
 
-      this.emitProgress({
-        id: manifest.id,
-        url: sourceUrl,
-        phase: "activate",
-        downloadedBytes: archiveBytes.length,
-        totalBytes: archiveBytes.length,
-        percent: 100,
-        determinate: true,
-      });
+      this.emitPhase("activate", archiveBytes.length, manifest.id, sourceUrl);
 
       try {
         await this.activateVerified(manifest, targetVersionDir);
       } catch (error) {
-        const message = errorMessage(error);
-        record.state = "failed";
-        record.error = message;
-        mutateAddonsState((state) => {
-          const item = state.addons.find((entry) => entry.id === manifest.id);
-          if (item !== undefined) {
-            item.state = "failed";
-            item.error = message;
-          }
-        });
+        this.recordActivationFailure(manifest.id, error);
+        this.emitChanged();
+        throw error;
       }
 
       if (existing !== undefined && existing.version !== manifest.version) {
@@ -759,11 +761,7 @@ export class AddonManager {
           try {
             rmSync(oldDir, { recursive: true, force: true });
           } catch {
-            const pending = loadPendingDeletions();
-            if (!pending.includes(oldDir)) {
-              pending.push(oldDir);
-              savePendingDeletions(pending);
-            }
+            this.queuePendingDeletion(oldDir);
           }
         }
       }
@@ -782,151 +780,137 @@ export class AddonManager {
     }
   }
 
-  public async installFromUrl(
+  public installFromUrl(
     url: string,
     expectedSha256?: string,
     onProgress?: (progress: AddonInstallProgress) => void,
     addonIdHint?: string,
   ): Promise<AddonInstallResult> {
-    const tempFile = join(
-      addonsStagingDir(),
-      `download-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}${ADDON_ARCHIVE_EXTENSION}`,
-    );
-
-    try {
-      const actualSha256 = await downloadToFile(
-        url,
-        tempFile,
-        (downloadedBytes, totalBytes) => {
-          const percent =
-            totalBytes > 0
-              ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
-              : null;
-          const event: AddonInstallProgress = {
-            id: addonIdHint,
-            url,
-            phase: "download",
-            downloadedBytes,
-            totalBytes,
-            percent,
-            determinate: totalBytes > 0,
-          };
-          onProgress?.(event);
-          this.emitProgress(event);
-        },
+    return this.withAddonLock(async () => {
+      const tempFile = join(
+        addonsStagingDir(),
+        `download-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}${ADDON_ARCHIVE_EXTENSION}`,
       );
 
-      if (
-        expectedSha256 !== undefined &&
-        actualSha256.toLowerCase() !== expectedSha256.toLowerCase()
-      ) {
-        throw new Error(
-          `Downloaded add-on SHA-256 mismatch (expected ${expectedSha256}, got ${actualSha256}).`,
+      try {
+        const actualSha256 = await downloadToFile(
+          url,
+          tempFile,
+          (downloadedBytes, totalBytes) => {
+            const percent =
+              totalBytes > 0
+                ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
+                : null;
+            const event: AddonInstallProgress = {
+              id: addonIdHint,
+              url,
+              phase: "download",
+              downloadedBytes,
+              totalBytes,
+              percent,
+              determinate: totalBytes > 0,
+            };
+            onProgress?.(event);
+            this.emitProgress(event);
+          },
         );
-      }
 
-      const archiveBytes = readFileSync(tempFile);
-      return await this.installFromBuffer(archiveBytes, addonIdHint, url);
-    } finally {
-      if (existsSync(tempFile)) {
-        try {
-          rmSync(tempFile, { force: true });
-        } catch {}
+        if (
+          expectedSha256 !== undefined &&
+          actualSha256.toLowerCase() !== expectedSha256.toLowerCase()
+        ) {
+          throw new Error(
+            `Downloaded add-on SHA-256 mismatch (expected ${expectedSha256}, got ${actualSha256}).`,
+          );
+        }
+
+        const archiveBytes = readFileSync(tempFile);
+        return await this.installFromBuffer(archiveBytes, addonIdHint, url);
+      } finally {
+        if (existsSync(tempFile)) {
+          try {
+            rmSync(tempFile, { force: true });
+          } catch {}
+        }
       }
-    }
+    });
   }
 
-  public async setEnabled(id: string, enabled: boolean): Promise<AddonInfo> {
+  public setEnabled(id: string, enabled: boolean): Promise<AddonInfo> {
     if (!ADDON_ID_RE.test(id)) {
-      throw new Error(`Invalid add-on identifier "${id}".`);
+      return Promise.reject(new Error(`Invalid add-on identifier "${id}".`));
     }
-    const state = loadAddonsState();
-    const record = state.addons.find((item) => item.id === id);
-    if (record === undefined) {
-      throw new Error(`Add-on "${id}" is not installed.`);
-    }
+    return this.withAddonLock(async () => {
+      const state = loadAddonsState();
+      const record = state.addons.find((item) => item.id === id);
+      if (record === undefined) {
+        throw new Error(`Add-on "${id}" is not installed.`);
+      }
 
-    if (!enabled) {
-      await this.deactivateLoaded(id);
-      mutateAddonsState((next) => {
-        const target = next.addons.find((item) => item.id === id);
-        if (target !== undefined) {
+      if (!enabled) {
+        await this.deactivateLoaded(id);
+        this.mutateAddonRecord(id, (target) => {
           target.enabled = false;
           target.state = "disabled";
           target.error = undefined;
-          target.updatedAt = new Date().toISOString();
-        }
-      });
-    } else {
-      mutateAddonsState((next) => {
-        const target = next.addons.find((item) => item.id === id);
-        if (target !== undefined) {
+        });
+      } else {
+        this.mutateAddonRecord(id, (target) => {
           target.enabled = true;
           target.error = undefined;
-          target.updatedAt = new Date().toISOString();
-        }
-      });
-      try {
-        await this.activateFromDisk({ ...record, enabled: true });
-      } catch (error) {
-        const message = errorMessage(error);
-        mutateAddonsState((next) => {
-          const target = next.addons.find((item) => item.id === id);
-          if (target !== undefined) {
-            target.state = "failed";
-            target.error = message;
-            target.updatedAt = new Date().toISOString();
-          }
         });
+        try {
+          await this.activateFromDisk({ ...record, enabled: true });
+        } catch (error) {
+          this.recordActivationFailure(id, error);
+        }
       }
-    }
 
-    this.emitChanged();
-    const latest = loadAddonsState().addons.find((item) => item.id === id);
-    if (latest === undefined) {
-      throw new Error(`Add-on "${id}" was removed.`);
-    }
-    return toAddonInfo(latest);
+      this.emitChanged();
+      const latest = loadAddonsState().addons.find((item) => item.id === id);
+      if (latest === undefined) {
+        throw new Error(`Add-on "${id}" was removed.`);
+      }
+      return toAddonInfo(latest);
+    });
   }
 
-  public async uninstall(id: string, purgeData = false): Promise<void> {
+  public uninstall(id: string, purgeData = false): Promise<void> {
     if (!ADDON_ID_RE.test(id)) {
-      throw new Error(`Invalid add-on identifier "${id}".`);
+      return Promise.reject(new Error(`Invalid add-on identifier "${id}".`));
     }
-    await this.deactivateLoaded(id);
+    return this.withAddonLock(async () => {
+      await this.deactivateLoaded(id);
 
-    const dir = addonDir(id);
-    if (existsSync(dir)) {
-      try {
-        rmSync(dir, { recursive: true, force: true });
-      } catch {
-        const pending = loadPendingDeletions();
-        if (!pending.includes(dir)) {
-          pending.push(dir);
-          savePendingDeletions(pending);
+      const dir = addonDir(id);
+      if (existsSync(dir)) {
+        try {
+          rmSync(dir, { recursive: true, force: true });
+        } catch {
+          this.queuePendingDeletion(dir);
         }
       }
-    }
 
-    if (purgeData) {
-      const dataPath = addonDataDir(id);
-      if (existsSync(dataPath)) {
+      if (purgeData) {
+        const dataPath = addonDataDir(id);
+        if (existsSync(dataPath)) {
+          try {
+            rmSync(dataPath, { recursive: true, force: true });
+          } catch {}
+        }
         try {
-          rmSync(dataPath, { recursive: true, force: true });
+          deleteStoredPrefix(`addon:${id}:`);
+        } catch {}
+        try {
+          deleteSecretPrefix(`addon:${id}:`);
         } catch {}
       }
-      try {
-        deleteStoredPrefix(`addon:${id}:`);
-      } catch {}
-      try {
-        deleteSecretPrefix(`addon:${id}:`);
-      } catch {}
-    }
 
-    mutateAddonsState((state) => {
-      state.addons = state.addons.filter((item) => item.id !== id);
+      mutateAddonsState((state) => {
+        state.addons = state.addons.filter((item) => item.id !== id);
+      });
+      this.emitChanged();
     });
-    this.emitChanged();
   }
 
   public async invoke(
@@ -979,7 +963,7 @@ export class AddonManager {
   }
 
   public async fetchCatalog(
-    catalogUrl = OFFICIAL_ADDONS_CATALOG_URL,
+    catalogUrl = DEFAULT_CATALOG_URL,
   ): Promise<AddonCatalogEntry[]> {
     const validated = validateRemoteUrl(catalogUrl);
     const response = await fetch(validated.toString(), { cache: "no-store" });
@@ -999,37 +983,6 @@ export class AddonManager {
         typeof (item as AddonCatalogEntry).downloadUrl === "string" &&
         typeof (item as AddonCatalogEntry).sha256 === "string",
     );
-  }
-
-  public async checkForUpdates(
-    catalogUrl = OFFICIAL_ADDONS_CATALOG_URL,
-  ): Promise<AddonUpdateInfo[]> {
-    let entries: AddonCatalogEntry[];
-    try {
-      entries = await this.fetchCatalog(catalogUrl);
-    } catch {
-      return [];
-    }
-
-    const installed = loadAddonsState().addons;
-    const updates: AddonUpdateInfo[] = [];
-    for (const record of installed) {
-      const candidate = entries.find((item) => item.id === record.id);
-      if (candidate === undefined) continue;
-      try {
-        if (compareSemver(candidate.version, record.version) > 0) {
-          updates.push({
-            id: record.id,
-            installedVersion: record.version,
-            latestVersion: candidate.version,
-            downloadUrl: candidate.downloadUrl,
-            sha256: candidate.sha256,
-            size: candidate.size,
-          });
-        }
-      } catch {}
-    }
-    return updates;
   }
 
   private emitChanged(): void {

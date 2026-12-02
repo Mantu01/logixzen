@@ -1,15 +1,13 @@
 "use client";
 
-import * as React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
+  Bot,
   Download,
   Loader2,
   PackageCheck,
   Settings2,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { Badge } from "@logixzen/ui/components/ui/badge";
@@ -38,12 +36,13 @@ import {
 } from "@/shared/addons";
 import { formatBytes } from "@/shared/format";
 import { errorMessage } from "@logixzen/ui/lib/utils";
+import { AddonErrorBanner, AddonTransferProgress } from "./addon-slot";
 
 function formatPositiveBytes(bytes: number): string {
   return bytes > 0 ? formatBytes(bytes) : "—";
 }
 
-export function OptionalAddonsSection(): React.ReactElement {
+export function OptionalAddonsSection(): ReactElement {
   const addons = useInstalledAddons();
   const assistantAddon = addons.find((item) => item.id === ASSISTANT_ADDON_ID);
 
@@ -144,7 +143,7 @@ export function OptionalAddonsSection(): React.ReactElement {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-alt px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Sparkles className="size-3.5 text-primary" />
+            <Bot className="size-3.5 text-primary" />
             <h2 className="text-[13px] font-semibold text-foreground">
               Optional add-ons
             </h2>
@@ -229,10 +228,9 @@ export function OptionalAddonsSection(): React.ReactElement {
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button
-                      variant="outline"
+                      variant="destructive"
                       size="sm"
                       disabled={!bridgeAvailable || busyAction !== null}
-                      className="text-destructive hover:text-destructive"
                     >
                       <Trash2 data-icon="inline-start" />
                       Uninstall
@@ -251,7 +249,7 @@ export function OptionalAddonsSection(): React.ReactElement {
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
                       <AlertDialogAction
-                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        variant="destructive"
                         onClick={() => void handleUninstall()}
                       >
                         Uninstall extension
@@ -264,39 +262,9 @@ export function OptionalAddonsSection(): React.ReactElement {
           </div>
         </div>
 
-        {progress !== null ? (
-          <div className="flex flex-col gap-1 border border-border bg-surface-alt p-2.5">
-            <div className="flex items-center justify-between font-mono text-[10.5px] text-muted">
-              <span className="uppercase">{progress.phase}</span>
-              <span className="tabular-nums">
-                {progress.determinate && progress.percent !== null
-                  ? `${progress.percent}%`
-                  : formatPositiveBytes(progress.downloadedBytes)}
-              </span>
-            </div>
-            <div className="h-1.5 w-full bg-border">
-              <div
-                className={
-                  progress.determinate && progress.percent !== null
-                    ? "h-full bg-primary transition-[width] duration-150"
-                    : "h-full w-full animate-pulse bg-primary/60"
-                }
-                style={
-                  progress.determinate && progress.percent !== null
-                    ? { width: `${progress.percent}%` }
-                    : undefined
-                }
-              />
-            </div>
-          </div>
-        ) : null}
+        {progress !== null ? <AddonTransferProgress progress={progress} /> : null}
 
-        {error !== null ? (
-          <div className="flex items-start gap-2 border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11.5px] text-destructive">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            <span className="min-w-0 break-words">{error}</span>
-          </div>
-        ) : null}
+        {error !== null ? <AddonErrorBanner message={error} /> : null}
       </div>
     </section>
   );

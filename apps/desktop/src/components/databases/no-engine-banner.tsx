@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
+import { Alert } from "@logixzen/ui/components/ui/alert";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { useSqlStore } from "@/sql/useSqlStore";
 
@@ -14,9 +15,9 @@ export function NoEngineBanner(): React.ReactElement | null {
   }
 
   return (
-    <div
+    <Alert
       role="status"
-      className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px]"
+      className="flex flex-wrap items-center justify-between gap-2 border-x-0 border-t-0 border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px]"
     >
       <div className="flex min-w-0 items-center gap-2 text-foreground">
         <AlertTriangle className="size-3.5 shrink-0 text-warning" />
@@ -38,6 +39,6 @@ export function NoEngineBanner(): React.ReactElement | null {
           <Link href="/setup">Engine Setup</Link>
         </Button>
       </div>
-    </div>
+    </Alert>
   );
 }

@@ -27,7 +27,7 @@ const MAX_REDIRECTS = 5;
 const IDLE_TIMEOUT_MS = 60_000;
 const ATTEMPTS = 3;
 
-export async function checkDiskSpace(
+async function checkDiskSpace(
   targetDir: string,
   requiredBytes: number,
 ): Promise<boolean> {
@@ -40,7 +40,7 @@ export async function checkDiskSpace(
   }
 }
 
-export function computeFileSha256(filePath: string): Promise<string> {
+function computeFileSha256(filePath: string): Promise<string> {
   return new Promise<string>((resolveHash, reject) => {
     const hash = createHash("sha256");
     const stream = createReadStream(filePath);
@@ -185,7 +185,7 @@ async function transfer(
   renameSync(tempPath, destinationPath);
 }
 
-export async function downloadFile(
+async function downloadFile(
   url: string,
   destinationPath: string,
   onProgress?: (progress: DownloadProgress) => void,

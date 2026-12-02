@@ -2,16 +2,16 @@ import { useCallback, useState } from "react";
 import { compareResults } from "@logixzen/shared/sql-engine";
 import {
   adaptReferenceSqlForDialect,
-  adaptSchemaSqlToDialect,
-  looksLikeSqliteSchema,
+  resolveAdaptedSetupSql,
 } from "@/shared/dialect-sql";
 import type { EngineDialect } from "@/shared/engines";
 import type { SqlResult } from "@/shared/desktop-api";
 import type { Question } from "@logixzen/shared/content";
+import { BRIDGE_ERROR, NO_ENGINE_ERROR } from "@/shared/format";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePackStore } from "@/stores/usePackStore";
 
-export interface TestCaseResult {
+interface TestCaseResult {
   id: string;
   label: string;
   passed: boolean;
@@ -43,6 +43,28 @@ function pickResult(results: SqlResult[]): SqlResult {
   return select.at(-1) ?? ok.at(-1) ?? results[0] ?? EMPTY_RESULT;
 }
 
+function buildLiteralResult(
+  columns: string[],
+  rows: Record<string, unknown>[] | unknown[][],
+): SqlResult {
+  return {
+    ...EMPTY_RESULT,
+    columns,
+    rows: rows.map((row) => {
+      const record: Record<string, unknown> = {};
+      if (Array.isArray(row)) {
+        columns.forEach((column, index) => {
+          record[column] = row[index];
+        });
+      } else {
+        for (const column of columns) record[column] = row[column];
+      }
+      return record;
+    }),
+    isSelect: true,
+  };
+}
+
 export function useGrading(question: Question | null): {
   grade: (answer: string) => Promise<GradeResult>;
   isGrading: boolean;
@@ -53,18 +75,12 @@ export function useGrading(question: Question | null): {
   const runAnswer = useCallback(
     async (answer: string): Promise<SqlResult[]> => {
       if (!useSqlStore.getState().engineInstalled) {
-        return [
-          {
-            ...EMPTY_RESULT,
-            error:
-              "No SQL engine installed — open Databases or Engine Setup to install SQLite, PostgreSQL, MySQL, or SQL Server.",
-          },
-        ];
+        return [{ ...EMPTY_RESULT, error: NO_ENGINE_ERROR }];
       }
       const dataset = findDataset(question);
       if (!dataset || window.logixzen === undefined) return [];
       const activeDialect = useSqlStore.getState().activeDialect;
-      const setupSql = resolvedSetupSql(dataset.setupSql, dataset.dialect, activeDialect);
+      const setupSql = resolveAdaptedSetupSql(dataset.setupSql, dataset.dialect, activeDialect);
       return window.logixzen.database.isolatedRun(setupSql, answer);
     },
     [question],
@@ -88,26 +104,11 @@ export function useGrading(question: Question | null): {
 
 function findDataset(question: Question | null) {
   if (!question) return null;
-  const databases = usePackStore.getState().databases;
-  return databases.find((item) => item.id === question.datasetId) ?? null;
-}
-
-function resolvedSetupSql(
-  setupSql: string,
-  sourceDialect: EngineDialect | undefined,
-  activeDialect: EngineDialect,
-): string {
-  const origin = sourceDialect ?? "sqlite";
-  if (activeDialect !== origin && (origin === "sqlite" || looksLikeSqliteSchema(setupSql))) {
-    return adaptSchemaSqlToDialect(setupSql, activeDialect);
-  }
-  return setupSql;
+  return usePackStore.getState().databases.find((item) => item.id === question.datasetId) ?? null;
 }
 
 function resolvedRefSql(sql: string, activeDialect: EngineDialect): string {
-  return activeDialect === "sqlite"
-    ? sql
-    : adaptReferenceSqlForDialect(sql, activeDialect);
+  return activeDialect === "sqlite" ? sql : adaptReferenceSqlForDialect(sql, activeDialect);
 }
 
 async function gradeQuestion(
@@ -159,22 +160,24 @@ async function gradeQuestion(
 
   if (question.type === "fill-blank") {
     const submitted = answer.split("|").map((part) => part.trim());
-    const cases = Object.entries(question.acceptedAnswers).map(
-      ([position, accepted]) => {
-        const index = Number(position);
-        const value =
-          submitted[Number.isNaN(index) ? submitted.length : index] ?? "";
-        const passed = accepted.some(
-          (option) => option.toLowerCase() === value.toLowerCase(),
-        );
-        return singleCase(
-          `blank-${position}`,
-          `Blank ${position}`,
-          passed,
-          passed ? undefined : `Blank ${position} is wrong.`,
-        );
-      },
+    const caseSensitive = question.validation.caseSensitiveStrings ?? false;
+    const entries = Object.entries(question.acceptedAnswers).sort(
+      ([left], [right]) => Number(left) - Number(right),
     );
+    const cases = entries.map(([position, accepted], index) => {
+      const value = submitted[index] ?? "";
+      const passed = accepted.some((option) =>
+        caseSensitive
+          ? option.trim() === value
+          : option.trim().toLowerCase() === value.toLowerCase(),
+      );
+      return singleCase(
+        `blank-${position}`,
+        `Blank ${index + 1}`,
+        passed,
+        passed ? undefined : `Blank ${index + 1} is wrong.`,
+      );
+    });
     const passed = cases.every((testCase) => testCase.passed);
     return {
       passed,
@@ -185,11 +188,7 @@ async function gradeQuestion(
   }
 
   if (!useSqlStore.getState().engineInstalled) {
-    return failed(
-      "engine",
-      "No SQL engine installed — open Databases or Engine Setup to install SQLite, PostgreSQL, MySQL, or SQL Server.",
-      started,
-    );
+    return failed("engine", NO_ENGINE_ERROR, started);
   }
   const dataset = findDataset(question);
   if (!dataset) {
@@ -201,39 +200,48 @@ async function gradeQuestion(
   }
   const bridge = window.logixzen;
   if (bridge === undefined) {
-    return failed(
-      "bridge",
-      "Desktop bridge unavailable. Run the Electron app.",
-      started,
-    );
+    return failed("bridge", BRIDGE_ERROR, started);
   }
 
   const activeDialect = useSqlStore.getState().activeDialect;
-  const setupSql = resolvedSetupSql(
-    dataset.setupSql,
-    dataset.dialect,
-    activeDialect,
-  );
+  const setupSql = resolveAdaptedSetupSql(dataset.setupSql, dataset.dialect, activeDialect);
 
   if (question.type === "dml-check") {
-    const dmlSql = resolvedRefSql(question.dmlStatement, activeDialect);
-    const verifySql = resolvedRefSql(question.verificationQuery, activeDialect);
-    const results = await bridge.database.isolatedRun(
-      setupSql,
-      `${stripTrailingSemicolon(dmlSql)};\n${verifySql}`,
-    );
-    const affected = results.reduce(
-      (total, result) => total + result.rowsAffected,
-      0,
-    );
-    const verification = pickResult(results);
-    const failedStatement = results.find(
-      (result) => result.error !== undefined,
-    );
+    const trimmedAnswer = stripTrailingSemicolon(answer);
+    if (trimmedAnswer.length === 0) {
+      return failed("dml-empty", "Write a SQL statement before submitting.", started);
+    }
+    const verifySql = resolvedRefSql(question.verificationQuery, activeDialect).trim();
+    const hasVerify = verifySql.length > 0;
+    const runBatch = async (dml: string): Promise<SqlResult[]> =>
+      bridge.database.isolatedRun(setupSql, hasVerify ? `${dml};\n${verifySql}` : dml);
+
+    const userResults = await runBatch(trimmedAnswer);
+    const failedStatement = userResults.find((result) => result.error !== undefined);
+    const dmlPart = hasVerify ? userResults.slice(0, -1) : userResults;
+    const affected = dmlPart.reduce((total, result) => total + result.rowsAffected, 0);
+
+    let stateMatch = true;
+    let stateMessage: string | undefined;
+    if (failedStatement === undefined && affected === question.expectedChanges && hasVerify) {
+      const refDml = stripTrailingSemicolon(resolvedRefSql(question.dmlStatement, activeDialect));
+      const refResults = await runBatch(refDml);
+      if (refResults.every((result) => result.error === undefined)) {
+        const cmp = compareResults(pickResult(userResults), pickResult(refResults), {
+          orderMatters: question.validation.orderMatters,
+          columnNamesMatter: question.validation.columnNamesMatter,
+          floatTolerance: question.validation.floatTolerance,
+          caseSensitiveStrings: question.validation.caseSensitiveStrings,
+        });
+        stateMatch = cmp.match;
+        stateMessage = cmp.message;
+      }
+    }
+
     const passed =
       failedStatement === undefined &&
       affected === question.expectedChanges &&
-      verification.error === undefined;
+      stateMatch;
     return {
       passed,
       testCases: [
@@ -242,7 +250,7 @@ async function gradeQuestion(
           `Affects ${question.expectedChanges} rows`,
           passed,
           failedStatement?.error ??
-            verification.error ??
+            stateMessage ??
             (passed
               ? undefined
               : `Expected ${question.expectedChanges} affected rows, got ${affected}.`),
@@ -254,20 +262,19 @@ async function gradeQuestion(
   }
 
   if (question.type === "predict-output") {
-    const actual = pickResult(
-      await bridge.database.isolatedRun(setupSql, answer),
-    );
+    const actualResults = await bridge.database.isolatedRun(setupSql, answer);
+    const actualError = actualResults.find((result) => result.error !== undefined);
+    if (actualError?.error !== undefined) {
+      return {
+        passed: false,
+        testCases: [singleCase("output", "Predicted output", false, actualError.error)],
+        pointsEarned: 0,
+        totalTimeMs: performance.now() - started,
+      };
+    }
+    const actual = pickResult(actualResults);
     const expectedColumns = Object.keys(question.expectedOutput[0] ?? {});
-    const expected: SqlResult = {
-      ...EMPTY_RESULT,
-      columns: expectedColumns,
-      rows: question.expectedOutput.map((row) => {
-        const record: Record<string, unknown> = {};
-        for (const column of expectedColumns) record[column] = row[column];
-        return record;
-      }),
-      isSelect: true,
-    };
+    const expected = buildLiteralResult(expectedColumns, question.expectedOutput);
     const comparison = compareResults(actual, expected, {
       orderMatters: question.validation.orderMatters,
       columnNamesMatter: false,
@@ -277,86 +284,62 @@ async function gradeQuestion(
     return {
       passed: comparison.match,
       testCases: [
-        singleCase(
-          "output",
-          "Predicted output",
-          comparison.match,
-          comparison.message,
-        ),
+        singleCase("output", "Predicted output", comparison.match, comparison.message),
       ],
       pointsEarned: comparison.match ? question.points : 0,
       totalTimeMs: performance.now() - started,
     };
   }
 
-  const typed = question;
-  if (!("solutionSql" in typed)) {
-    return failed(
-      "solution",
-      "This question has no reference solution.",
-      started,
-    );
-  }
+  const answerResults = await bridge.database.isolatedRun(setupSql, answer);
+  const answerError = answerResults.find((result) => result.error !== undefined);
+  const needsSolution = question.testCases.some(
+    (testCase) => testCase.expected.type === "fromSolution",
+  );
+  const solutionResults =
+    answerError === undefined && needsSolution
+      ? await bridge.database.isolatedRun(
+          setupSql,
+          resolvedRefSql(question.solutionSql, activeDialect),
+        )
+      : null;
+  const solutionError = solutionResults?.find((result) => result.error !== undefined);
+  const actual = pickResult(answerResults);
 
   const cases: TestCaseResult[] = [];
   let anyFailed = false;
-  for (const testCase of typed.testCases) {
+  for (const testCase of question.testCases) {
     const label = testCase.description ?? `Case ${testCase.id}`;
-    let actual: SqlResult;
-    let expected: SqlResult;
-    let failure: string | undefined;
+    let comparison: { match: boolean; message?: string };
 
-    const answerResults = await bridge.database.isolatedRun(setupSql, answer);
-    const answerError = answerResults.find(
-      (result) => result.error !== undefined,
-    );
-    if (answerError) {
-      actual = answerError;
-      expected = EMPTY_RESULT;
-      failure = answerError.error;
+    if (answerError !== undefined) {
+      comparison = { match: false, message: answerError.error };
     } else if (testCase.expected.type === "fromSolution") {
-      const solutionResults = await bridge.database.isolatedRun(
-        setupSql,
-        resolvedRefSql(typed.solutionSql, activeDialect),
-      );
-      const solutionError = solutionResults.find(
-        (result) => result.error !== undefined,
-      );
-      if (solutionError) {
-        actual = answerResults[0] ?? EMPTY_RESULT;
-        expected = EMPTY_RESULT;
-        failure = `Reference solution failed: ${solutionError.error}`;
+      if (solutionError !== undefined) {
+        comparison = {
+          match: false,
+          message: `Reference solution failed: ${solutionError.error}`,
+        };
       } else {
-        actual = pickResult(answerResults);
-        expected = pickResult(solutionResults);
+        comparison = compareResults(actual, pickResult(solutionResults!), {
+          orderMatters: question.validation.orderMatters,
+          columnNamesMatter: question.validation.columnNamesMatter,
+          floatTolerance: question.validation.floatTolerance,
+          caseSensitiveStrings: question.validation.caseSensitiveStrings,
+        });
       }
     } else {
-      actual = pickResult(answerResults);
-      const literal =
-        testCase.expected.type === "literal" ? testCase.expected : null;
-      expected = {
-        ...EMPTY_RESULT,
-        columns: literal?.columns ?? [],
-        rows: (literal?.rows ?? []).map((row) => {
-          const record: Record<string, unknown> = {};
-          literal?.columns.forEach((column, index) => {
-            record[column] = row[index];
-          });
-          return record;
-        }),
-        isSelect: true,
-      };
+      const expected = buildLiteralResult(
+        testCase.expected.columns,
+        testCase.expected.rows,
+      );
+      comparison = compareResults(actual, expected, {
+        orderMatters: question.validation.orderMatters,
+        columnNamesMatter: question.validation.columnNamesMatter,
+        floatTolerance: question.validation.floatTolerance,
+        caseSensitiveStrings: question.validation.caseSensitiveStrings,
+      });
     }
-
-    const comparison =
-      failure === undefined
-        ? compareResults(actual, expected, {
-            orderMatters: typed.validation.orderMatters,
-            columnNamesMatter: typed.validation.columnNamesMatter,
-            floatTolerance: typed.validation.floatTolerance,
-            caseSensitiveStrings: typed.validation.caseSensitiveStrings,
-          })
-        : { match: false, message: failure };
 
     if (!comparison.match) anyFailed = true;
     cases.push({

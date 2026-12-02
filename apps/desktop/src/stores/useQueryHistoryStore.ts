@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { nativeStorage } from "@/lib/native-storage";
 
 interface QueryHistoryItem {
   id: string;
@@ -33,6 +34,9 @@ export const useQueryHistoryStore = create<QueryHistoryState>()(
 
       clearHistory: () => set({ history: [] }),
     }),
-    { name: "logixzen_query_history" },
+    {
+      name: "logixzen_query_history",
+      storage: createJSONStorage(() => nativeStorage),
+    },
   ),
 );

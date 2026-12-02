@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
+  Bot,
   Download,
   Loader2,
   SlidersHorizontal,
@@ -24,10 +24,16 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@logixzen/ui/components/ui/tooltip";
-import { AddonSlot } from "@/components/addons/addon-slot";
 import {
-  syncModelToAddon,
+  AddonErrorBanner,
+  AddonSlot,
+  AddonTransferProgress,
+} from "@/components/addons/addon-slot";
+import {
+  readSelectedChatModelId,
+  syncDesktopAiToAddon,
   useDesktopAiModels,
+  writeSelectedChatModelId,
 } from "@/lib/addons/ai-models";
 import {
   activateAssistantAddon,
@@ -55,25 +61,6 @@ function readSavedDrawerWidth(): number {
   }
   const cap = Math.max(MIN_DRAWER_WIDTH, Math.floor(window.innerWidth * 0.5));
   return Math.min(cap, Math.round(raw));
-}
-
-function AssistantSvgIcon({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-    >
-      <path
-        d="M8 1.5L9.65 6.35L14.5 8L9.65 9.65L8 14.5L6.35 9.65L1.5 8L6.35 6.35L8 1.5Z"
-        stroke="currentColor"
-        strokeWidth="1.25"
-        strokeLinejoin="miter"
-      />
-      <rect x="7.25" y="7.25" width="1.5" height="1.5" fill="currentColor" />
-    </svg>
-  );
 }
 
 export function AddonAssistantControl({
@@ -114,7 +101,7 @@ export function AddonAssistantControl({
             className,
           )}
         >
-          <AssistantSvgIcon className={cn("size-3.5", ready && "text-primary")} />
+          <Bot className={cn("size-3.5", ready && "text-primary")} />
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom">{label}</TooltipContent>
@@ -130,10 +117,13 @@ export function ContextualAssistantDrawer({
   const slotEntries = useAddonSlot("ai.drawer");
   const installed = useHasAddon(ASSISTANT_ADDON_ID);
   const [drawerWidth, setDrawerWidth] = useState<number>(readSavedDrawerWidth);
+  const [maxDrawerWidth, setMaxDrawerWidth] = useState<number>(560);
   const [resizing, setResizing] = useState(false);
-  const [chosenModelId, setChosenModelId] = useState<string>("");
+  const [chosenModelId, setChosenModelId] = useState<string>(() =>
+    readSelectedChatModelId(),
+  );
   const asideRef = useRef<HTMLElement | null>(null);
-  const keysSyncedRef = useRef(false);
+  const cleanupResizeRef = useRef<(() => void) | null>(null);
   const { config, views } = useDesktopAiModels();
 
   const activeChatModelId =
@@ -142,12 +132,41 @@ export function ContextualAssistantDrawer({
       : config.defaultModelId || views[0]?.id || "";
 
   useEffect(() => {
+    if (!context.open) return;
+    const measureMax = (): void => {
+      const parentWidth =
+        asideRef.current?.parentElement?.getBoundingClientRect().width ??
+        window.innerWidth;
+      setMaxDrawerWidth(Math.max(MIN_DRAWER_WIDTH, Math.floor(parentWidth * 0.5)));
+    };
+    measureMax();
+    window.addEventListener("resize", measureMax);
+    return () => window.removeEventListener("resize", measureMax);
+  }, [context.open]);
+
+  useEffect(() => {
+    if (!resizing) return;
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+    };
+  }, [resizing]);
+
+  useEffect(() => {
+    return () => {
+      cleanupResizeRef.current?.();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!context.open || !installed || slotEntries.length === 0) return;
-    if (config.models.length === 0) return;
-    const pushKeys = !keysSyncedRef.current;
-    keysSyncedRef.current = true;
-    void syncModelToAddon(config, activeChatModelId, pushKeys);
-  }, [context.open, installed, slotEntries.length, config, activeChatModelId]);
+    if (views.length === 0) return;
+    void syncDesktopAiToAddon(config, true);
+  }, [context.open, installed, slotEntries.length, config, views.length]);
 
   if (!context.open) {
     return null;
@@ -170,33 +189,33 @@ export function ContextualAssistantDrawer({
 
   const startResize = (event: React.PointerEvent<HTMLDivElement>): void => {
     event.preventDefault();
+    cleanupResizeRef.current?.();
     const startX = event.clientX;
     const startWidth =
       asideRef.current?.getBoundingClientRect().width ?? drawerWidth;
     setResizing(true);
-    const prevCursor = document.body.style.cursor;
-    const prevSelect = document.body.style.userSelect;
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
 
     const onMove = (moveEvent: PointerEvent): void => {
       commitWidth(startWidth + (startX - moveEvent.clientX));
     };
 
-    const onUp = (): void => {
+    const cleanup = (): void => {
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      document.body.style.cursor = prevCursor;
-      document.body.style.userSelect = prevSelect;
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      cleanupResizeRef.current = null;
       setResizing(false);
     };
 
+    cleanupResizeRef.current = cleanup;
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
   };
 
   const enrichedContext: AssistantPageContext = {
     ...context,
+    selectedModelId: activeChatModelId || undefined,
     getProgressSummary:
       context.getProgressSummary ??
       (() => {
@@ -225,6 +244,9 @@ export function ContextualAssistantDrawer({
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize AI Assistant drawer"
+        aria-valuemin={MIN_DRAWER_WIDTH}
+        aria-valuemax={maxDrawerWidth}
+        aria-valuenow={drawerWidth}
         tabIndex={0}
         onPointerDown={startResize}
         onDoubleClick={() => commitWidth(DEFAULT_DRAWER_WIDTH)}
@@ -250,7 +272,10 @@ export function ContextualAssistantDrawer({
             {views.length > 0 ? (
               <Select
                 value={activeChatModelId}
-                onValueChange={(nextId) => setChosenModelId(nextId)}
+                onValueChange={(nextId) => {
+                  setChosenModelId(nextId);
+                  writeSelectedChatModelId(nextId);
+                }}
               >
                 <SelectTrigger
                   aria-label="Chat model"
@@ -266,7 +291,7 @@ export function ContextualAssistantDrawer({
                         value={entry.id}
                         className="font-mono text-[11px]"
                       >
-                        {entry.name}
+                        {entry.name} · {entry.providerName}
                         {entry.isDefault ? " (Default)" : ""}
                       </SelectItem>
                     ))}
@@ -278,20 +303,20 @@ export function ContextualAssistantDrawer({
                 href="/settings?tab=assistant"
                 className="truncate font-mono text-[11px] text-primary hover:underline"
               >
-                Add a model in Settings
+                Add an AI provider in Settings
               </Link>
             )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Link
                   href="/settings?tab=assistant"
-                  aria-label="Manage AI models"
+                  aria-label="Manage AI providers"
                   className="flex size-6 shrink-0 items-center justify-center border border-border bg-surface text-muted hover:border-primary/50 hover:text-foreground"
                 >
                   <SlidersHorizontal className="size-3" />
                 </Link>
               </TooltipTrigger>
-              <TooltipContent side="bottom">Manage AI models</TooltipContent>
+              <TooltipContent side="bottom">Manage AI providers</TooltipContent>
             </Tooltip>
           </div>
           <div className="min-h-0 flex-1">
@@ -335,7 +360,7 @@ function QuickAssistantInstallCard({
     <div className="flex h-full flex-col">
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-surface-alt px-3">
         <div className="flex items-center gap-2">
-          <AssistantSvgIcon className="size-3.5 text-primary" />
+          <Bot className="size-3.5 text-primary" />
           <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-foreground">
             AI Assistant
           </span>
@@ -362,44 +387,14 @@ function QuickAssistantInstallCard({
         </div>
 
         <ul className="flex flex-col gap-1 border border-border bg-surface-alt/50 p-3 font-mono text-[10.5px] text-muted">
-          <li>· Connect any compatible Base URL and Model ID</li>
-          <li>· Save multiple named model profiles across endpoints</li>
+          <li>· Connect any compatible AI provider Base URL and API key</li>
+          <li>· Add multiple named models under each provider</li>
           <li>· API keys encrypted in OS keychain</li>
         </ul>
 
-        {progress !== null ? (
-          <div className="flex flex-col gap-1 border border-border bg-surface-alt p-2.5">
-            <div className="flex justify-between font-mono text-[10px] text-muted">
-              <span className="uppercase">{progress.phase}</span>
-              <span className="tabular-nums">
-                {progress.determinate && progress.percent !== null
-                  ? `${progress.percent}%`
-                  : "Working"}
-              </span>
-            </div>
-            <div className="h-1.5 w-full bg-border">
-              <div
-                className={
-                  progress.determinate && progress.percent !== null
-                    ? "h-full bg-primary transition-[width] duration-150"
-                    : "h-full w-full animate-pulse bg-primary/60"
-                }
-                style={
-                  progress.determinate && progress.percent !== null
-                    ? { width: `${progress.percent}%` }
-                    : undefined
-                }
-              />
-            </div>
-          </div>
-        ) : null}
+        {progress !== null ? <AddonTransferProgress progress={progress} /> : null}
 
-        {error !== null ? (
-          <div className="flex items-start gap-2 border border-destructive/40 bg-destructive/10 p-2.5 text-[11px] text-destructive">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            <span className="break-words">{error}</span>
-          </div>
-        ) : null}
+        {error !== null ? <AddonErrorBanner message={error} /> : null}
 
         <Button
           size="sm"

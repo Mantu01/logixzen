@@ -1,5 +1,6 @@
 "use client";
 
+import { Minus, Square, X } from "lucide-react";
 import { AppTopBar } from "@logixzen/ui/components/top-bar";
 import {
   Tooltip,
@@ -9,48 +10,6 @@ import {
 import { useDesktopBridge } from "@/hooks/use-desktop-bridge";
 import { getSubjectDefaultHref } from "@/lib/navigation";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
-
-function MinimizeIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-      <path
-        d="M1.5 6h9"
-        stroke="currentColor"
-        strokeWidth="1"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function MaximizeIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-      <rect
-        x="2"
-        y="2"
-        width="8"
-        height="8"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1"
-      />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-      <path
-        d="M2.5 2.5l7 7m0-7l-7 7"
-        stroke="currentColor"
-        strokeWidth="1.1"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 export function TitleBar() {
   const connected = useDesktopBridge();
@@ -76,22 +35,21 @@ export function TitleBar() {
               label="Minimize window"
               onClick={() => window.logixzen?.window.minimize()}
             >
-              <MinimizeIcon />
+              <Minus className="size-3.5" strokeWidth={1.5} />
             </TitleButton>
             <TitleButton
               label="Toggle maximize"
               onClick={() => window.logixzen?.window.maximize()}
             >
-              <MaximizeIcon />
+              <Square className="size-3" strokeWidth={1.5} />
             </TitleButton>
-            <button
-              type="button"
-              aria-label="Close window"
+            <TitleButton
+              label="Close window"
+              destructive
               onClick={() => window.logixzen?.window.close()}
-              className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-destructive hover:text-destructive-foreground"
             >
-              <CloseIcon />
-            </button>
+              <X className="size-3.5" strokeWidth={1.5} />
+            </TitleButton>
           </>
         ) : undefined
       }
@@ -102,10 +60,12 @@ export function TitleBar() {
 function TitleButton({
   label,
   onClick,
+  destructive = false,
   children,
 }: {
   label: string;
   onClick: () => void;
+  destructive?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -115,7 +75,11 @@ function TitleButton({
           type="button"
           aria-label={label}
           onClick={onClick}
-          className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          className={
+            destructive
+              ? "flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-destructive hover:text-destructive-foreground"
+              : "flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          }
         >
           {children}
         </button>

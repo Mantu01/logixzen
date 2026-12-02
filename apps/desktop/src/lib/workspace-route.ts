@@ -1,4 +1,4 @@
-export const LAST_ROUTE_KEY = "logixzen.lastRoute";
+const LAST_ROUTE_KEY = "logixzen.lastRoute";
 export const DEFAULT_APP_ROUTE = "/playground";
 
 const RESTORABLE_PREFIXES = [
@@ -22,7 +22,7 @@ export function isRestorableRoute(pathname: string): boolean {
   );
 }
 
-export function normalizeRestorableRoute(raw: string | null | undefined): string {
+function normalizeRestorableRoute(raw: string | null | undefined): string {
   if (!raw) return DEFAULT_APP_ROUTE;
   const trimmed = raw.trim();
   const qIndex = trimmed.indexOf("?");

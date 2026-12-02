@@ -6,19 +6,19 @@ import type {
   ChatTurnResponse,
 } from "../shared/types";
 
-export interface TableColumnSnapshot {
+interface TableColumnSnapshot {
   name: string;
   type: string;
   primaryKey: boolean;
 }
 
-export interface ForeignKeySnapshot {
+interface ForeignKeySnapshot {
   from: string;
   table: string;
   to: string;
 }
 
-export interface TableSnapshot {
+interface TableSnapshot {
   name: string;
   columns: TableColumnSnapshot[];
   primaryKey?: string[];
@@ -32,6 +32,7 @@ export interface AssistantPageContext {
   dialect: "sqlite" | "postgres" | "mysql" | "tsql";
   engineName: string;
   databaseName: string | null;
+  selectedModelId?: string;
   getSchemaSummary: () => TableSnapshot[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
   editor?: {
@@ -83,7 +84,7 @@ function clipText(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars)}\n[truncated]`;
 }
 
-export const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
+const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
   {
     name: "get_active_context",
     description:
@@ -147,7 +148,7 @@ export const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
   },
 ];
 
-export function compactContextHeader(
+function compactContextHeader(
   context: AssistantPageContext,
 ): string {
   return [

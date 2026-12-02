@@ -16,14 +16,22 @@ import type {
 } from "@/shared/engines";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Panel } from "@logixzen/ui/components/panel";
-import { StatusChip, type StatusTone } from "@logixzen/ui/components/ui/status-chip";
+import { StatusChip } from "@logixzen/ui/components/ui/status-chip";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@logixzen/ui/components/ui/table";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@logixzen/ui/components/ui/tooltip";
 import { formatBytes } from "@/shared/format";
-import { methodLabel, statusLabel } from "@/lib/engine-status";
+import { engineTarget, methodLabel, statusLabel, statusTone } from "@/lib/engine-status";
 import { cn } from "@logixzen/ui/lib/utils";
 
 interface InstalledEnginesTableProps {
@@ -39,13 +47,6 @@ interface InstalledEnginesTableProps {
   onOpenDeleteDataConfirm: (record: InstallationRecord) => void;
   onOpenDetails: (record: InstallationRecord) => void;
   isActionExecuting?: boolean;
-}
-
-function statusTone(status: InstallationRecord["status"]): StatusTone {
-  if (status === "ready") return "success";
-  if (status === "needs-repair" || status === "failed") return "warning";
-  if (status === "stopped") return "neutral";
-  return "info";
 }
 
 function EngineRowActions({
@@ -70,10 +71,7 @@ function EngineRowActions({
   onOpenDeleteDataConfirm: (record: InstallationRecord) => void;
 }): React.ReactElement {
   const canSwitch =
-    !isActive &&
-    (record.status === "ready" ||
-      record.status === "stopped" ||
-      record.status === "installed");
+    !isActive && (record.status === "ready" || record.status === "stopped");
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
@@ -170,6 +168,18 @@ export function InstalledEnginesTable({
   onOpenDetails,
   isActionExecuting = false,
 }: InstalledEnginesTableProps): React.ReactElement {
+  const rows = records.map((record) => {
+    const entry = catalog.find((item) => item.id === record.optionId);
+    return {
+      record,
+      entry,
+      displayName: entry?.displayName ?? record.optionId,
+      isActive: record.optionId === activeOptionId,
+      storage: storageUsage[record.optionId],
+      targetText: engineTarget(record),
+    };
+  });
+
   return (
     <Panel
       title="Installed engines"
@@ -192,17 +202,7 @@ export function InstalledEnginesTable({
       }
     >
       <div className="divide-y divide-border md:hidden">
-        {records.map((record) => {
-          const entry = catalog.find((item) => item.id === record.optionId);
-          const displayName = entry?.displayName ?? record.optionId;
-          const isActive = record.optionId === activeOptionId;
-          const storage = storageUsage[record.optionId];
-          const targetText =
-            record.port !== undefined
-              ? `127.0.0.1:${record.port}`
-              : (record.dataLocation ?? "—");
-
-          return (
+        {rows.map(({ record, entry, displayName, isActive, storage, targetText }) => (
             <div
               key={record.optionId}
               className={cn(
@@ -244,7 +244,7 @@ export function InstalledEnginesTable({
                     {storage?.practiceBytes !== undefined
                       ? formatBytes(storage.practiceBytes)
                       : "—"}{" "}
-                    · Total{" "}
+                     · Total{" "}
                     {storage?.dataBytes !== undefined
                       ? formatBytes(storage.dataBytes)
                       : "—"}
@@ -264,126 +264,114 @@ export function InstalledEnginesTable({
                 onOpenDeleteDataConfirm={onOpenDeleteDataConfirm}
               />
             </div>
-          );
-        })}
+        ))}
       </div>
 
       <div className="hidden w-full overflow-x-auto md:block">
-        <table className="w-full table-auto border-collapse text-left text-[11.5px]">
-          <thead>
-            <tr className="border-b border-border bg-surface-alt font-mono text-[9.5px] uppercase tracking-wider text-muted">
-              <th className="border-r border-border px-3 py-2 font-semibold">Engine</th>
-              <th className="border-r border-border px-3 py-2 font-semibold">Runtime</th>
-              <th className="border-r border-border px-3 py-2 font-semibold">Target</th>
-              <th className="border-r border-border px-3 py-2 font-semibold">Status</th>
-              <th className="border-r border-border px-3 py-2 font-semibold">Storage</th>
-              <th className="px-3 py-2 text-right font-semibold">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {records.map((record) => {
-              const entry = catalog.find((item) => item.id === record.optionId);
-              const displayName = entry?.displayName ?? record.optionId;
-              const isActive = record.optionId === activeOptionId;
-              const storage = storageUsage[record.optionId];
-              const targetText =
-                record.port !== undefined
-                  ? `127.0.0.1:${record.port}`
-                  : (record.dataLocation ?? "—");
+        <Table className="text-[11.5px]">
+          <TableHeader>
+            <TableRow className="border-b border-border bg-surface-alt font-mono text-[9.5px] uppercase tracking-wider text-muted hover:bg-surface-alt">
+              <TableHead className="h-auto border-r border-border px-3 py-2 font-semibold">Engine</TableHead>
+              <TableHead className="h-auto border-r border-border px-3 py-2 font-semibold">Runtime</TableHead>
+              <TableHead className="h-auto border-r border-border px-3 py-2 font-semibold">Target</TableHead>
+              <TableHead className="h-auto border-r border-border px-3 py-2 font-semibold">Status</TableHead>
+              <TableHead className="h-auto border-r border-border px-3 py-2 font-semibold">Storage</TableHead>
+              <TableHead className="h-auto px-3 py-2 text-right font-semibold">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map(({ record, entry, displayName, isActive, storage, targetText }) => (
+              <TableRow
+                key={record.optionId}
+                className={cn(
+                  "border-b border-border last:border-b-0 odd:bg-surface even:bg-surface-alt/35 hover:bg-surface-hover/60",
+                  isActive && "bg-primary/[0.04]",
+                )}
+              >
+                <TableCell className="border-r border-border px-3 py-2.5 align-middle">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-foreground">
+                      {displayName}
+                    </span>
+                    {isActive ? (
+                      <StatusChip tone="info">Active</StatusChip>
+                    ) : null}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-muted-dim">
+                    {record.optionId}
+                  </div>
+                </TableCell>
 
-              return (
-                <tr
-                  key={record.optionId}
-                  className={cn(
-                    "border-b border-border last:border-b-0 odd:bg-surface even:bg-surface-alt/35 transition-colors hover:bg-surface-hover/60",
-                    isActive && "bg-primary/[0.04]",
+                <TableCell className="whitespace-nowrap border-r border-border px-3 py-2.5 align-middle">
+                  <div className="text-foreground/90">
+                    {methodLabel(record.method)}
+                  </div>
+                  <div className="numeric mt-0.5 font-mono text-[10px] text-muted-dim">
+                    v{record.installedVersion ?? entry?.pin ?? "—"}
+                  </div>
+                </TableCell>
+
+                <TableCell className="max-w-[180px] border-r border-border px-3 py-2.5 align-middle font-mono text-[11px] text-muted-dim">
+                  {targetText !== "—" ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="block truncate">{targetText}</span>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-md break-all font-mono text-[11px]">
+                        {record.port !== undefined && record.dataLocation
+                          ? `127.0.0.1:${record.port} · ${record.dataLocation}`
+                          : targetText}
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    "—"
                   )}
-                >
-                  <td className="border-r border-border px-3 py-2.5 align-middle">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-foreground">
-                        {displayName}
-                      </span>
-                      {isActive ? (
-                        <StatusChip tone="info">Active</StatusChip>
-                      ) : null}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[10px] text-muted-dim">
-                      {record.optionId}
-                    </div>
-                  </td>
+                </TableCell>
 
-                  <td className="whitespace-nowrap border-r border-border px-3 py-2.5 align-middle">
-                    <div className="text-foreground/90">
-                      {methodLabel(record.method)}
-                    </div>
-                    <div className="numeric mt-0.5 font-mono text-[10px] text-muted-dim">
-                      v{record.installedVersion ?? entry?.pin ?? "—"}
-                    </div>
-                  </td>
+                <TableCell className="whitespace-nowrap border-r border-border px-3 py-2.5 align-middle">
+                  <StatusChip tone={statusTone(record.status)}>
+                    {statusLabel(record.status)}
+                  </StatusChip>
+                </TableCell>
 
-                  <td className="max-w-[180px] border-r border-border px-3 py-2.5 align-middle font-mono text-[11px] text-muted-dim">
-                    {targetText !== "—" ? (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="block truncate">{targetText}</span>
-                        </TooltipTrigger>
-                        <TooltipContent className="max-w-md break-all font-mono text-[11px]">
-                          {record.port !== undefined && record.dataLocation
-                            ? `127.0.0.1:${record.port} · ${record.dataLocation}`
-                            : targetText}
-                        </TooltipContent>
-                      </Tooltip>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
+                <TableCell className="numeric whitespace-nowrap border-r border-border px-3 py-2.5 align-middle font-mono">
+                  <div className="flex items-baseline gap-1.5 text-[11px] text-foreground">
+                    <span className="text-[9.5px] uppercase text-muted-dim">
+                      DB
+                    </span>
+                    <span>
+                      {storage?.practiceBytes !== undefined
+                        ? formatBytes(storage.practiceBytes)
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-1.5 text-[10px] text-muted-dim">
+                    <span className="text-[9px] uppercase">Total</span>
+                    <span>
+                      {storage?.dataBytes !== undefined
+                        ? formatBytes(storage.dataBytes)
+                        : "—"}
+                    </span>
+                  </div>
+                </TableCell>
 
-                  <td className="whitespace-nowrap border-r border-border px-3 py-2.5 align-middle">
-                    <StatusChip tone={statusTone(record.status)}>
-                      {statusLabel(record.status)}
-                    </StatusChip>
-                  </td>
-
-                  <td className="numeric whitespace-nowrap border-r border-border px-3 py-2.5 align-middle font-mono">
-                    <div className="flex items-baseline gap-1.5 text-[11px] text-foreground">
-                      <span className="text-[9.5px] uppercase text-muted-dim">
-                        DB
-                      </span>
-                      <span>
-                        {storage?.practiceBytes !== undefined
-                          ? formatBytes(storage.practiceBytes)
-                          : "—"}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-baseline gap-1.5 text-[10px] text-muted-dim">
-                      <span className="text-[9px] uppercase">Total</span>
-                      <span>
-                        {storage?.dataBytes !== undefined
-                          ? formatBytes(storage.dataBytes)
-                          : "—"}
-                      </span>
-                    </div>
-                  </td>
-
-                  <td className="whitespace-nowrap px-3 py-2.5 align-middle">
-                    <EngineRowActions
-                      record={record}
-                      displayName={displayName}
-                      isActive={isActive}
-                      isActionExecuting={isActionExecuting}
-                      onSwitch={onSwitch}
-                      onVerify={onVerify}
-                      onOpenDetails={onOpenDetails}
-                      onOpenUninstallConfirm={onOpenUninstallConfirm}
-                      onOpenDeleteDataConfirm={onOpenDeleteDataConfirm}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                <TableCell className="whitespace-nowrap px-3 py-2.5 align-middle">
+                  <EngineRowActions
+                    record={record}
+                    displayName={displayName}
+                    isActive={isActive}
+                    isActionExecuting={isActionExecuting}
+                    onSwitch={onSwitch}
+                    onVerify={onVerify}
+                    onOpenDetails={onOpenDetails}
+                    onOpenUninstallConfirm={onOpenUninstallConfirm}
+                    onOpenDeleteDataConfirm={onOpenDeleteDataConfirm}
+                  />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </div>
     </Panel>
   );

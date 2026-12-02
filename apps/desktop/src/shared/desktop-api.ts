@@ -2,7 +2,6 @@ import type {
   AddonInfo,
   AddonInstallProgress,
   AddonInstallResult,
-  AddonUpdateInfo,
 } from "./addons";
 import type {
   BridgeResult,
@@ -18,7 +17,7 @@ import type {
   VerificationResult,
 } from "./engines";
 
-export interface FileFilter {
+interface FileFilter {
   name: string;
   extensions: string[];
 }
@@ -47,7 +46,7 @@ export interface SqlResult {
   executionTimeMs: number;
 }
 
-export interface ForeignKeyInfo {
+interface ForeignKeyInfo {
   from: string;
   table: string;
   to: string;
@@ -71,7 +70,7 @@ export interface TableInfo {
   foreignKeys: ForeignKeyInfo[];
 }
 
-export interface SetupApi {
+interface SetupApi {
   snapshot: () => Promise<BridgeResult<PlatformSnapshot>>;
   catalog: () => Promise<BridgeResult<EngineCatalogEntry[]>>;
   compatibility: () => Promise<BridgeResult<EngineOffer[]>>;
@@ -82,7 +81,6 @@ export interface SetupApi {
   ) => Promise<BridgeResult<VerificationResult>>;
   startJob: (request: StartJobRequest) => Promise<BridgeResult<Job>>;
   cancelJob: (jobId: string) => Promise<BridgeResult<Job>>;
-  resumeJob: (jobId: string) => Promise<BridgeResult<Job>>;
   cleanupJob: (jobId: string) => Promise<BridgeResult<Job>>;
   checkWaitingJob: (jobId: string) => Promise<BridgeResult<Job>>;
   confirmIrreversible: (
@@ -94,12 +92,11 @@ export interface SetupApi {
   switch: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
   getActiveEngine: () => Promise<BridgeResult<EngineOptionId | null>>;
   storageUsage: () => Promise<BridgeResult<Record<string, EngineStorageUsage>>>;
-  repair: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
   uninstall: (optionId: EngineOptionId) => Promise<BridgeResult<Job>>;
   removeData: (optionId: EngineOptionId) => Promise<BridgeResult<void>>;
 }
 
-export interface AddonsApi {
+interface AddonsApi {
   list: () => Promise<AddonInfo[]>;
   installFromUrl: (
     url: string,
@@ -113,7 +110,6 @@ export interface AddonsApi {
   onProgress: (
     callback: (progress: AddonInstallProgress) => void,
   ) => () => void;
-  checkForUpdates: () => Promise<AddonUpdateInfo[]>;
 }
 
 export interface DesktopApi {
@@ -146,7 +142,7 @@ export interface DesktopApi {
     use: (name: string) => Promise<void>;
     list: () => Promise<string[]>;
     active: () => Promise<string | null>;
-    getSchema: () => Promise<TableInfo[]>;
+    getSchema: (force?: boolean) => Promise<TableInfo[]>;
     isolatedRun: (setupSql: string, sql: string) => Promise<SqlResult[]>;
   };
   files: {

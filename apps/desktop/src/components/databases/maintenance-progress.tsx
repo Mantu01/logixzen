@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AlertCircle, AlertTriangle } from "lucide-react";
 import type { Job } from "@/shared/engines";
+import { Alert, AlertDescription, AlertTitle } from "@logixzen/ui/components/ui/alert";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { JobProgressBar, JobStageList } from "@/components/jobs/job-stages";
 
@@ -33,6 +34,7 @@ export function MaintenanceProgress({
 }: MaintenanceProgressProps): React.ReactElement {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
+  const [busy, setBusy] = useState<"cancel" | "dismiss" | null>(null);
 
   const currentStage = job.stages[job.currentStageIndex];
   const isRunning = job.state === "running" || job.state === "queued";
@@ -40,12 +42,25 @@ export function MaintenanceProgress({
   const percent =
     download?.determinate === true ? Math.round(download.percent) : null;
 
+  const runAction = async (
+    kind: "cancel" | "dismiss",
+    fn: () => Promise<void>,
+  ): Promise<void> => {
+    if (busy !== null) return;
+    setBusy(kind);
+    try {
+      await fn();
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleCancelClick = async (): Promise<void> => {
     if (currentStage?.irreversible && !confirmingCancel) {
       setConfirmingCancel(true);
       return;
     }
-    await onCancel();
+    await runAction("cancel", onCancel);
     setConfirmingCancel(false);
   };
 
@@ -66,40 +81,41 @@ export function MaintenanceProgress({
       <JobStageList job={job} />
 
       {job.state === "waiting-for-user" ? (
-        <div className="flex flex-col gap-2 border border-warning/40 bg-warning/10 p-2.5">
+        <Alert className="flex flex-col gap-2 border-warning/40 bg-warning/10 p-2.5">
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
             <div className="min-w-0">
-              <div className="font-medium text-foreground">
+              <AlertTitle className="font-medium text-foreground">
                 External action required
-              </div>
-              <p className="mt-0.5 whitespace-pre-wrap text-[11px] leading-relaxed text-muted">
+              </AlertTitle>
+              <AlertDescription className="mt-0.5 whitespace-pre-wrap text-[11px] leading-relaxed text-muted">
                 {job.waitingAction ??
                   "Complete the step outside LogixZen, then check again."}
-              </p>
+              </AlertDescription>
             </div>
           </div>
           {onCheckWaiting ? (
             <Button
               type="button"
               size="sm"
+              disabled={busy !== null}
               onClick={onCheckWaiting}
-              className="h-7 px-2.5 text-[11px]"
+              className="h-7 w-fit px-2.5 text-[11px]"
             >
               Check again
             </Button>
           ) : null}
-        </div>
+        </Alert>
       ) : null}
 
       {job.state === "failed" && job.failure ? (
-        <div className="flex flex-col gap-2.5 border border-destructive/40 bg-destructive/10 p-2.5">
+        <Alert variant="destructive" className="flex flex-col gap-2.5 p-2.5">
           <div className="flex items-start gap-2">
             <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
             <div className="min-w-0">
-              <div className="font-medium text-destructive">
+              <AlertTitle className="font-medium text-destructive">
                 {job.failure.cause}
-              </div>
+              </AlertTitle>
               {showTechnicalDetails && job.failure.detail ? (
                 <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap border border-destructive/30 bg-background p-2 font-mono text-[10.5px] text-muted">
                   {job.failure.detail}
@@ -113,6 +129,7 @@ export function MaintenanceProgress({
               <Button
                 type="button"
                 size="sm"
+                disabled={busy !== null}
                 onClick={onRetry}
                 className="h-7 px-2.5 text-[11px]"
               >
@@ -134,13 +151,14 @@ export function MaintenanceProgress({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => void onDismiss()}
+              disabled={busy !== null}
+              onClick={() => void runAction("dismiss", onDismiss)}
               className="h-7 border-border px-2 text-[11px]"
             >
               Dismiss
             </Button>
           </div>
-        </div>
+        </Alert>
       ) : null}
 
       <div className="flex items-center justify-between">
@@ -154,9 +172,14 @@ export function MaintenanceProgress({
                 type="button"
                 variant="destructive"
                 size="sm"
+                disabled={busy !== null}
                 onClick={() => {
-                  onConfirmIrreversible?.(true);
                   setConfirmingCancel(false);
+                  if (onConfirmIrreversible) {
+                    onConfirmIrreversible(true);
+                  } else {
+                    void runAction("cancel", onCancel);
+                  }
                 }}
                 className="h-6 px-2 text-[10.5px]"
               >
@@ -166,6 +189,7 @@ export function MaintenanceProgress({
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={busy !== null}
                 onClick={() => {
                   onConfirmIrreversible?.(false);
                   setConfirmingCancel(false);
@@ -181,6 +205,7 @@ export function MaintenanceProgress({
             type="button"
             variant="outline"
             size="sm"
+            disabled={busy !== null}
             onClick={() => void handleCancelClick()}
             className="h-7 border-border px-2 text-[11px]"
           >
@@ -191,7 +216,8 @@ export function MaintenanceProgress({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void onDismiss()}
+            disabled={busy !== null}
+            onClick={() => void runAction("dismiss", onDismiss)}
             className="h-7 border-border px-2 text-[11px]"
           >
             Close

@@ -19,11 +19,13 @@ import type {
 
 const PACK_VERSION = 2;
 
+function failPack<T>(issues: PackIssue[]): PackParseResult<T> {
+  return { ok: false, data: null, issues };
+}
+
 function readObject(
   text: string,
-):
-  | { ok: true; value: Record<string, unknown> }
-  | { ok: false; issues: PackIssue[] } {
+): { ok: true; value: Record<string, unknown> } | { ok: false; issues: PackIssue[] } {
   if (text.trim().length === 0) {
     return { ok: false, issues: [{ path: "$", message: "File is empty" }] };
   }
@@ -31,37 +33,16 @@ function readObject(
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    const message = errorMessage(error);
-    return {
-      ok: false,
-      issues: [{ path: "$", message: `Invalid JSON: ${message}` }],
-    };
+    return { ok: false, issues: [{ path: "$", message: `Invalid JSON: ${errorMessage(error)}` }] };
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return {
-      ok: false,
-      issues: [
-        { path: "$", message: "Expected a JSON object with a version field" },
-      ],
-    };
+    return { ok: false, issues: [{ path: "$", message: "Expected a JSON object with a version field" }] };
   }
   const record = parsed as Record<string, unknown>;
   if (typeof record.version !== "number" || !Number.isInteger(record.version)) {
-    return {
-      ok: false,
-      issues: [{ path: "version", message: "version must be an integer" }],
-    };
+    return { ok: false, issues: [{ path: "version", message: "version must be an integer" }] };
   }
   return { ok: true, value: record };
-}
-
-function arrayAt(
-  value: Record<string, unknown>,
-  key: string,
-): unknown[] | null {
-  const item = value[key];
-  if (!Array.isArray(item)) return null;
-  return item;
 }
 
 function validateArray<T>(
@@ -79,107 +60,39 @@ function validateArray<T>(
       return;
     }
     if (issues.length < maxIssues) {
-      issues.push({
-        path: `${prefix}[${index}]`,
-        message: `Item does not match the pack schema`,
-      });
+      issues.push({ path: `${prefix}[${index}]`, message: "Item does not match the pack schema" });
     } else if (issues.length === maxIssues) {
-      issues.push({
-        path: prefix,
-        message: "Additional schema errors omitted",
-      });
+      issues.push({ path: prefix, message: "Additional schema errors omitted" });
     }
   });
   return { data, issues };
 }
 
-function parseDatabasePack(
+function validateField<T>(
   value: Record<string, unknown>,
-): PackParseResult<DatabasePack> {
-  const items = arrayAt(value, "datasets");
-  if (items === null) {
-    return {
-      ok: false,
-      data: null,
-      issues: [{ path: "datasets", message: "Missing datasets array" }],
-    };
+  key: string,
+  schema: { safeParse: (value: unknown) => { success: boolean; data?: T } },
+): { present: boolean; data: T[]; issues: PackIssue[] } {
+  const raw = value[key];
+  if (!Array.isArray(raw)) {
+    return { present: false, data: [], issues: [] };
   }
-  const { data, issues } = validateArray<Dataset>(
-    items,
-    DatasetSchema,
-    "datasets",
-  );
-  return {
-    ok: issues.length === 0 && data.length > 0,
-    data: issues.length === 0 ? { version: 2, datasets: data } : null,
-    issues,
-  };
+  return { present: true, ...validateArray<T>(raw, schema, key) };
 }
 
-function parseQuestionsPack(
-  value: Record<string, unknown>,
-): PackParseResult<QuestionsPack> {
-  const items = arrayAt(value, "questions");
-  if (items === null) {
-    return {
-      ok: false,
-      data: null,
-      issues: [{ path: "questions", message: "Missing questions array" }],
-    };
-  }
-  const questionResult = validateArray<Question>(
-    items,
-    QuestionSchema,
-    "questions",
-  );
-  const topicItems = arrayAt(value, "topics");
-  let topics: Topic[] = [];
-  if (topicItems !== null) {
-    const topicResult = validateArray<Topic>(topicItems, TopicSchema, "topics");
-    topics = topicResult.data;
-  }
-  const ok =
-    questionResult.issues.length === 0 && questionResult.data.length > 0;
+function noteSchema(strict: boolean) {
   return {
-    ok,
-    data: ok
-      ? {
-          version: 2,
-          topics: topics.length > 0 ? topics : undefined,
-          questions: questionResult.data,
-        }
-      : null,
-    issues: questionResult.issues,
-  };
-}
-
-function parseNotesPack(
-  value: Record<string, unknown>,
-): PackParseResult<NotesPack> {
-  const items = arrayAt(value, "notes");
-  if (items === null) {
-    return {
-      ok: false,
-      data: null,
-      issues: [{ path: "notes", message: "Missing notes array" }],
-    };
-  }
-  const noteSchema = {
     safeParse: (value: unknown) => {
-      if (typeof value !== "object" || value === null)
-        return { success: false as const };
+      if (typeof value !== "object" || value === null) return { success: false as const };
       const note = value as Record<string, unknown>;
       if (
-        typeof note.id !== "string" ||
-        note.id.length === 0 ||
-        typeof note.title !== "string" ||
-        note.title.length === 0 ||
-        typeof note.category !== "string" ||
-        note.category.length === 0 ||
-        typeof note.content !== "string" ||
-        note.content.length === 0 ||
-        !Array.isArray(note.tags)
+        typeof note.id !== "string" || !note.id ||
+        typeof note.title !== "string" || !note.title ||
+        typeof note.content !== "string" || !note.content
       ) {
+        return { success: false as const };
+      }
+      if (strict && (typeof note.category !== "string" || !note.category || !Array.isArray(note.tags))) {
         return { success: false as const };
       }
       return {
@@ -187,96 +100,75 @@ function parseNotesPack(
         data: {
           id: note.id,
           title: note.title,
-          category: note.category,
+          category: typeof note.category === "string" ? note.category : "General",
           content: note.content,
-          tags: note.tags.filter(
-            (tag): tag is string => typeof tag === "string",
-          ),
+          tags: Array.isArray(note.tags) ? note.tags.filter((t): t is string => typeof t === "string") : [],
         } satisfies Note,
       };
     },
   };
-  const { data, issues } = validateArray<Note>(items, noteSchema, "notes");
-  return {
-    ok: issues.length === 0 && data.length > 0,
-    data: issues.length === 0 ? { version: 2, notes: data } : null,
-    issues,
-  };
 }
 
-function parseBundlePack(
+function parseSingleSection<T, P extends PackFile>(
   value: Record<string, unknown>,
-): PackParseResult<BundlePack> {
-  const issues: PackIssue[] = [];
-  let datasets: Dataset[] | undefined;
-  let questions: Question[] | undefined;
-  let topics: Topic[] | undefined;
-  let notes: Note[] | undefined;
+  key: string,
+  schema: { safeParse: (value: unknown) => { success: boolean; data?: T } },
+  build: (items: T[]) => P,
+): PackParseResult<P> {
+  const res = validateField<T>(value, key, schema);
+  if (!res.present) return failPack([{ path: key, message: `Missing ${key} array` }]);
+  if (res.issues.length > 0) return failPack(res.issues);
+  if (res.data.length === 0) return failPack([{ path: key, message: `No ${key} found in this file` }]);
+  return { ok: true, data: build(res.data), issues: [] };
+}
 
-  const datasetItems = arrayAt(value, "datasets");
-  if (datasetItems !== null) {
-    const res = validateArray<Dataset>(datasetItems, DatasetSchema, "datasets");
-    datasets = res.data;
-    issues.push(...res.issues);
-  }
-
-  const questionItems = arrayAt(value, "questions");
-  if (questionItems !== null) {
-    const res = validateArray<Question>(questionItems, QuestionSchema, "questions");
-    questions = res.data;
-    issues.push(...res.issues);
-  }
-
-  const topicItems = arrayAt(value, "topics");
-  if (topicItems !== null) {
-    const res = validateArray<Topic>(topicItems, TopicSchema, "topics");
-    topics = res.data;
-    issues.push(...res.issues);
-  }
-
-  const noteItems = arrayAt(value, "notes");
-  if (noteItems !== null) {
-    const noteSchema = {
-      safeParse: (val: unknown) => {
-        if (typeof val !== "object" || val === null) return { success: false as const };
-        const n = val as Record<string, unknown>;
-        if (typeof n.id !== "string" || typeof n.title !== "string" || typeof n.content !== "string") {
-          return { success: false as const };
-        }
-        return {
-          success: true as const,
-          data: {
-            id: n.id,
-            title: n.title,
-            category: typeof n.category === "string" ? n.category : "General",
-            content: n.content,
-            tags: Array.isArray(n.tags) ? n.tags.filter((t): t is string => typeof t === "string") : [],
-          } satisfies Note,
-        };
-      },
-    };
-    const res = validateArray<Note>(noteItems, noteSchema, "notes");
-    notes = res.data;
-    issues.push(...res.issues);
-  }
-
-  const hasAny = (datasets?.length ?? 0) > 0 || (questions?.length ?? 0) > 0 || (notes?.length ?? 0) > 0;
+function parseQuestionsPack(value: Record<string, unknown>): PackParseResult<QuestionsPack> {
+  const qRes = validateField<Question>(value, "questions", QuestionSchema);
+  if (!qRes.present) return failPack([{ path: "questions", message: "Missing questions array" }]);
+  const tRes = validateField<Topic>(value, "topics", TopicSchema);
+  const issues = [...qRes.issues, ...tRes.issues];
+  if (issues.length > 0) return failPack(issues);
+  if (qRes.data.length === 0) return failPack([{ path: "questions", message: "No questions found in this file" }]);
   return {
-    ok: issues.length === 0 && hasAny,
-    data: issues.length === 0 ? { version: 2, datasets, questions, topics, notes } : null,
-    issues,
+    ok: true,
+    data: {
+      version: PACK_VERSION,
+      topics: tRes.data.length > 0 ? tRes.data : undefined,
+      questions: qRes.data,
+    },
+    issues: [],
   };
 }
 
-function detectPackKind(value: unknown): PackKind | null {
-  if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
+function parseBundlePack(value: Record<string, unknown>): PackParseResult<BundlePack> {
+  const dRes = validateField<Dataset>(value, "datasets", DatasetSchema);
+  const qRes = validateField<Question>(value, "questions", QuestionSchema);
+  const tRes = validateField<Topic>(value, "topics", TopicSchema);
+  const nRes = validateField<Note>(value, "notes", noteSchema(false));
+  const issues = [...dRes.issues, ...qRes.issues, ...tRes.issues, ...nRes.issues];
+  if (issues.length > 0) return failPack(issues);
+  const hasAny = dRes.data.length > 0 || qRes.data.length > 0 || nRes.data.length > 0;
+  if (!hasAny) {
+    return failPack([{ path: "$", message: "Bundle contains no datasets, questions, or notes" }]);
+  }
+  return {
+    ok: true,
+    data: {
+      version: PACK_VERSION,
+      datasets: dRes.present ? dRes.data : undefined,
+      questions: qRes.present ? qRes.data : undefined,
+      topics: tRes.present ? tRes.data : undefined,
+      notes: nRes.present ? nRes.data : undefined,
+    },
+    issues: [],
+  };
+}
+
+function detectPackKind(record: Record<string, unknown>): PackKind | null {
   const hasDatasets = Array.isArray(record.datasets);
   const hasQuestions = Array.isArray(record.questions);
   const hasNotes = Array.isArray(record.notes);
-  if ((hasDatasets && hasQuestions) || (hasDatasets && hasNotes) || (hasQuestions && hasNotes)) {
-    return "bundle";
-  }
+  if ([hasDatasets, hasQuestions, hasNotes].filter(Boolean).length >= 2) return "bundle";
   if (hasDatasets) return "databases";
   if (hasQuestions) return "questions";
   if (hasNotes) return "notes";
@@ -285,43 +177,41 @@ function detectPackKind(value: unknown): PackKind | null {
 
 export function parsePackFile(
   text: string,
-): { kind: PackKind; result: PackParseResult<PackFile> } | null {
+): { kind: PackKind; result: PackParseResult<PackFile> } {
   const probe = readObject(text);
-  if (!probe.ok)
-    return {
-      kind: "questions",
-      result: { ok: false, data: null, issues: probe.issues },
-    };
+  if (!probe.ok) return { kind: "questions", result: failPack(probe.issues) };
   const kind = detectPackKind(probe.value);
   if (kind === null) {
     return {
       kind: "questions",
-      result: {
-        ok: false,
-        data: null,
-        issues: [
-          {
-            path: "$",
-            message:
-              "Unrecognized pack: expected a datasets, questions, or notes array",
-          },
-        ],
-      },
+      result: failPack([{ path: "$", message: "Unrecognized pack: expected a datasets, questions, or notes array" }]),
     };
   }
-  if (kind === "bundle")
-    return { kind, result: parseBundlePack(probe.value) };
-  if (kind === "databases")
-    return { kind, result: parseDatabasePack(probe.value) };
-  if (kind === "questions")
-    return { kind, result: parseQuestionsPack(probe.value) };
-  return { kind, result: parseNotesPack(probe.value) };
+  if (kind === "bundle") return { kind, result: parseBundlePack(probe.value) };
+  if (kind === "databases") {
+    return {
+      kind,
+      result: parseSingleSection<Dataset, DatabasePack>(
+        probe.value,
+        "datasets",
+        DatasetSchema,
+        (datasets) => ({ version: PACK_VERSION, datasets }),
+      ),
+    };
+  }
+  if (kind === "questions") return { kind, result: parseQuestionsPack(probe.value) };
+  return {
+    kind,
+    result: parseSingleSection<Note, NotesPack>(
+      probe.value,
+      "notes",
+      noteSchema(true),
+      (notes) => ({ version: PACK_VERSION, notes }),
+    ),
+  };
 }
 
-export function serializeQuestionsPack(
-  topics: Topic[],
-  questions: Question[],
-): string {
+export function serializeQuestionsPack(topics: Topic[], questions: Question[]): string {
   return JSON.stringify({ version: PACK_VERSION, topics, questions }, null, 2);
 }
 
@@ -329,10 +219,7 @@ export function serializeNotesPack(notes: Note[]): string {
   return JSON.stringify({ version: PACK_VERSION, notes }, null, 2);
 }
 
-export function mergeById<T extends { id: string }>(
-  current: T[],
-  incoming: T[],
-): T[] {
+export function mergeById<T extends { id: string }>(current: T[], incoming: T[]): T[] {
   const map = new Map(current.map((item) => [item.id, item]));
   for (const item of incoming) map.set(item.id, item);
   return Array.from(map.values());

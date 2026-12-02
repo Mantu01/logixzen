@@ -2,18 +2,9 @@
 
 import { useState } from "react";
 import { AlertOctagon } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@logixzen/ui/components/ui/alert-dialog";
 import { Field, FieldLabel } from "@logixzen/ui/components/ui/field";
 import { Input } from "@logixzen/ui/components/ui/input";
+import { EngineConfirmDialog } from "./confirm-action-dialog";
 
 interface DeleteDataDialogProps {
   engineName: string;
@@ -41,63 +32,42 @@ export function DeleteDataDialog({
   };
 
   const handleConfirm = async (): Promise<void> => {
-    if (!matches || isExecuting) return;
     await onConfirm();
     setInputVal("");
   };
 
   return (
-    <AlertDialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
-      <AlertDialogContent className="border-destructive/50">
-        <AlertDialogHeader>
-          <div className="flex items-start gap-3 text-left">
-            <span className="flex size-8 shrink-0 items-center justify-center border border-destructive/30 bg-destructive/10 text-destructive">
-              <AlertOctagon className="size-4" />
-            </span>
-            <div className="flex flex-col gap-1">
-              <AlertDialogTitle>
-                Permanently Delete {engineName} Data?
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                This will permanently delete all user-created databases and data
-                files stored for this engine. This action cannot be undone.
-              </AlertDialogDescription>
-            </div>
-          </div>
-        </AlertDialogHeader>
-
-        <Field>
-          <FieldLabel htmlFor="confirm-input" className="text-[11px] text-muted">
-            Type{" "}
-            <span className="font-mono font-semibold text-destructive">
-              {CONFIRMATION_PHRASE}
-            </span>{" "}
-            to confirm data deletion:
-          </FieldLabel>
-          <Input
-            id="confirm-input"
-            type="text"
-            value={inputVal}
-            onChange={(e) => setInputVal(e.target.value)}
-            placeholder={CONFIRMATION_PHRASE}
-            className="font-mono text-[12px]"
-            autoFocus
-          />
-        </Field>
-
-        <AlertDialogFooter>
-          <AlertDialogCancel onClick={handleClose} disabled={isExecuting}>
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={() => void handleConfirm()}
-            disabled={!matches || isExecuting}
-          >
-            {isExecuting ? "Deleting..." : "Permanently Delete Data"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <EngineConfirmDialog
+      isOpen={isOpen}
+      onConfirm={handleConfirm}
+      onCancel={handleClose}
+      isExecuting={isExecuting}
+      confirmDisabled={!matches}
+      tone="destructive"
+      icon={<AlertOctagon className="size-4" />}
+      title={`Permanently Delete ${engineName} Data?`}
+      description="This will permanently delete all user-created databases and data files stored for this engine. This action cannot be undone."
+      confirmLabel="Permanently Delete Data"
+      executingLabel="Deleting..."
+    >
+      <Field>
+        <FieldLabel htmlFor="confirm-input" className="text-[11px] text-muted">
+          Type{" "}
+          <span className="font-mono font-semibold text-destructive">
+            {CONFIRMATION_PHRASE}
+          </span>{" "}
+          to confirm data deletion:
+        </FieldLabel>
+        <Input
+          id="confirm-input"
+          type="text"
+          value={inputVal}
+          onChange={(e) => setInputVal(e.target.value)}
+          placeholder={CONFIRMATION_PHRASE}
+          className="font-mono text-[12px]"
+          autoFocus
+        />
+      </Field>
+    </EngineConfirmDialog>
   );
 }

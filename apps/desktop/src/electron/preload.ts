@@ -45,7 +45,7 @@ const api: DesktopApi = {
     use: (name) => ipcRenderer.invoke("database:use", name),
     list: () => ipcRenderer.invoke("database:list"),
     active: () => ipcRenderer.invoke("database:active"),
-    getSchema: () => ipcRenderer.invoke("database:get-schema"),
+    getSchema: (force) => ipcRenderer.invoke("database:get-schema", force),
     isolatedRun: (setupSql, sql) =>
       ipcRenderer.invoke("database:isolated-run", setupSql, sql) as Promise<
         SqlResult[]
@@ -66,7 +66,6 @@ const api: DesktopApi = {
       ipcRenderer.invoke("setup:verify-connection", optionId),
     startJob: (request) => ipcRenderer.invoke("setup:start-job", request),
     cancelJob: (jobId) => ipcRenderer.invoke("setup:cancel-job", jobId),
-    resumeJob: (jobId) => ipcRenderer.invoke("setup:resume-job", jobId),
     cleanupJob: (jobId) => ipcRenderer.invoke("setup:cleanup-job", jobId),
     checkWaitingJob: (jobId) =>
       ipcRenderer.invoke("setup:check-waiting-job", jobId),
@@ -93,7 +92,6 @@ const api: DesktopApi = {
     switch: (optionId) => ipcRenderer.invoke("setup:switch", optionId),
     getActiveEngine: () => ipcRenderer.invoke("setup:active-engine"),
     storageUsage: () => ipcRenderer.invoke("setup:storage-usage"),
-    repair: (optionId) => ipcRenderer.invoke("setup:repair", optionId),
     uninstall: (optionId) => ipcRenderer.invoke("setup:uninstall", optionId),
     removeData: (optionId) => ipcRenderer.invoke("setup:remove-data", optionId),
   },
@@ -131,7 +129,6 @@ const api: DesktopApi = {
         ipcRenderer.removeListener("addons:progress", listener);
       };
     },
-    checkForUpdates: () => invokeAddon("addons:check-updates"),
   },
   notifications: {
     badge: (title, body) =>

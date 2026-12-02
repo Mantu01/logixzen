@@ -1,22 +1,13 @@
 import type {
   AddonInfo,
-  AddonInstallProgress,
-  AddonInstallResult,
   AddonKind,
-  AddonLifecycleState,
   AddonPermission,
-  AddonUpdateInfo,
   SlotName,
 } from "../../shared/addons";
 
 export type {
-  AddonInfo,
-  AddonInstallProgress,
-  AddonInstallResult,
   AddonKind,
-  AddonLifecycleState,
   AddonPermission,
-  AddonUpdateInfo,
   SlotName,
 };
 

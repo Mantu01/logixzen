@@ -4,12 +4,13 @@ import {
   runAgentTurn,
   type AssistantPageContext,
 } from "../agent/tools";
-import type {
-  AgentMessage,
-  AiConfigView,
-  AiModelProfileView,
-  ChatTurnRequest,
-  ChatTurnResponse,
+import {
+  isLocalEndpoint,
+  type AgentMessage,
+  type AiConfigView,
+  type AiModelProfileView,
+  type ChatTurnRequest,
+  type ChatTurnResponse,
 } from "../shared/types";
 import { getAddonHost, invokeAi } from "./host";
 
@@ -101,12 +102,6 @@ function quickPrompts(context: AssistantPageContext): QuickPrompt[] {
   }
 }
 
-function isLocalEndpoint(baseUrl: string): boolean {
-  return /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/|$)/i.test(
-    baseUrl.trim(),
-  );
-}
-
 function openAssistantSettings(): void {
   window.dispatchEvent(
     new CustomEvent("logixzen:navigate", { detail: SETTINGS_PATH }),
@@ -147,16 +142,30 @@ export function AiDrawer({
     threadEndRef.current?.scrollIntoView({ block: "end" });
   }, [thread.length, liveTools.length]);
 
+  const hasSelectedModel =
+    !context.selectedModelId ||
+    (config?.modelViews.some((item) => item.id === context.selectedModelId) ??
+      false);
+
+  useEffect(() => {
+    if (!hasSelectedModel) refreshConfig();
+  }, [hasSelectedModel, refreshConfig]);
+
   const prompts = quickPrompts(context);
 
   const activeModel: AiModelProfileView | null = useMemo(() => {
     if (config === null || config.modelViews.length === 0) return null;
+    const requested = context.selectedModelId?.trim();
+    if (requested) {
+      const selected = config.modelViews.find((item) => item.id === requested);
+      if (selected) return selected;
+    }
     return (
       config.modelViews.find((item) => item.isDefault) ??
       config.modelViews[0] ??
       null
     );
-  }, [config]);
+  }, [config, context.selectedModelId]);
 
   const missingKey =
     activeModel !== null && !activeModel.hasKey && !isLocalEndpoint(activeModel.baseUrl);
@@ -264,12 +273,14 @@ export function AiDrawer({
         <div className="ai-notice">
           <div className="ai-notice-copy">
             <span className="ai-notice-title">
-              {activeModel === null ? "No AI model configured" : "API key missing"}
+              {activeModel === null
+                ? "No AI provider configured"
+                : "API key missing"}
             </span>
             <span className="ai-notice-text">
               {activeModel === null
-                ? "Add a Base URL, model ID, and key to start."
-                : `${activeModel.name} needs an API key.`}
+                ? "Add an AI provider, Base URL, model, and key to start."
+                : `${activeModel.providerName ?? activeModel.name} needs an API key.`}
             </span>
           </div>
           <Button size="xs" variant="outline" onClick={openAssistantSettings}>
@@ -293,7 +304,12 @@ export function AiDrawer({
       </div>
 
       <div className="ai-scroll">
-        {thread.length === 0 && !running ? (
+        {config === null ? (
+          <div className="ai-pending">
+            <span className="ai-spinner" aria-hidden="true" />
+            <span className="ai-pending-label">Loading model settings</span>
+          </div>
+        ) : thread.length === 0 && !running ? (
           <div className="ai-empty">
             <p className="ai-empty-title">Grounded in your workspace</p>
             <p className="ai-empty-text">
@@ -345,6 +361,7 @@ export function AiDrawer({
 
             {running ? (
               <div className="ai-pending">
+                <span className="ai-spinner" aria-hidden="true" />
                 <span className="ai-pending-label">Working</span>
                 {liveTools.map((tool, index) => (
                   <span key={`${tool}-${index}`} className="ai-tool">
@@ -368,7 +385,13 @@ export function AiDrawer({
         <Textarea
           value={input}
           rows={2}
-          placeholder={ready ? "Ask about SQL, schema, or errors…" : "Configure a model first"}
+          placeholder={
+            config === null
+              ? "Loading models…"
+              : ready
+                ? "Ask about SQL, schema, or errors…"
+                : "Configure an AI provider first"
+          }
           disabled={running || !ready}
           onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) =>
             setInput(event.target.value)
@@ -382,7 +405,11 @@ export function AiDrawer({
         />
         <div className="ai-composer-bar">
           <span className="ai-model-label">
-            {activeModel === null ? "No model" : activeModel.name}
+            {activeModel === null
+              ? "No model"
+              : activeModel.providerName
+                ? `${activeModel.providerName} · ${activeModel.name}`
+                : activeModel.name}
           </span>
           {running ? (
             <Button

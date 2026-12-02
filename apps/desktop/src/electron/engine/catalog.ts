@@ -9,7 +9,7 @@ import type {
 } from "../../shared/engines";
 
 export type EngineKind = "embedded" | "server";
-export type MemoryProfile = "low" | "normal";
+type MemoryProfile = "low" | "normal";
 
 export interface EngineArtifact {
   url: string;
@@ -19,39 +19,33 @@ export interface EngineArtifact {
   format: "zip" | "tar.gz" | "msi";
 }
 
-export interface EnginePackage {
-  id: EngineOptionId;
-  name: string;
+interface PackageSourceSpec {
   kind: EngineKind;
-  dialect: EngineDialect;
-  version: string;
-  defaultPort?: number;
-  adminRequired: boolean;
   artifacts: Partial<Record<CatalogPlatform, EngineArtifact>>;
   companions?: EngineArtifact[];
 }
 
-const POSTGRES = "18.7.0";
-const MYSQL = "8.4.3";
+export interface EnginePackage extends PackageSourceSpec {
+  id: EngineOptionId;
+  name: string;
+  dialect: EngineDialect;
+  version: string;
+}
 
-const PACKAGES: Record<EngineOptionId, EnginePackage> = {
+const CATALOG_BY_ID = new Map<string, EngineCatalogEntry>(
+  ENGINE_CATALOG.map((entry) => [entry.id, entry]),
+);
+
+const POSTGRES = CATALOG_BY_ID.get("postgres")!.pin;
+const MYSQL = CATALOG_BY_ID.get("mysql")!.pin;
+
+const PACKAGE_SOURCES: Record<EngineOptionId, PackageSourceSpec> = {
   sqlite: {
-    id: "sqlite",
-    name: "SQLite",
     kind: "embedded",
-    dialect: "sqlite",
-    version: "1.0.0",
-    adminRequired: false,
     artifacts: {},
   },
   postgres: {
-    id: "postgres",
-    name: "PostgreSQL",
     kind: "server",
-    dialect: "postgres",
-    version: POSTGRES,
-    defaultPort: 5432,
-    adminRequired: false,
     artifacts: {
       "windows-x64": {
         url: `https://github.com/theseus-rs/postgresql-binaries/releases/download/${POSTGRES}/postgresql-${POSTGRES}-x86_64-pc-windows-msvc.zip`,
@@ -73,13 +67,7 @@ const PACKAGES: Record<EngineOptionId, EnginePackage> = {
     },
   },
   mysql: {
-    id: "mysql",
-    name: "MySQL",
     kind: "server",
-    dialect: "mysql",
-    version: MYSQL,
-    defaultPort: 3306,
-    adminRequired: false,
     artifacts: {
       "windows-x64": {
         url: `https://cdn.mysql.com/archives/mysql-8.4/mysql-${MYSQL}-winx64.zip`,
@@ -101,12 +89,7 @@ const PACKAGES: Record<EngineOptionId, EnginePackage> = {
     },
   },
   sqlserver: {
-    id: "sqlserver",
-    name: "SQL Server",
     kind: "server",
-    dialect: "tsql",
-    version: "2022",
-    adminRequired: true,
     artifacts: {
       "windows-x64": {
         url: "https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SqlLocalDB.msi",
@@ -125,9 +108,19 @@ const PACKAGES: Record<EngineOptionId, EnginePackage> = {
   },
 };
 
-const CATALOG_BY_ID = new Map<string, EngineCatalogEntry>(
-  ENGINE_CATALOG.map((entry) => [entry.id, entry]),
-);
+const PACKAGES: Partial<Record<EngineOptionId, EnginePackage>> = {};
+for (const entry of ENGINE_CATALOG) {
+  const source = PACKAGE_SOURCES[entry.id];
+  PACKAGES[entry.id] = {
+    id: entry.id,
+    name: entry.displayName,
+    kind: source.kind,
+    dialect: entry.dialect,
+    version: entry.pin,
+    artifacts: source.artifacts,
+    companions: source.companions,
+  };
+}
 
 export function getCatalogEntry(
   id: EngineOptionId,
@@ -139,10 +132,14 @@ export function getPackage(id: EngineOptionId): EnginePackage | undefined {
   return PACKAGES[id];
 }
 
+let cachedCpuArch: "x64" | "arm64" | null = null;
+
 function getRealCpuArch(): "x64" | "arm64" {
+  if (cachedCpuArch !== null) return cachedCpuArch;
   if (process.platform === "win32") {
     const native = process.env.PROCESSOR_ARCHITEW6432 || process.arch;
-    return native.toLowerCase() === "arm64" ? "arm64" : "x64";
+    cachedCpuArch = native.toLowerCase() === "arm64" ? "arm64" : "x64";
+    return cachedCpuArch;
   }
   if (process.platform === "darwin") {
     try {
@@ -152,7 +149,8 @@ function getRealCpuArch(): "x64" | "arm64" {
         { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
       ).trim();
       if (translated === "1") {
-        return "arm64";
+        cachedCpuArch = "arm64";
+        return cachedCpuArch;
       }
     } catch {}
     try {
@@ -161,12 +159,13 @@ function getRealCpuArch(): "x64" | "arm64" {
         stdio: ["ignore", "pipe", "ignore"],
       }).trim();
       if (/Apple/i.test(brand)) {
-        return "arm64";
+        cachedCpuArch = "arm64";
+        return cachedCpuArch;
       }
     } catch {}
-    return process.arch === "arm64" ? "arm64" : "x64";
   }
-  return process.arch === "arm64" ? "arm64" : "x64";
+  cachedCpuArch = process.arch === "arm64" ? "arm64" : "x64";
+  return cachedCpuArch;
 }
 
 function platformKey(): CatalogPlatform {

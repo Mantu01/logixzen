@@ -32,22 +32,6 @@ export async function installResource(
   const noteFile = readPack<NotesPack>(files[2], "notes");
   if (noteFile.pack === null) return failure(noteFile.issues);
 
-  let dataset: Dataset;
-  try {
-    const activeDialect = useSqlStore.getState().activeDialect;
-    dataset = await buildDatasetFromSql(
-      dbNameFromSql(files[0], "school"),
-      files[0],
-      {
-        dialect: activeDialect,
-        sourceDialect: "sqlite",
-        sharedAcrossEngines: true,
-      },
-    );
-  } catch (error) {
-    return failure([{ path: "databases", message: errorMessage(error) }]);
-  }
-
   const topicFilter = toFilter(resource.topics);
   const questions = questionFile.pack.questions.filter(
     (question) => topicFilter === null || topicFilter.has(question.topicId),
@@ -69,6 +53,22 @@ export async function installResource(
     return failure([
       { path: "notes", message: `No notes matched ${resource.title}` },
     ]);
+  }
+
+  let dataset: Dataset;
+  try {
+    const activeDialect = useSqlStore.getState().activeDialect;
+    dataset = await buildDatasetFromSql(
+      dbNameFromSql(files[0], "school"),
+      files[0],
+      {
+        dialect: activeDialect,
+        sourceDialect: "sqlite",
+        sharedAcrossEngines: true,
+      },
+    );
+  } catch (error) {
+    return failure([{ path: "databases", message: errorMessage(error) }]);
   }
 
   const store = usePackStore.getState();
@@ -106,9 +106,6 @@ function readPack<T extends PackFile>(
   kind: PackKind,
 ): { pack: T | null; issues: PackIssue[] } {
   const detected = parsePackFile(text);
-  if (detected === null) {
-    return { pack: null, issues: [{ path: kind, message: "Invalid JSON" }] };
-  }
   if (detected.kind !== kind) {
     return {
       pack: null,

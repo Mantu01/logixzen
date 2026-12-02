@@ -47,7 +47,7 @@ export function isSafeRelativePath(rel: string): boolean {
   );
 }
 
-export function parseSemver(version: string): [number, number, number] {
+function parseSemver(version: string): [number, number, number] {
   const match = SEMVER_RE.exec(version);
   if (match === null) {
     throw new Error(`Invalid semver "${version}". Expected X.Y.Z.`);

@@ -7,7 +7,6 @@ import type {
   Job,
   JobKind,
   JobStage,
-  JournalResourceRecord,
   ProgressEvent,
   ProgressMeasure,
 } from "../../shared/engines";
@@ -18,7 +17,6 @@ export interface CreateStageSpec {
   id: string;
   label: string;
   irreversible?: boolean;
-  weight?: number;
 }
 
 interface CreateJobOptions {
@@ -34,7 +32,6 @@ export interface JobRecord {
   abortController: AbortController;
   optionId: EngineOptionId;
   lastProgressEmit: number;
-  resumeResolve?: () => void;
 }
 
 export interface StageExecutionContext {
@@ -42,11 +39,6 @@ export interface StageExecutionContext {
   job: Job;
   optionId: EngineOptionId;
   updateProgress: (measure: ProgressMeasure, activity: string) => void;
-  recordResource: (
-    kind: keyof JournalResourceRecord,
-    value: string,
-  ) => Promise<void>;
-  requestWaiting: (actionDescription: string) => Promise<void>;
 }
 
 class OperationOrchestrator {
@@ -101,7 +93,6 @@ class OperationOrchestrator {
       label: stage.label,
       status: "pending",
       irreversible: stage.irreversible ?? false,
-      weight: stage.weight ?? 1,
     }));
 
     const job: Job = {
@@ -150,6 +141,11 @@ class OperationOrchestrator {
       },
     ];
 
+    const startedMs = Date.parse(journal.startedAt);
+    const elapsedMs = Number.isFinite(startedMs)
+      ? Math.max(0, Date.now() - startedMs)
+      : 0;
+
     const job: Job = {
       id: journal.jobId,
       kind: journal.kind,
@@ -162,7 +158,7 @@ class OperationOrchestrator {
       warnings: ["Operation was interrupted unexpectedly."],
       createdAt: journal.startedAt,
       updatedAt: new Date().toISOString(),
-      elapsedMs: 0,
+      elapsedMs,
       waitingAction: journal.waitingAction,
       rollbackResources: journal.resources ?? {},
     };
@@ -237,46 +233,11 @@ class OperationOrchestrator {
       this.broadcastProgress(record, activity, false);
     };
 
-    const recordResource = async (
-      kind: keyof JournalResourceRecord,
-      value: string,
-    ): Promise<void> => {
-      if (!record.job.rollbackResources) record.job.rollbackResources = {};
-      if (kind === "files") {
-        if (!record.job.rollbackResources.files)
-          record.job.rollbackResources.files = [];
-        record.job.rollbackResources.files.push(value);
-      } else {
-        record.job.rollbackResources[kind] = value;
-      }
-      await this.syncJournal(record);
-    };
-
-    const requestWaiting = async (actionDescription: string): Promise<void> => {
-      record.job.state = "waiting-for-user";
-      record.job.waitingAction = actionDescription;
-      record.job.updatedAt = new Date().toISOString();
-      await this.syncJournal(record);
-      this.broadcastProgress(record, actionDescription, true);
-
-      await new Promise<void>((resolve) => {
-        record.resumeResolve = resolve;
-      });
-
-      record.job.state = "running";
-      record.job.waitingAction = undefined;
-      record.job.updatedAt = new Date().toISOString();
-      await this.syncJournal(record);
-      this.broadcastProgress(record, "Resumed", true);
-    };
-
     const context: StageExecutionContext = {
       signal: record.abortController.signal,
       job: record.job,
       optionId: record.optionId,
       updateProgress,
-      recordResource,
-      requestWaiting,
     };
 
     try {
@@ -347,10 +308,6 @@ class OperationOrchestrator {
     }
 
     record.abortController.abort();
-    if (record.resumeResolve) {
-      record.resumeResolve();
-      record.resumeResolve = undefined;
-    }
     record.job.state = "cancelled";
     record.job.updatedAt = new Date().toISOString();
     writeLog("warn", `Job cancelled: ${jobId}`, { jobId });
@@ -365,14 +322,9 @@ class OperationOrchestrator {
 
     if (proceed) {
       record.abortController.abort();
-      if (record.resumeResolve) {
-        record.resumeResolve();
-        record.resumeResolve = undefined;
-      }
       record.job.state = "cancelled";
       record.job.waitingAction = undefined;
       record.job.updatedAt = new Date().toISOString();
-      void this.rollbackJob(record);
       writeLog(
         "warn",
         `Irreversible cancellation confirmed for job: ${jobId}`,
@@ -387,17 +339,6 @@ class OperationOrchestrator {
         jobId,
       });
       this.broadcastProgress(record, "Continuing", true);
-    }
-    return record.job;
-  }
-
-  public resumeJob(jobId: string): Job | null {
-    const record = this.jobs.get(jobId);
-    if (!record) return null;
-    if (record.job.state === "waiting-for-user" && record.resumeResolve) {
-      record.resumeResolve();
-      record.resumeResolve = undefined;
-      return record.job;
     }
     return record.job;
   }
@@ -474,6 +415,26 @@ class OperationOrchestrator {
     }
   }
 
+  private buildProgressEvent(
+    record: JobRecord,
+    activity: string,
+  ): ProgressEvent {
+    const currentStage = record.job.stages[record.job.currentStageIndex];
+    return {
+      jobId: record.job.id,
+      sequence: record.sequence,
+      stageId: currentStage?.id ?? "default",
+      stageIndex: record.job.currentStageIndex,
+      measure: record.job.measurements.download ?? { determinate: false },
+      activity,
+      canCancel:
+        record.job.state === "running" || record.job.state === "queued",
+      status: record.job.state,
+      elapsedMs: record.job.elapsedMs,
+      waitingAction: record.job.waitingAction,
+    };
+  }
+
   private broadcastProgress(
     record: JobRecord,
     activity: string,
@@ -489,20 +450,7 @@ class OperationOrchestrator {
     const startedTime = new Date(record.job.createdAt).getTime();
     record.job.elapsedMs = Math.max(0, now - startedTime);
 
-    const currentStage = record.job.stages[record.job.currentStageIndex];
-    const event: ProgressEvent = {
-      jobId: record.job.id,
-      sequence: record.sequence,
-      stageId: currentStage?.id ?? "default",
-      stageIndex: record.job.currentStageIndex,
-      measure: record.job.measurements.download ?? { determinate: false },
-      activity,
-      canCancel:
-        record.job.state === "running" || record.job.state === "queued",
-      status: record.job.state,
-      elapsedMs: record.job.elapsedMs,
-      waitingAction: record.job.waitingAction,
-    };
+    const event = this.buildProgressEvent(record, activity);
 
     for (const sub of this.subscribers) {
       if (!sub.isDestroyed()) {
@@ -518,20 +466,10 @@ class OperationOrchestrator {
     record: JobRecord,
   ): void {
     const currentStage = record.job.stages[record.job.currentStageIndex];
-    const event: ProgressEvent = {
-      jobId: record.job.id,
-      sequence: record.sequence,
-      stageId: currentStage?.id ?? "default",
-      stageIndex: record.job.currentStageIndex,
-      measure: record.job.measurements.download ?? { determinate: false },
-      activity: currentStage?.label ?? record.job.state,
-      canCancel:
-        record.job.state === "running" || record.job.state === "queued",
-      status: record.job.state,
-      elapsedMs: record.job.elapsedMs,
-      waitingAction: record.job.waitingAction,
-    };
-    contents.send("setup:progress", event);
+    contents.send(
+      "setup:progress",
+      this.buildProgressEvent(record, currentStage?.label ?? record.job.state),
+    );
   }
 }
 

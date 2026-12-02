@@ -27,8 +27,10 @@ export function registerAddonProtocol(
 ): void {
   protocol.handle(ADDON_SCHEME, async (request) => {
     let parsed: URL;
+    let rawPath: string;
     try {
       parsed = new URL(request.url);
+      rawPath = decodeURIComponent(parsed.pathname).replace(/^\/+/, "");
     } catch {
       return responseWithStatus(400, "Bad URL");
     }
@@ -43,7 +45,6 @@ export function registerAddonProtocol(
       return responseWithStatus(404, "Add-on not active");
     }
 
-    const rawPath = decodeURIComponent(parsed.pathname).replace(/^\/+/, "");
     if (!isSafeRelativePath(rawPath)) {
       return responseWithStatus(403, "Forbidden path");
     }
@@ -66,7 +67,7 @@ export function registerAddonProtocol(
         status: 200,
         headers: {
           "Content-Type": mime,
-          "Cache-Control": "public, max-age=31536000, immutable",
+          "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         },
       });

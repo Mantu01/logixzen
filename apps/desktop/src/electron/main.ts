@@ -1,11 +1,12 @@
 import { BrowserWindow, app, ipcMain, net, protocol, shell } from "electron";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { registerIpcHandlers } from "./ipc";
 import { buildApplicationMenu } from "./menu";
 import { prepareInstallState } from "./state/startup";
+import { flushKvFilesSync } from "./storage";
 import { createTray, destroyTray } from "./tray";
 import { engineService } from "./engine/service";
 import { delay } from "./engine/util";
@@ -33,7 +34,11 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 function resolveExportFile(pathname: string): string {
-  const decoded = decodeURIComponent(pathname);
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {}
+  const exportRoot = resolve(EXPORT_DIR);
   const relative = decoded.startsWith("/") ? decoded.slice(1) : decoded;
   const candidates = [
     relative,
@@ -42,8 +47,8 @@ function resolveExportFile(pathname: string): string {
   ];
 
   for (const candidate of candidates) {
-    const file = resolve(EXPORT_DIR, candidate);
-    if (!file.startsWith(resolve(EXPORT_DIR))) {
+    const file = resolve(exportRoot, candidate);
+    if (file !== exportRoot && !file.startsWith(`${exportRoot}${sep}`)) {
       continue;
     }
     if (existsSync(file) && statSync(file).isFile()) {
@@ -51,12 +56,15 @@ function resolveExportFile(pathname: string): string {
     }
   }
 
-  return join(EXPORT_DIR, "index.html");
+  return join(exportRoot, "index.html");
 }
 
 function registerAppProtocol(): void {
   protocol.handle(APP_SCHEME, (request) => {
-    const { pathname } = new URL(request.url);
+    let pathname = "/";
+    try {
+      pathname = new URL(request.url).pathname;
+    } catch {}
     return net.fetch(pathToFileURL(resolveExportFile(pathname)).toString());
   });
 }
@@ -171,6 +179,10 @@ function createWindow(): BrowserWindow {
     window.show();
   });
 
+  window.on("focus", () => {
+    app.dock?.setBadge("");
+  });
+
   window.on("closed", () => {
     if (mainWindow === window) {
       mainWindow = null;
@@ -214,7 +226,9 @@ const instanceLock = app.requestSingleInstanceLock();
 if (!instanceLock) {
   app.quit();
 } else {
-  sanitizeDevToolsPreferences();
+  if (!app.isPackaged) {
+    sanitizeDevToolsPreferences();
+  }
   app.on("second-instance", () => {
     if (mainWindow === null) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -223,14 +237,16 @@ if (!instanceLock) {
   });
 
   app.whenReady()
-    .then(async () => {
+    .then(() => {
+      let readyResolve!: () => void;
+      const bootstrapReady = new Promise<void>((resolve) => {
+        readyResolve = resolve;
+      });
+
       registerAppProtocol();
       registerAddonProtocol((id) => addonManager.getActiveVersion(id));
-      registerIpcHandlers(ipcMain);
+      registerIpcHandlers(ipcMain, () => bootstrapReady);
       buildApplicationMenu(navigate);
-      await addonManager.initialize();
-      await engineService.initialize();
-      await prepareInstallState();
       createWindow();
       createTray(
         () => mainWindow,
@@ -241,7 +257,21 @@ if (!instanceLock) {
           navigate(path);
         },
       );
-      void addonManager.activateDeferredDrivers();
+
+      void (async () => {
+        try {
+          await prepareInstallState();
+          await Promise.all([
+            addonManager.initialize(),
+            engineService.initialize(),
+          ]);
+        } catch (error) {
+          console.error("Failed to initialize application:", error);
+        } finally {
+          readyResolve();
+        }
+        void addonManager.activateDeferredDrivers();
+      })();
 
       app.on("activate", () => {
         if (BrowserWindow.getAllWindows().length === 0) {
@@ -260,6 +290,7 @@ app.on("before-quit", (event) => {
   if (shuttingDown) return;
   event.preventDefault();
   shuttingDown = true;
+  flushKvFilesSync();
   destroyTray();
   const shutdown = engineService.stop().catch(() => undefined);
   const timeout = new Promise<void>((resolve) => {
@@ -269,8 +300,9 @@ app.on("before-quit", (event) => {
 });
 
 app.on("window-all-closed", () => {
-  void engineService.stop().catch(() => undefined);
-  if (process.platform !== "darwin") {
+  if (process.platform === "darwin") {
+    void engineService.stop().catch(() => undefined);
+  } else {
     app.quit();
   }
 });

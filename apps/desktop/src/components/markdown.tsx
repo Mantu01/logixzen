@@ -1,31 +1,169 @@
 "use client";
 
-import { Children, isValidElement, memo, useState, type ReactNode } from "react";
+import { Children, isValidElement, memo, useMemo, useState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
-import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
-import bash from "react-syntax-highlighter/dist/esm/languages/prism/bash";
-import javascript from "react-syntax-highlighter/dist/esm/languages/prism/javascript";
-import json from "react-syntax-highlighter/dist/esm/languages/prism/json";
-import python from "react-syntax-highlighter/dist/esm/languages/prism/python";
-import sql from "react-syntax-highlighter/dist/esm/languages/prism/sql";
-import typescript from "react-syntax-highlighter/dist/esm/languages/prism/typescript";
+import {
+  MSSQL,
+  MySQL,
+  PostgreSQL,
+  SQLite,
+  StandardSQL,
+  type SQLDialect,
+} from "@codemirror/lang-sql";
+import { highlightTree, tagHighlighter, tags } from "@lezer/highlight";
 
-const GRAMMARS = {
-  sql,
-  json,
-  bash,
-  javascript,
-  typescript,
-  python,
-} as const;
+type RichTag = "mark" | "sup" | "sub";
 
-for (const [name, grammar] of Object.entries(GRAMMARS)) {
-  SyntaxHighlighter.registerLanguage(name, grammar);
+interface MdastNode {
+  type: string;
+  value?: string;
+  url?: string;
+  data?: { hName?: string };
+  children?: MdastNode[];
 }
 
-const LANGUAGE_ALIASES: Record<string, keyof typeof GRAMMARS> = {
+type InlineToken =
+  | { kind: "node"; node: MdastNode }
+  | { kind: "delim"; tag: RichTag; raw: string; canOpen: boolean; canClose: boolean };
+
+function tokenizeRichDelims(
+  text: string,
+  hasPrevSibling: boolean,
+  hasNextSibling: boolean,
+): InlineToken[] {
+  const tokens: InlineToken[] = [];
+  let plainStart = 0;
+  let i = 0;
+  const len = text.length;
+
+  const flushPlain = (end: number): void => {
+    if (end > plainStart) {
+      tokens.push({ kind: "node", node: { type: "text", value: text.slice(plainStart, end) } });
+    }
+  };
+
+  while (i < len) {
+    const ch = text[i]!;
+    const prev = i > 0 ? text[i - 1]! : "";
+    let tag: RichTag | null = null;
+    let width = 1;
+
+    if (ch === "=" && text[i + 1] === "=" && prev !== "=" && text[i + 2] !== "=") {
+      tag = "mark";
+      width = 2;
+    } else if (ch === "^" && prev !== "^" && text[i + 1] !== "^") {
+      tag = "sup";
+    } else if (ch === "~" && prev !== "~" && text[i + 1] !== "~") {
+      tag = "sub";
+    }
+
+    if (tag !== null) {
+      const after = text[i + width];
+      const before = i > 0 ? text[i - 1] : undefined;
+      const canOpen = after !== undefined ? !/\s/.test(after) : hasNextSibling;
+      const canClose = before !== undefined ? !/\s/.test(before) : hasPrevSibling;
+      if (canOpen || canClose) {
+        flushPlain(i);
+        tokens.push({
+          kind: "delim",
+          tag,
+          raw: text.slice(i, i + width),
+          canOpen,
+          canClose,
+        });
+        i += width;
+        plainStart = i;
+        continue;
+      }
+    }
+    i += 1;
+  }
+
+  flushPlain(len);
+  return tokens;
+}
+
+function pairInlineTokens(tokens: InlineToken[], start = 0, end = tokens.length): MdastNode[] {
+  const out: MdastNode[] = [];
+  let i = start;
+  while (i < end) {
+    const token = tokens[i]!;
+    if (token.kind === "node") {
+      out.push(token.node);
+      i += 1;
+      continue;
+    }
+    if (token.canOpen) {
+      let match = -1;
+      for (let j = i + 1; j < end; j += 1) {
+        const candidate = tokens[j]!;
+        if (candidate.kind === "delim" && candidate.tag === token.tag && candidate.canClose) {
+          match = j;
+          break;
+        }
+      }
+      if (match !== -1 && match > i + 1) {
+        out.push({
+          type: "richInline",
+          data: { hName: token.tag },
+          children: pairInlineTokens(tokens, i + 1, match),
+        });
+        i = match + 1;
+        continue;
+      }
+    }
+    out.push({ type: "text", value: token.raw });
+    i += 1;
+  }
+  return out;
+}
+
+function transformRichTree(node: MdastNode): void {
+  if (!node.children || node.type === "code" || node.type === "inlineCode" || node.type === "definition") {
+    return;
+  }
+  if (
+    node.type === "link" &&
+    node.children.length === 1 &&
+    node.children[0]?.type === "text" &&
+    node.children[0].value === node.url
+  ) {
+    return;
+  }
+
+  for (const child of node.children) {
+    transformRichTree(child);
+  }
+
+  if (!node.children.some((child) => child.type === "text")) return;
+
+  const tokens: InlineToken[] = [];
+  const children = node.children;
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i]!;
+    if (child.type === "text" && typeof child.value === "string") {
+      tokens.push(
+        ...tokenizeRichDelims(child.value, i > 0, i < children.length - 1),
+      );
+    } else {
+      tokens.push({ kind: "node", node: child });
+    }
+  }
+  node.children = pairInlineTokens(tokens);
+}
+
+function remarkRichInline() {
+  return (tree: MdastNode) => {
+    transformRichTree(tree);
+  };
+}
+
+type CodeLang = "sql" | "json" | "bash" | "javascript" | "typescript" | "python";
+
+const LANGUAGE_ALIASES: Record<string, CodeLang> = {
   sql: "sql",
   sqlite: "sql",
   postgres: "sql",
@@ -54,42 +192,171 @@ const LANGUAGE_ALIASES: Record<string, keyof typeof GRAMMARS> = {
   python: "python",
 };
 
+const SQL_DIALECTS: Record<string, SQLDialect> = {
+  sqlite: SQLite,
+  postgres: PostgreSQL,
+  postgresql: PostgreSQL,
+  plpgsql: PostgreSQL,
+  mysql: MySQL,
+  mariadb: MySQL,
+  tsql: MSSQL,
+  mssql: MSSQL,
+};
+
+const SQL_HIGHLIGHTER = tagHighlighter([
+  {
+    tag: [
+      tags.keyword,
+      tags.definitionKeyword,
+      tags.controlKeyword,
+      tags.operatorKeyword,
+      tags.modifier,
+    ],
+    class: "token keyword",
+  },
+  { tag: [tags.string, tags.special(tags.string)], class: "token string" },
+  { tag: [tags.number, tags.integer, tags.float], class: "token number" },
+  { tag: [tags.bool, tags.null], class: "token boolean" },
+  {
+    tag: [tags.comment, tags.lineComment, tags.blockComment],
+    class: "token comment",
+  },
+  {
+    tag: [
+      tags.function(tags.variableName),
+      tags.typeName,
+      tags.standard(tags.typeName),
+    ],
+    class: "token function",
+  },
+  {
+    tag: [
+      tags.operator,
+      tags.arithmeticOperator,
+      tags.compareOperator,
+      tags.logicOperator,
+    ],
+    class: "token operator",
+  },
+  {
+    tag: [tags.punctuation, tags.paren, tags.brace, tags.squareBracket],
+    class: "token punctuation",
+  },
+]);
+
+const KEYWORDS: Record<Exclude<CodeLang, "sql">, Set<string>> = {
+  json: new Set(["true", "false", "null"]),
+  bash: new Set([
+    "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "case",
+    "esac", "while", "until", "function", "return", "exit", "export", "local",
+    "readonly", "set", "unset", "echo", "printf", "cd", "ls", "rm", "cp",
+    "mv", "mkdir", "grep", "curl", "cat", "true", "false",
+  ]),
+  javascript: new Set([
+    "const", "let", "var", "function", "return", "if", "else", "for", "while",
+    "switch", "case", "break", "continue", "default", "import", "from", "export",
+    "async", "await", "try", "catch", "finally", "throw", "new", "class",
+    "extends", "typeof", "instanceof", "true", "false", "null", "undefined",
+  ]),
+  typescript: new Set([
+    "const", "let", "var", "function", "return", "if", "else", "for", "while",
+    "switch", "case", "break", "continue", "default", "import", "from", "export",
+    "async", "await", "try", "catch", "finally", "throw", "new", "class",
+    "extends", "type", "interface", "enum", "implements", "readonly", "as",
+    "keyof", "typeof", "true", "false", "null", "undefined",
+  ]),
+  python: new Set([
+    "def", "class", "return", "if", "elif", "else", "for", "in", "while",
+    "break", "continue", "pass", "import", "from", "as", "try", "except",
+    "finally", "raise", "with", "yield", "lambda", "and", "or", "not", "is",
+    "None", "True", "False", "async", "await",
+  ]),
+};
+
+const GENERIC_TOKEN_RE =
+  /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|\b([A-Za-z_$][\w$-]*)\b(?=\s*\()|\b([A-Za-z_$][\w$-]*)\b|([=<>!+\-*/%&|^~?:]+)|([{}()[\].,;])/g;
+
+function highlightSql(code: string, rawTag: string): ReactNode[] {
+  const dialect = SQL_DIALECTS[rawTag] ?? StandardSQL;
+  const tree = dialect.language.parser.parse(code);
+  const out: ReactNode[] = [];
+  let pos = 0;
+  let key = 0;
+  highlightTree(tree, SQL_HIGHLIGHTER, (from, to, cls) => {
+    if (from > pos) out.push(code.slice(pos, from));
+    out.push(
+      <span key={key++} className={cls}>
+        {code.slice(from, to)}
+      </span>,
+    );
+    pos = to;
+  });
+  if (pos < code.length) out.push(code.slice(pos));
+  return out;
+}
+
+function highlightGeneric(
+  code: string,
+  lang: Exclude<CodeLang, "sql">,
+): ReactNode[] {
+  const keywords = KEYWORDS[lang];
+  const out: ReactNode[] = [];
+  let pos = 0;
+  let key = 0;
+  GENERIC_TOKEN_RE.lastIndex = 0;
+  for (const match of code.matchAll(GENERIC_TOKEN_RE)) {
+    const start = match.index ?? 0;
+    if (start > pos) out.push(code.slice(pos, start));
+    const full = match[0];
+    let cls: string | null = null;
+    if (match[1] !== undefined) {
+      cls = lang === "bash" || lang === "python" ? (full.startsWith("#") ? "token comment" : null) : full.startsWith("#") ? null : "token comment";
+    } else if (match[2] !== undefined) {
+      cls = "token string";
+    } else if (match[3] !== undefined) {
+      cls = "token number";
+    } else if (match[4] !== undefined) {
+      cls = "token function";
+    } else if (match[5] !== undefined && keywords.has(match[5])) {
+      cls =
+        full === "true" || full === "false" || full === "null" || full === "True" || full === "False" || full === "None"
+          ? "token boolean"
+          : "token keyword";
+    } else if (match[6] !== undefined) {
+      cls = "token operator";
+    } else if (match[7] !== undefined) {
+      cls = "token punctuation";
+    }
+    out.push(
+      cls !== null ? (
+        <span key={key++} className={cls}>
+          {full}
+        </span>
+      ) : (
+        full
+      ),
+    );
+    pos = start + full.length;
+  }
+  if (pos < code.length) out.push(code.slice(pos));
+  return out;
+}
+
 const COLLAPSED_LINES = 18;
 
-function normalizeLanguage(raw: string): keyof typeof GRAMMARS | null {
-  const normalized = raw.trim().toLowerCase().split(/[\s:]/)[0] ?? "";
-  return LANGUAGE_ALIASES[normalized] ?? null;
+function rawLangToken(raw: string): string {
+  return raw.trim().toLowerCase().split(/[\s:]/)[0] ?? "";
+}
+
+function normalizeLanguage(raw: string): CodeLang | null {
+  return LANGUAGE_ALIASES[rawLangToken(raw)] ?? null;
 }
 
 function CopyIcon({ copied }: { copied: boolean }) {
   return copied ? (
-    <svg viewBox="0 0 16 16" aria-hidden="true" className="md-icon">
-      <path
-        d="M3 8.5l3 3 7-7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="square"
-      />
-    </svg>
+    <Check className="md-icon" aria-hidden="true" />
   ) : (
-    <svg viewBox="0 0 16 16" aria-hidden="true" className="md-icon">
-      <rect
-        x="5.75"
-        y="5.75"
-        width="7.5"
-        height="7.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-      />
-      <path
-        d="M10.25 3.75v-1.5h-7.5v7.5h1.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-      />
-    </svg>
+    <Copy className="md-icon" aria-hidden="true" />
   );
 }
 
@@ -102,10 +369,17 @@ function CodeBlock({
 }) {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const rawTag = rawLangToken(language);
   const grammar = normalizeLanguage(language);
   const lineCount = code.split("\n").length;
   const collapsible = lineCount > COLLAPSED_LINES;
   const label = grammar ?? (language.trim() || "Code");
+  const highlighted = useMemo(() => {
+    if (grammar === null) return null;
+    return grammar === "sql"
+      ? highlightSql(code, rawTag)
+      : highlightGeneric(code, grammar);
+  }, [code, grammar, rawTag]);
 
   const copy = async (): Promise<void> => {
     try {
@@ -145,17 +419,10 @@ function CodeBlock({
         </div>
       </div>
       <div className={`md-code-body${collapsible && !expanded ? " md-code-clipped" : ""}`}>
-        {grammar ? (
-          <SyntaxHighlighter
-            language={grammar}
-            useInlineStyles={false}
-            PreTag="div"
-            CodeTag="code"
-            className="md-syntax"
-            wrapLongLines
-          >
-            {code}
-          </SyntaxHighlighter>
+        {highlighted !== null ? (
+          <pre className="md-syntax md-syntax-plain">
+            <code>{highlighted}</code>
+          </pre>
         ) : (
           <pre className="md-syntax md-syntax-plain">
             <code>{code}</code>
@@ -219,7 +486,7 @@ const components: Components = {
     ) : null,
 };
 
-export interface MarkdownProps {
+interface MarkdownProps {
   text: string;
   className?: string;
 }
@@ -230,7 +497,7 @@ function MarkdownRenderer({ text, className }: MarkdownProps): ReactNode {
   return (
     <div className={`md-root${className ? ` ${className}` : ""}`}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkRichInline]}
         rehypePlugins={[rehypeRaw]}
         components={components}
       >

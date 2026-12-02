@@ -180,7 +180,7 @@ function readEntryData(zip: Buffer, entry: ZipEntry): Buffer {
   return data;
 }
 
-export interface VerifiedExtraction {
+interface VerifiedExtraction {
   manifest: AddonManifest;
   bytesOnDisk: number;
 }

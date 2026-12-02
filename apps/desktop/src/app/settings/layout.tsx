@@ -1,14 +1,9 @@
-import { AppSidebar } from "@/components/app-shell/app-sidebar";
+import { WorkspaceShellLayout } from "@/components/app-shell/workspace-shell-layout";
 
 export default function SettingsLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  return (
-    <>
-      <AppSidebar />
-      <main className="min-w-0 flex-1 overflow-hidden">{children}</main>
-    </>
-  );
+  return <WorkspaceShellLayout>{children}</WorkspaceShellLayout>;
 }
