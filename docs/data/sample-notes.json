@@ -1,218 +1,106 @@
 {
-  "version": 2,
+  "version": 3,
   "notes": [
     {
       "id": "note-sql-basics-01",
       "title": "SELECT Statement Fundamentals",
       "category": "SQL Basics",
-      "tags": [
-        "select",
-        "basics",
-        "fundamentals"
-      ],
       "content": "# SELECT Statement Fundamentals\n\nThe `SELECT` statement retrieves rows and columns from one or more tables across SQLite, PostgreSQL, MySQL, and SQL Server.\n\n## Basic Syntax\n\n```sql\nSELECT first_name, last_name, gpa\nFROM students;\n```\n\nTo inspect **every column** during quick exploration, use the asterisk wildcard:\n\n```sql\nSELECT * FROM students LIMIT 5;\n```\n\n## Key Rules\n\n1. **Column lists preserve order** — columns appear left-to-right in the exact order listed in `SELECT`\n2. **Commas separate expressions** — omit any trailing comma before `FROM`\n3. **Semicolons terminate statements** cleanly when running multi-statement scripts\n4. **Aliases rename outputs** using `AS alias_name` for cleaner headers\n\n## SELECT with Expressions\n\nYou can derive computed columns directly inside `SELECT`:\n\n```sql\n-- Concatenate name parts and compute percent GPA scale\nSELECT\n  first_name || ' ' || last_name AS full_name,\n  gpa,\n  ROUND(gpa * 25, 1) AS gpa_percent\nFROM students\nORDER BY gpa DESC\nLIMIT 5;\n```\n\n## DISTINCT & Pagination (`LIMIT` / `OFFSET`)\n\n```sql\n-- Unique departments represented in students\nSELECT DISTINCT department_id\nFROM students\nORDER BY department_id;\n\n-- Page 3 (rows 11-15) sorted deterministically\nSELECT id, first_name, last_name, gpa\nFROM students\nORDER BY id\nLIMIT 5 OFFSET 10;\n```\n\n## Sample Output Preview\n\n| full_name | gpa | gpa_percent |\n| --- | --- | --- |\n| Mia White | 3.92 | 98 |\n| Carol Williams | 3.91 | 97.8 |\n| Tara Rodriguez | 3.88 | 97 |\n| Alice Johnson | 3.85 | 96.3 |\n| Yolanda Allen | 3.82 | 95.5 |\n\n---\n\n### Practice Tips\n\n- Prefer explicit column lists over `SELECT *` in saved queries and reports\n- Always pair `LIMIT` and `OFFSET` with a deterministic `ORDER BY`\n- Reserve `DISTINCT` for real duplicates since deduplication requires extra sorting or hashing"
     },
     {
       "id": "note-sql-basics-02",
       "title": "WHERE Clause & Filtering Conditions",
       "category": "SQL Basics",
-      "tags": [
-        "where",
-        "filter",
-        "condition",
-        "operator"
-      ],
       "content": "# WHERE Clause & Filtering Conditions\n\nThe `WHERE` clause filters individual rows before grouping or sorting. Only rows evaluating to `TRUE` remain.\n\n## Comparison Operators\n\n| Operator | Meaning | Example |\n|----------|---------|---------|\n| `=` | Equal to | `department_id = 1` |\n| `<>` or `!=` | Not equal | `status <> 'Graduated'` |\n| `<` | Less than | `gpa < 3.0` |\n| `>` | Greater than | `salary > 80000` |\n| `<=` | Less than or equal | `stock <= 5` |\n| `>=` | Greater than or equal | `gpa >= 3.5` |\n\n## BETWEEN & IN Operators\n\n`BETWEEN` matches an **inclusive** range; `IN` checks list membership cleanly:\n\n```sql\n-- Students with GPA from 3.0 to 3.5 inclusive\nSELECT first_name, last_name, gpa\nFROM students\nWHERE gpa BETWEEN 3.0 AND 3.5\nORDER BY gpa DESC;\n\n-- Teachers in departments 1, 2, or 3\nSELECT first_name, last_name, department_id\nFROM teachers\nWHERE department_id IN (1, 2, 3);\n```\n\n## LIKE Pattern Matching\n\n| Pattern | Matches |\n|---------|---------|\n| `'J%'` | Starts with `J` (Johnson, Jones) |\n| `'%son'` | Ends with `son` (Johnson, Wilson) |\n| `'%li%'` | Contains `li` anywhere (Alice, Williams) |\n| `'_a%'` | Second character is `a` (Davis, Harris) |\n\n```sql\nSELECT first_name, last_name, email\nFROM students\nWHERE LOWER(last_name) LIKE 'j%';\n```\n\n> Standard SQL `LIKE` uses `%` and `_` across SQLite, PostgreSQL, MySQL, and SQL Server. For POSIX regex or bracket patterns in SQLite, use `GLOB` (`'J*'`) rather than `LIKE`.\n\n## NULL Checks & Logical Precedence\n\nNever compare against `NULL` using `=` or `!=`; always use `IS NULL` or `IS NOT NULL`. Remember `AND` binds tighter than `OR`, so wrap `OR` conditions in parentheses:\n\n```sql\n-- Active or Graduated students with high GPA\nSELECT first_name, last_name, status, gpa\nFROM students\nWHERE (status = 'Active' OR status = 'Graduated')\n  AND gpa >= 3.8\nORDER BY gpa DESC;\n\n-- Combine matching students and teachers cleanly\nSELECT first_name, email, 'Student' AS role FROM students WHERE status = 'Active'\nUNION\nSELECT first_name, email, 'Teacher' AS role FROM teachers WHERE is_active = 1\nLIMIT 6;\n```\n\n## Sample Output Preview\n\n| first_name | last_name | status | gpa |\n| --- | --- | --- | --- |\n| Mia | White | Active | 3.92 |\n| Carol | Williams | Active | 3.91 |\n| Tara | Rodriguez | Graduated | 3.88 |\n| Alice | Johnson | Active | 3.85 |\n| Yolanda | Allen | Active | 3.82 |\n\n---\n\n### Common Pitfalls\n\n1. `WHERE advisor_teacher_id = NULL` silently returns 0 rows — write `IS NULL`\n2. Unparenthesized `A OR B AND C` parses as `A OR (B AND C)`\n3. Use `LOWER(col)` for portable case-insensitive filters across SQL dialects"
     },
     {
       "id": "note-order-by-01",
       "title": "ORDER BY & Sorting Results",
       "category": "Data Retrieval",
-      "tags": [
-        "order-by",
-        "sort",
-        "limit",
-        "ranking"
-      ],
       "content": "# ORDER BY & Sorting Results\n\n`ORDER BY` sorts output rows near the end of query evaluation. By default, every sort column defaults to ascending (`ASC`).\n\n## Single & Multi-Column Sorting\n\n```sql\n-- Primary: highest GPA first, secondary: alphabetical last_name tiebreaker\nSELECT first_name, last_name, gpa\nFROM students\nORDER BY gpa DESC, last_name ASC\nLIMIT 6;\n```\n\n## Sorting by Computed Expressions or Aliases\n\n```sql\nSELECT\n  first_name || ' ' || last_name AS full_name,\n  department_id,\n  gpa\nFROM students\nORDER BY department_id ASC, gpa DESC\nLIMIT 6;\n```\n\n## Controlling NULL Placement\n\nSQLite defaults to `NULLS FIRST` for `ASC` and `NULLS LAST` for `DESC`, while PostgreSQL defaults to the opposite. Specify explicit `NULLS LAST` or `ORDER BY col IS NULL, col` for deterministic output across engines:\n\n```sql\nSELECT first_name, last_name, advisor_teacher_id\nFROM students\nORDER BY advisor_teacher_id IS NULL ASC, advisor_teacher_id ASC, id ASC\nLIMIT 6;\n```\n\n## Top-N & Pagination\n\n```sql\n-- Page 1 (Ranks 1-5)\nSELECT first_name, last_name, gpa\nFROM students\nORDER BY gpa DESC, id ASC\nLIMIT 5 OFFSET 0;\n```\n\n## Sample Output Preview\n\n| first_name | last_name | gpa |\n| --- | --- | --- |\n| Mia | White | 3.92 |\n| Carol | Williams | 3.91 |\n| Tara | Rodriguez | 3.88 |\n| Alice | Johnson | 3.85 |\n| Yolanda | Allen | 3.82 |\n\n---\n\n### Performance & Determinism Notes\n\n- Add an index matching common `ORDER BY` columns to avoid in-memory filesorts on large tables\n- Always append a unique tiebreaker (such as `id ASC`) before `LIMIT`/`OFFSET` so pages never duplicate or skip tied rows"
     },
     {
       "id": "note-aggregate-01",
       "title": "Aggregate Functions Deep Dive",
       "category": "Aggregation",
-      "tags": [
-        "aggregate",
-        "count",
-        "sum",
-        "avg",
-        "max",
-        "min"
-      ],
       "content": "# Aggregate Functions Deep Dive\n\nAggregate functions collapse multiple rows into summary metrics.\n\n## Core Aggregate Reference\n\n| Function | Purpose | NULL Behavior |\n|----------|---------|---------------|\n| `COUNT(*)` | Counts all rows | Counts rows even if all columns are `NULL` |\n| `COUNT(col)` | Counts non-null entries | Skips `NULL` values in `col` |\n| `SUM(col)` | Totals numeric values | Skips `NULL`; returns `NULL` if no non-null rows |\n| `AVG(col)` | Mean of numeric values | Skips `NULL` in both numerator and denominator |\n| `MIN(col)` / `MAX(col)` | Smallest / largest value | Skips `NULL`; works on numbers, text, and dates |\n\n## Table-Wide Summaries\n\n```sql\n-- Total inventory value across all books\nSELECT\n  COUNT(*) AS titles,\n  SUM(stock) AS total_copies,\n  ROUND(SUM(price * stock), 2) AS inventory_value\nFROM books;\n\n-- Total and average scholarship money actually awarded\nSELECT\n  COUNT(*) AS awards_granted,\n  SUM(amount_awarded) AS total_awarded,\n  ROUND(AVG(amount_awarded), 2) AS avg_award\nFROM student_scholarships;\n\n-- Lexicographical MIN / MAX on last_name (Allen .. Young)\nSELECT MIN(last_name) AS first_last_name, MAX(last_name) AS last_last_name\nFROM students;\n```\n\n## Combining WHERE, GROUP BY, and HAVING\n\n| Clause | Filters | Evaluated When | Can Reference Aggregates? |\n|--------|---------|----------------|---------------------------|\n| `WHERE` | Individual rows | Before grouping | No |\n| `HAVING` | Grouped buckets | After `GROUP BY` | Yes |\n\n```sql\nSELECT\n  d.name AS department,\n  COUNT(t.id) AS active_faculty,\n  ROUND(AVG(t.salary), 2) AS avg_salary,\n  COALESCE(SUM(t.salary), 0) AS dept_payroll\nFROM departments d\nLEFT JOIN teachers t ON d.id = t.department_id AND t.is_active = 1\nGROUP BY d.id, d.name\nHAVING COUNT(t.id) >= 2\nORDER BY dept_payroll DESC;\n```\n\n## Sample Output Preview\n\n| department | active_faculty | avg_salary | dept_payroll |\n| --- | --- | --- | --- |\n| Mathematics | 4 | 84750 | 339000 |\n| Physics | 3 | 94333.33 | 283000 |\n| Biology | 3 | 92333.33 | 277000 |\n| Computer Science | 3 | 91666.67 | 275000 |\n| English Literature | 3 | 86666.67 | 260000 |\n\n*Showing 5 of 8 rows.*\n\n---\n\n### Key Takeaway\n\nAlways wrap `SUM(...)` in `COALESCE(SUM(...), 0)` after a `LEFT JOIN` so groups with zero matching child rows report `0` instead of `NULL`."
     },
     {
       "id": "note-groupby-01",
       "title": "GROUP BY & HAVING Mastery",
       "category": "Aggregation",
-      "tags": [
-        "group-by",
-        "having",
-        "aggregation",
-        "rollup"
-      ],
       "content": "# GROUP BY & HAVING Mastery\n\n`GROUP BY` clusters rows sharing identical key expressions into summary groups, allowing aggregates to evaluate once per group.\n\n## Grouping Rules\n\n1. Every non-aggregated expression in `SELECT` should appear in `GROUP BY` (strictly enforced by PostgreSQL, SQL Server, and modern MySQL)\n2. All `NULL` keys form a single group together\n3. `ORDER BY` runs after `GROUP BY`, so always add explicit sorting when order matters\n\n```sql\n-- Enrollments grouped across joined courses table (semester + year)\nSELECT c.semester, c.year, COUNT(*) AS enrollment_count\nFROM enrollments e\nJOIN courses c ON e.course_id = c.id\nGROUP BY c.semester, c.year\nORDER BY c.year, c.semester;\n```\n\n## Conditional Aggregation & JOINs\n\nUse `CASE` inside `COUNT` or `SUM` to pivot breakdowns into columns:\n\n```sql\nSELECT\n  d.name AS department,\n  COUNT(s.id) AS total_students,\n  SUM(CASE WHEN s.status = 'Active' THEN 1 ELSE 0 END) AS active_students,\n  SUM(CASE WHEN s.status = 'Graduated' THEN 1 ELSE 0 END) AS graduated_students,\n  ROUND(AVG(s.gpa), 2) AS avg_gpa\nFROM departments d\nLEFT JOIN students s ON d.id = s.department_id\nGROUP BY d.id, d.name\nHAVING COUNT(s.id) > 0\nORDER BY total_students DESC;\n```\n\n## Simulating ROLLUP Subtotals\n\nFor databases or queries needing portable subtotals + grand total rows:\n\n```sql\nSELECT department_id, status, COUNT(*) AS cnt\nFROM students\nGROUP BY department_id, status\n\nUNION ALL\n\nSELECT NULL AS department_id, 'GRAND TOTAL' AS status, COUNT(*) AS cnt\nFROM students;\n```\n\n## Sample Output Preview\n\n| department | total_students | active_students | avg_gpa |\n| --- | --- | --- | --- |\n| Computer Science | 7 | 4 | 3.15 |\n| English Literature | 4 | 4 | 3.47 |\n| Mathematics | 4 | 4 | 3.68 |\n| Biology | 3 | 3 | 3.76 |\n| Chemistry | 3 | 3 | 3.32 |\n\n*Showing 5 of 8 rows.*\n\n---\n\n### Best Practices\n\n- Filter raw rows with `WHERE` first so `GROUP BY` touches fewer rows\n- Reserve `HAVING` strictly for conditions referencing aggregate values like `COUNT(*) > 3`"
     },
     {
       "id": "note-joins-01",
       "title": "JOIN Types Explained",
       "category": "Relational Queries",
-      "tags": [
-        "join",
-        "inner",
-        "left",
-        "right",
-        "foreign-key"
-      ],
       "content": "# JOIN Types Explained\n\n`JOIN` clauses combine rows across normalized tables using foreign-key or value predicates.\n\n## Join Type Comparison\n\n| Join Type | Left Unmatched Rows | Right Unmatched Rows | Typical Use Case |\n|-----------|---------------------|----------------------|------------------|\n| `INNER JOIN` | Excluded | Excluded | Confirmed parent-child matches only |\n| `LEFT JOIN` | Preserved (`NULL` right cols) | Excluded | Keep every primary record (zero-count reports) |\n| `RIGHT JOIN` | Excluded | Preserved (`NULL` left cols) | Mirror of `LEFT JOIN` (swap table order instead) |\n| `FULL OUTER JOIN` | Preserved | Preserved | Reconciliation across two incomplete lists |\n| `CROSS JOIN` | All `A × B` pairs | All `A × B` pairs | Generating test matrices or date grids |\n\n## INNER vs LEFT JOIN\n\n```sql\n-- Keeps only departments with at least one matching student\nSELECT d.name AS department, s.first_name\nFROM departments d\nINNER JOIN students s ON d.id = s.department_id\nLIMIT 5;\n\n-- Preserves all departments even if student_count = 0\nSELECT d.name AS department, COUNT(s.id) AS student_count\nFROM departments d\nLEFT JOIN students s ON d.id = s.department_id\nGROUP BY d.id, d.name\nORDER BY student_count DESC;\n```\n\n## Self-JOIN & Multi-Table Chains\n\n```sql\n-- Subjects and their prerequisite subject using a self-join\nSELECT s.code, s.name AS subject, COALESCE(p.code, 'None') AS prerequisite\nFROM subjects s\nLEFT JOIN subjects p ON s.prerequisite_subject_id = p.id\nORDER BY s.code\nLIMIT 6;\n```\n\n## Critical Rule: ON vs WHERE in LEFT JOIN\n\nPutting a filter on the nullable right table inside `WHERE` discards `NULL` rows and silently turns a `LEFT JOIN` into an `INNER JOIN`. Filter right-side conditions inside `ON` when keeping unmatched left rows:\n\n```sql\n-- Counts ONLY Completed enrollments per student while keeping 0-count students\nSELECT s.first_name, COUNT(e.id) AS completed_courses\nFROM students s\nLEFT JOIN enrollments e\n  ON s.id = e.student_id AND e.status = 'Completed'\nGROUP BY s.id, s.first_name\nORDER BY completed_courses DESC\nLIMIT 5;\n```\n\n## Sample Output Preview\n\n| department | student_count |\n| --- | --- |\n| Computer Science | 7 |\n| English Literature | 4 |\n| Mathematics | 4 |\n| Biology | 3 |\n| Chemistry | 3 |\n\n*Showing 5 of 8 rows.*\n\n---\n\n### Quick Decision Guide\n\n| Goal | Join Type |\n|------|-----------|\n| Only matching records | `INNER JOIN` |\n| All left rows + optional matches | `LEFT JOIN` |\n| Compare table rows against itself | Self-JOIN (`LEFT JOIN` / `JOIN`) |\n| Three or more linked tables | Chained `JOIN`s via bridge tables |"
     },
     {
       "id": "note-joins-02",
       "title": "Subqueries & Nested Queries",
       "category": "Relational Queries",
-      "tags": [
-        "subquery",
-        "nested",
-        "scalar",
-        "correlated"
-      ],
       "content": "# Subqueries & Nested Queries\n\nA subquery nests a `SELECT` inside another query as a scalar value, filter list, derived table, or existence check.\n\n## Scalar & List Subqueries\n\n```sql\n-- Scalar subquery: returns exactly 1 value\nSELECT first_name, last_name, gpa\nFROM students\nWHERE gpa > (SELECT AVG(gpa) FROM students)\nORDER BY gpa DESC\nLIMIT 5;\n\n-- IN list subquery\nSELECT course_number, semester, year\nFROM courses\nWHERE teacher_id IN (\n  SELECT id FROM teachers WHERE department_id = 1\n);\n```\n\n## EXISTS vs NOT IN (NULL Safety)\n\n`NOT IN (subquery)` evaluates to **empty** whenever even a single `NULL` appears in the subquery column! Prefer `NOT EXISTS` whenever the column can contain `NULL`s:\n\n```sql\n-- Safe existence check: students who completed at least 1 course\nSELECT s.first_name, s.last_name\nFROM students s\nWHERE EXISTS (\n  SELECT 1\n  FROM enrollments e\n  WHERE e.student_id = s.id AND e.status = 'Completed'\n)\nORDER BY s.last_name\nLIMIT 5;\n```\n\n## Correlated vs Non-Correlated Subqueries\n\n| Pattern | Evaluates | Best Used For |\n|---------|-----------|---------------|\n| Scalar / `IN` subquery | Once independently | Global thresholds (`AVG(gpa)`) or small ID sets |\n| Correlated subquery | Per outer row | Group-relative comparisons (`> dept avg`) |\n| `EXISTS` | Short-circuits on first match | Existence tests on indexed foreign keys |\n| Derived table / CTE | Named intermediate result | Reusing multi-column pre-aggregations cleanly |\n\n```sql\n-- Correlated: students outperforming their own department average\nSELECT s.first_name, s.last_name, s.department_id, s.gpa\nFROM students s\nWHERE s.gpa > (\n  SELECT AVG(s2.gpa)\n  FROM students s2\n  WHERE s2.department_id = s.department_id\n)\nORDER BY s.department_id, s.gpa DESC\nLIMIT 5;\n```\n\n## Sample Output Preview\n\n| first_name | last_name | department_id | gpa |\n| --- | --- | --- | --- |\n| Alice | Johnson | 1 | 3.85 |\n| Eva | Davis | 1 | 3.78 |\n| Jack | Anderson | 1 | 3.72 |\n| Bob | Smith | 1 | 3.42 |\n| Carol | Williams | 2 | 3.91 |\n\n---\n\n### Tip\n\nWhen a nested query grows past two levels or needs multiple aggregates, rewrite it as a `WITH` CTE so each transformation step stays readable."
     },
     {
       "id": "note-window-01",
       "title": "Window Functions",
       "category": "Advanced SQL",
-      "tags": [
-        "window",
-        "rank",
-        "partition",
-        "over",
-        "leading-lagging"
-      ],
       "content": "# Window Functions\n\nWindow functions evaluate calculations across a window of related rows defined by `OVER (...)` **without** collapsing rows like `GROUP BY`.\n\n## Ranking Comparison\n\n| Function | Ties Handling | Example Sequence |\n|----------|---------------|------------------|\n| `ROW_NUMBER()` | Always unique sequential numbers | `1, 2, 3, 4` |\n| `RANK()` | Tied rows share rank; leaves gaps | `1, 2, 2, 4` |\n| `DENSE_RANK()` | Tied rows share rank; no gaps | `1, 2, 2, 3` |\n| `NTILE(n)` | Splits partition into `n` buckets | `1, 1, 2, 2` |\n\n```sql\nSELECT\n  first_name,\n  department_id,\n  gpa,\n  ROW_NUMBER() OVER (PARTITION BY department_id ORDER BY gpa DESC) AS row_num,\n  RANK()       OVER (PARTITION BY department_id ORDER BY gpa DESC) AS dept_rank,\n  DENSE_RANK() OVER (PARTITION BY department_id ORDER BY gpa DESC) AS dense_rk\nFROM students\nWHERE department_id = 1\nORDER BY gpa DESC;\n```\n\n## Running Totals & Neighbor Comparison (`LAG` / `LEAD`)\n\n```sql\n-- Cumulative enrollment total across academic terms (joining courses for semester/year)\nSELECT\n  c.semester,\n  c.year,\n  COUNT(*) AS sem_enrollments,\n  SUM(COUNT(*)) OVER (\n    ORDER BY c.year, CASE c.semester WHEN 'Fall' THEN 1 ELSE 2 END\n  ) AS cumulative_enrollments\nFROM enrollments e\nJOIN courses c ON e.course_id = c.id\nGROUP BY c.semester, c.year\nORDER BY c.year, CASE c.semester WHEN 'Fall' THEN 1 ELSE 2 END;\n\n-- Compare each student exam score to their previous exam score\nSELECT\n  er.student_id,\n  e.exam_date,\n  er.marks_obtained,\n  LAG(er.marks_obtained, 1) OVER (\n    PARTITION BY er.student_id ORDER BY e.exam_date\n  ) AS prev_marks\nFROM exam_results er\nJOIN exams e ON er.exam_id = e.id\nORDER BY er.student_id, e.exam_date\nLIMIT 6;\n```\n\n## Frame Clauses (`ROWS BETWEEN ...`)\n\nThe default frame with `ORDER BY` is `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`. Whenever you use `LAST_VALUE`, always specify `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` so the frame covers the entire partition.\n\n## Sample Output Preview\n\n| first_name | gpa | row_num | rnk | dense_rk |\n| --- | --- | --- | --- | --- |\n| Mia | 3.92 | 1 | 1 | 1 |\n| Carol | 3.91 | 2 | 2 | 2 |\n| Tara | 3.88 | 3 | 3 | 3 |\n| Alice | 3.85 | 4 | 4 | 4 |\n| Yolanda | 3.82 | 5 | 5 | 5 |\n\n---\n\n### GROUP BY vs Window Function\n\n| Feature | `GROUP BY` | Window Function (`OVER`) |\n|---------|------------|--------------------------|\n| Output rows | One per group | Preserves every input row |\n| Detail access | Only group keys & aggregates | Full row columns + window metrics |"
     },
     {
       "id": "note-string-01",
       "title": "String Functions Reference",
       "category": "Functions",
-      "tags": [
-        "string",
-        "text",
-        "concat",
-        "substr",
-        "length"
-      ],
       "content": "# String Functions Reference\n\nPortable SQL text transformations cover concatenation, case normalization, slicing, trimming, and pattern matching.\n\n## Concatenation & Case Conversion\n\n```sql\n-- SQLite / PostgreSQL concatenation with || (or CONCAT() in SQLite 3.44+ / MySQL / PostgreSQL)\nSELECT\n  first_name || ' ' || last_name AS full_name,\n  UPPER(first_name) AS upper_first,\n  LOWER(email) AS normalized_email\nFROM students\nLIMIT 5;\n```\n\n## Slicing, Positioning & Replacing\n\n`SUBSTR(text, start, len)` is **1-based** across SQLite, MySQL, PostgreSQL (`SUBSTRING`), and SQL Server (`SUBSTRING`).\n\n```sql\n-- Extract email username and domain using INSTR + SUBSTR\nSELECT\n  first_name,\n  SUBSTR(email, 1, INSTR(email, '@') - 1) AS email_user,\n  SUBSTR(email, INSTR(email, '@') + 1) AS email_domain,\n  LENGTH(last_name) AS last_len\nFROM students\nLIMIT 5;\n\n-- Normalize phone separators cleanly with REPLACE and TRIM\nSELECT\n  first_name,\n  REPLACE(TRIM(phone), '-', '') AS raw_digits\nFROM students\nLIMIT 5;\n```\n\n## Quick Dialect Reference\n\n| Operation | SQLite / PostgreSQL | MySQL | SQL Server (T-SQL) |\n|-----------|---------------------|-------|--------------------|\n| Concatenate | `a \\|\\| b` / `CONCAT(a, b)` | `CONCAT(a, b)` | `CONCAT(a, b)` / `+` |\n| Length | `LENGTH(x)` | `CHAR_LENGTH(x)` | `LEN(x)` |\n| Substring (1-based) | `SUBSTR(x, pos, len)` | `SUBSTR(x, pos, len)` | `SUBSTRING(x, pos, len)` |\n| Position of substring | `INSTR(x, sub)` / `STRPOS` | `INSTR(x, sub)` | `CHARINDEX(sub, x)` |\n| Replace | `REPLACE(x, a, b)` | `REPLACE(x, a, b)` | `REPLACE(x, a, b)` |\n\n## Sample Output Preview\n\n| first_name | username | domain | last_len |\n| --- | --- | --- | --- |\n| Alice | alice.johnson | logixzen.edu | 7 |\n| Bob | bob.smith | logixzen.edu | 5 |\n| Carol | carol.williams | logixzen.edu | 8 |\n| David | david.brown | logixzen.edu | 5 |\n| Eva | eva.davis | logixzen.edu | 5 |\n\n---\n\n### Watch Out for NULL Propagation\n\n`'Dr. ' || NULL` returns `NULL` in SQLite and PostgreSQL, whereas `CONCAT('Dr. ', NULL)` treats `NULL` as an empty string `''`."
     },
     {
       "id": "note-date-01",
       "title": "Date & Time Functions",
       "category": "Functions",
-      "tags": [
-        "date",
-        "time",
-        "strftime",
-        "julianday"
-      ],
       "content": "# Date & Time Functions\n\nStoring dates in ISO-8601 format (`YYYY-MM-DD`) lets chronological comparison and sorting (`<`, `>`, `BETWEEN`, `ORDER BY`) work identically across all SQL engines.\n\n## Extracting Date Parts & Current Date\n\n```sql\nSELECT\n  date('now') AS today_utc,\n  date('2024-02-01', '+7 days') AS one_week_later,\n  date('2024-02-01', 'start of month', '+1 month', '-1 day') AS end_of_feb;\n\n-- Enrollment year and formatted month from ISO dates\nSELECT\n  first_name,\n  enrollment_date,\n  strftime('%Y', enrollment_date) AS enroll_year,\n  strftime('%m', enrollment_date) AS enroll_month\nFROM students\nLIMIT 5;\n```\n\n## Date Arithmetic & Ranges\n\n```sql\n-- Student age in whole years as of 2024-01-01\nSELECT\n  first_name,\n  date_of_birth,\n  CAST((julianday('2024-01-01') - julianday(date_of_birth)) / 365.25 AS INTEGER) AS age_2024\nFROM students\nORDER BY age_2024 DESC\nLIMIT 5;\n\n-- Overdue active loans relative to 2024-02-01\nSELECT\n  s.first_name,\n  l.due_date,\n  CAST(julianday('2024-02-01') - julianday(l.due_date) AS INTEGER) AS days_overdue\nFROM loans l\nJOIN students s ON l.student_id = s.id\nWHERE l.status = 'Active' AND l.due_date < '2024-02-01'\nORDER BY days_overdue DESC;\n```\n\n## Dialect Comparison\n\n| Task | SQLite | PostgreSQL | MySQL | SQL Server |\n|------|--------|------------|-------|------------|\n| Extract year | `strftime('%Y', d)` | `EXTRACT(YEAR FROM d)` | `YEAR(d)` | `YEAR(d)` |\n| Add 7 days | `date(d, '+7 days')` | `d + INTERVAL '7 days'` | `DATE_ADD(d, INTERVAL 7 DAY)` | `DATEADD(day, 7, d)` |\n| Day difference | `julianday(b) - julianday(a)` | `(b::date - a::date)` | `DATEDIFF(b, a)` | `DATEDIFF(day, a, b)` |\n\n## Sample Output Preview\n\n| first_name | date_of_birth | age_2024 |\n| --- | --- | --- |\n| Bob | 2001-07-22 | 22 |\n| David | 2001-01-30 | 22 |\n| Grace | 2001-12-25 | 22 |\n| Jack | 2001-08-19 | 22 |\n| Leo | 2001-10-13 | 22 |\n\n---\n\n### Format Specifier Note\n\nIn SQLite `strftime('%w', date)`, weekday numbers run `0 = Sunday` through `6 = Saturday`."
     },
     {
       "id": "note-null-01",
       "title": "NULL Handling Complete Guide",
       "category": "Data Quality",
-      "tags": [
-        "null",
-        "coalesce",
-        "is-null",
-        "ifnull",
-        "data-quality"
-      ],
       "content": "# NULL Handling Complete Guide\n\n`NULL` marks a missing, unknown, or inapplicable value — never zero or empty string. SQL uses three-valued logic: `TRUE`, `FALSE`, and `UNKNOWN`.\n\n## Three-Valued Logic & Equality Pitfalls\n\n```sql\n-- Identify students with no assigned faculty advisor (2 of 30 rows)\nSELECT id, first_name, last_name, advisor_teacher_id\nFROM students\nWHERE advisor_teacher_id IS NULL;\n\n-- Safe summary of nullable advisor assignments\nSELECT\n  COUNT(*) AS total_students,\n  COUNT(advisor_teacher_id) AS with_advisor,\n  COUNT(*) - COUNT(advisor_teacher_id) AS missing_advisor\nFROM students;\n```\n\n## COALESCE & Conditional NULL Formatting\n\nNotice in SQL strings an embedded apostrophe uses doubled quotes (`''`), not backslashes!\n\n```sql\n-- Replace NULL prerequisite or advisor cleanly across engines\nSELECT\n  first_name,\n  COALESCE(CAST(advisor_teacher_id AS TEXT), 'Unassigned') AS advisor,\n  CASE\n    WHEN gpa IS NULL THEN 'Not assessed'\n    WHEN gpa >= 3.5 THEN 'Dean''s List eligible'\n    WHEN gpa >= 3.0 THEN 'Good standing'\n    ELSE 'Academic probation'\n  END AS academic_status\nFROM students\nORDER BY id\nLIMIT 6;\n```\n\n## Detecting NULLs Across Multiple Tables\n\n```sql\n-- Audit NULL prevalence across key tables\nSELECT\n  SUM(CASE WHEN advisor_teacher_id IS NULL THEN 1 ELSE 0 END) AS students_missing_advisor,\n  (SELECT SUM(CASE WHEN return_date IS NULL THEN 1 ELSE 0 END) FROM loans) AS unreturned_loans,\n  (SELECT SUM(CASE WHEN death_year IS NULL THEN 1 ELSE 0 END) FROM authors) AS living_authors\nFROM students;\n```\n\n## Sample Output Preview\n\n| first_name | advisor | academic_status |\n| --- | --- | --- |\n| Alice | 1 | Dean's List eligible |\n| David | 9 | Good standing |\n| Karen | Unassigned | Good standing |\n| Sam | Unassigned | Good standing |\n\n---\n\n### Quick Reference\n\n| Goal | Technique |\n|------|-----------|\n| Test missingness | `col IS NULL` / `col IS NOT NULL` |\n| Fallback value (ANSI) | `COALESCE(col, default_val)` |\n| Order NULLs predictably | `ORDER BY col IS NULL, col` |\n| Avoid `NOT IN` trap | Prefer `NOT EXISTS` on nullable columns |"
     },
     {
       "id": "note-cte-01",
       "title": "CTEs & Views",
       "category": "Query Structure",
-      "tags": [
-        "cte",
-        "with",
-        "view",
-        "temp-table",
-        "readability"
-      ],
       "content": "# CTEs & Views\n\nCommon Table Expressions (`WITH`) break complex transformations into readable sequential steps for a single query, while `VIEW`s persist reusable virtual tables in the database schema.\n\n## Chaining Multiple CTEs\n\n```sql\nWITH dept_stats AS (\n  SELECT department_id, COUNT(*) AS student_count, ROUND(AVG(gpa), 2) AS avg_gpa\n  FROM students\n  GROUP BY department_id\n),\nqualified_depts AS (\n  SELECT department_id, avg_gpa, student_count\n  FROM dept_stats\n  WHERE student_count >= 3\n)\nSELECT d.name AS department, q.student_count, q.avg_gpa\nFROM qualified_depts q\nJOIN departments d ON q.department_id = d.id\nORDER BY q.avg_gpa DESC;\n```\n\n## Filter -> Aggregate -> Present Pipeline\n\nAlways alias computed columns explicitly (such as `AS avg_gp`) inside CTEs so the final `SELECT` and `ORDER BY` can reference them directly:\n\n```sql\nWITH filtered AS (\n  SELECT course_id, grade_points\n  FROM enrollments\n  WHERE status = 'Completed'\n),\nagg AS (\n  SELECT course_id, COUNT(*) AS cnt, AVG(grade_points) AS avg_gp\n  FROM filtered\n  GROUP BY course_id\n),\npresented AS (\n  SELECT c.course_number, a.cnt AS completed_count, ROUND(a.avg_gp, 2) AS avg_gp\n  FROM agg a\n  JOIN courses c ON a.course_id = c.id\n)\nSELECT *\nFROM presented\nORDER BY avg_gp DESC\nLIMIT 5;\n```\n\n## Recursive CTEs for Hierarchies\n\n```sql\nWITH RECURSIVE prereq_chain AS (\n  SELECT id, code, name, prerequisite_subject_id, 1 AS depth\n  FROM subjects\n  WHERE code = 'CS301'\n\n  UNION ALL\n\n  SELECT s.id, s.code, s.name, s.prerequisite_subject_id, pc.depth + 1\n  FROM subjects s\n  JOIN prereq_chain pc ON s.id = pc.prerequisite_subject_id\n)\nSELECT code, name, depth\nFROM prereq_chain\nORDER BY depth DESC;\n```\n\n## Views for Shared Queries\n\n```sql\nCREATE VIEW IF NOT EXISTS v_student_transcript AS\nSELECT\n  s.id AS student_id,\n  s.first_name || ' ' || s.last_name AS full_name,\n  c.course_number,\n  e.grade,\n  e.enrollment_date\nFROM students s\nJOIN enrollments e ON s.id = e.student_id\nJOIN courses c ON e.course_id = c.id;\n```\n\n## Sample Output Preview\n\n| course_number | completed_count | avg_gp |\n| --- | --- | --- |\n| MATH101 | 9 | 3.74 |\n| CS201 | 2 | 3.67 |\n| BIO101 | 10 | 3.6 |\n| ENG101 | 6 | 3.45 |\n| CS101 | 5 | 3.33 |\n\n---\n\n### CTE vs Subquery vs View\n\n| Construct | Scope | Recursion Supported? | Best For |\n|-----------|-------|----------------------|----------|\n| Derived subquery | Single statement, inline | No | Small one-off pre-aggregation |\n| CTE (`WITH`) | Single statement, named top-down | Yes (`WITH RECURSIVE`) | Multi-step readable pipelines |\n| `VIEW` | Stored catalog object | Depends on query | Reused standard reports |"
     },
     {
       "id": "note-dml-01",
       "title": "DML Operations: INSERT, UPDATE, DELETE",
       "category": "Data Manipulation",
-      "tags": [
-        "dml",
-        "insert",
-        "update",
-        "delete",
-        "transaction"
-      ],
       "content": "# DML Operations: INSERT, UPDATE, DELETE\n\nData Manipulation Language (DML) mutates table data while enforcing `PRIMARY KEY`, `NOT NULL`, `UNIQUE`, `FOREIGN KEY`, and `CHECK` constraints.\n\n## INSERT\n\nRespect `NOT NULL` columns (such as `email` on `students`) and valid `CHECK` statuses (`'Active'`, `'Graduated'`, `'Suspended'`, `'Withdrawn'`):\n\n```sql\n-- Insert a single student safely\nINSERT INTO students (first_name, last_name, email, date_of_birth, gender, status, gpa, department_id, advisor_teacher_id)\nVALUES ('Nina', 'Patel', 'nina.patel@logixzen.edu', '2003-04-10', 'Female', 'Active', 3.60, 2, 5);\n\n-- Bulk multi-row insert\nINSERT INTO students (first_name, last_name, email, date_of_birth, gender, status, gpa, department_id)\nVALUES\n  ('Omar', 'Farouk', 'omar.f@logixzen.edu', '2001-08-20', 'Male', 'Active', 3.10, 3),\n  ('Priya', 'Sharma', 'priya.s@logixzen.edu', '2002-11-15', 'Female', 'Active', 3.85, 1);\n```\n\n## UPDATE & UPSERT\n\nAlways specify a precise `WHERE` clause on `UPDATE` (or preview target rows first with `SELECT`):\n\n```sql\n-- Update valid allowed fields matching CHECK constraints\nUPDATE students\nSET gpa = 3.92, status = 'Graduated'\nWHERE id = 5;\n\n-- Conditional bulk update using scalar arithmetic\nUPDATE books\nSET price = ROUND(price * 0.90, 2)\nWHERE category = 'Fiction';\n\n-- Atomic UPSERT (ON CONFLICT) including all NOT NULL columns\nINSERT INTO students (id, first_name, last_name, email, date_of_birth, status, gpa, department_id)\nVALUES (31, 'Nina', 'Patel', 'nina.patel@logixzen.edu', '2003-04-10', 'Active', 3.60, 2)\nON CONFLICT(id) DO UPDATE SET\n  gpa = excluded.gpa,\n  status = excluded.status;\n```\n\n## DELETE & Transaction Safety\n\n```sql\n-- Safe transactional workflow: preview -> update -> verify -> commit\nBEGIN TRANSACTION;\nUPDATE teachers SET salary = ROUND(salary * 1.03, 2) WHERE is_active = 1;\nDELETE FROM enrollments WHERE status = 'Dropped';\nCOMMIT;\n```\n\n## DELETE vs TRUNCATE vs DROP\n\n| Command | Removes | Logs Row Changes? | Keeps Table Structure? |\n|---------|---------|-------------------|------------------------|\n| `DELETE FROM t WHERE ...` | Matching rows (or all rows) | Yes (transactional) | Yes |\n| `TRUNCATE TABLE t` | All rows (PostgreSQL / MySQL / SQL Server; use `DELETE FROM t` in SQLite) | Minimal metadata log | Yes |\n| `DROP TABLE t` | Table + data + indexes + constraints | Catalog change | No |\n\n## Sample Output Preview\n\n| status | student_count | avg_gpa |\n| --- | --- | --- |\n| Active | 26 | 3.42 |\n| Graduated | 2 | 3.8 |\n| Withdrawn | 1 | 2.45 |\n| Suspended | 1 | 2.1 |"
     },
     {
       "id": "note-ddl-01",
       "title": "DDL: CREATE, ALTER, DROP",
       "category": "Schema Design",
-      "tags": [
-        "ddl",
-        "create",
-        "alter",
-        "drop",
-        "table",
-        "index",
-        "view"
-      ],
       "content": "# DDL: CREATE, ALTER, DROP\n\nData Definition Language (DDL) creates, alters, and drops schema objects such as tables, indexes, constraints, and views.\n\n## CREATE TABLE with Constraints\n\n```sql\nCREATE TABLE IF NOT EXISTS grading_logs (\n  id INTEGER PRIMARY KEY,\n  exam_id INTEGER NOT NULL,\n  grader_notes TEXT,\n  created_at TEXT DEFAULT CURRENT_TIMESTAMP,\n  FOREIGN KEY (exam_id) REFERENCES exams(id)\n);\n\nCREATE TABLE IF NOT EXISTS course_waitlist (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  course_id INTEGER NOT NULL,\n  student_id INTEGER NOT NULL,\n  priority INTEGER NOT NULL CHECK(priority >= 1 AND priority <= 10),\n  added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  UNIQUE (course_id, student_id),\n  FOREIGN KEY (course_id) REFERENCES courses(id),\n  FOREIGN KEY (student_id) REFERENCES students(id)\n);\n```\n\n## ALTER TABLE & Indexes\n\nNote that `books` links authors via `book_authors(book_id, author_id)` — always index real columns belonging to the target table:\n\n```sql\n-- Add and later drop an optional column safely (SQLite 3.35+ / PostgreSQL / MySQL / SQL Server)\nALTER TABLE students ADD COLUMN phone_alternate TEXT;\nALTER TABLE students DROP COLUMN phone_alternate;\n\n-- Indexes on frequent join and filter columns\nCREATE INDEX IF NOT EXISTS idx_students_department ON students(department_id);\nCREATE INDEX IF NOT EXISTS idx_books_cat_year ON books(category, published_year);\nCREATE INDEX IF NOT EXISTS idx_book_authors_author ON book_authors(author_id, book_id);\n```\n\n## Safe DROP Statements\n\n```sql\nDROP TABLE IF EXISTS course_waitlist;\nDROP INDEX IF EXISTS idx_books_cat_year;\nDROP VIEW IF EXISTS v_student_transcript;\n```\n\n## Constraint Summary\n\n| Constraint | Purpose |\n|-----------|---------|\n| `PRIMARY KEY` | Uniquely identifies every row; forbids `NULL` |\n| `NOT NULL` | Rejects `NULL` on insert or update |\n| `UNIQUE` | Prevents duplicate values while preserving index lookup |\n| `FOREIGN KEY` | Enforces parent existence in referenced table |\n| `CHECK` | Validates domain rule per row before write succeeds |\n| `DEFAULT` | Supplies fallback value when omitted on `INSERT` |\n\n## Sample Output Preview (Catalog Schema)\n\n| type | name |\n| --- | --- |\n| index | sqlite_autoindex_book_authors_1 |\n| index | sqlite_autoindex_books_1 |\n| index | sqlite_autoindex_departments_1 |\n| index | sqlite_autoindex_enrollments_1 |\n| index | sqlite_autoindex_exam_results_1 |\n\n*Showing 5 of 6 rows.*"
     },
     {
       "id": "note-perf-01",
       "title": "Query Performance Tips",
       "category": "Optimization",
-      "tags": [
-        "performance",
-        "index",
-        "optimization",
-        "explain"
-      ],
       "content": "# Query Performance Tips\n\nCorrect queries establish semantics; indexed, selective queries keep latency low as row counts scale.\n\n## Reading EXPLAIN QUERY PLAN\n\n```sql\nEXPLAIN QUERY PLAN\nSELECT first_name, gpa\nFROM students\nWHERE department_id = 3 AND gpa > 3.5\nORDER BY gpa DESC;\n```\n\n## Index Effectiveness Matrix\n\n| Predicate / Clause | Benefits from Index? | Notes |\n|--------------------|----------------------|-------|\n| `WHERE col = value` | Yes | Direct B-tree search |\n| `WHERE col BETWEEN a AND b` | Yes | Fast contiguous range scan |\n| `WHERE col LIKE 'J%'` | Yes (prefix) | Avoids leading wildcard scan |\n| `WHERE col LIKE '%son'` | No | Leading `%` forces full scan |\n| `WHERE LOWER(col) = 'x'` | No (unless expression index) | Wrapping column prevents plain index use |\n| `WHERE EXISTS (SELECT 1 ...)` | Yes | Short-circuits on first match |\n\n## High-Impact Query Optimizations\n\n```sql\n-- 1. Select only required columns instead of SELECT *\nSELECT first_name, last_name, gpa\nFROM students\nWHERE department_id = 1 AND status = 'Active'\nORDER BY gpa DESC\nLIMIT 10;\n\n-- 2. Filter raw rows with WHERE before GROUP BY and HAVING\nSELECT department_id, ROUND(AVG(gpa), 2) AS avg_gpa\nFROM students\nWHERE status = 'Active'\nGROUP BY department_id\nHAVING AVG(gpa) >= 3.4\nORDER BY avg_gpa DESC;\n\n-- 3. Prefer EXISTS over IN when checking membership on large tables\nSELECT s.first_name, s.last_name\nFROM students s\nWHERE EXISTS (\n  SELECT 1 FROM loans l WHERE l.student_id = s.id AND l.status = 'Active'\n);\n\n-- 4. Inspect database schema objects via catalog\nSELECT name, type, tbl_name\nFROM sqlite_master\nWHERE type IN ('table', 'index')\nORDER BY type, name\nLIMIT 6;\n```\n\n## Sample Output Preview\n\n| department_id | avg_gpa | active_count |\n| --- | --- | --- |\n| 8 | 3.76 | 3 |\n| 2 | 3.68 | 4 |\n| 3 | 3.47 | 4 |\n| 1 | 3.45 | 4 |"
     },
     {
       "id": "note-realworld-01",
       "title": "Real-World Reporting Patterns",
       "category": "Practical Applications",
-      "tags": [
-        "reporting",
-        "dashboard",
-        "pivot",
-        "real-world"
-      ],
       "content": "# Real-World Reporting Patterns\n\nProduction analytics queries combine `JOIN`s, conditional aggregation, `COALESCE`, and explicit sorting into clean dashboard summaries.\n\n## Student Transcript & Dean's List\n\n```sql\nSELECT\n  s.first_name,\n  s.last_name,\n  c.course_number,\n  c.semester,\n  c.year,\n  e.grade\nFROM students s\nJOIN enrollments e ON s.id = e.student_id\nJOIN courses c ON e.course_id = c.id\nWHERE e.status = 'Completed'\nORDER BY s.last_name, c.year, c.semester\nLIMIT 6;\n```\n\n## Department Payroll vs Budget Dashboard\n\n```sql\nSELECT\n  d.name AS department,\n  d.budget AS allocated_budget,\n  COALESCE(SUM(t.salary), 0) AS total_salaries,\n  ROUND(d.budget - COALESCE(SUM(t.salary), 0), 2) AS surplus_deficit,\n  COUNT(t.id) AS faculty_count\nFROM departments d\nLEFT JOIN teachers t ON d.id = t.department_id\nGROUP BY d.id, d.name, d.budget\nORDER BY surplus_deficit DESC;\n```\n\n## Semester Trend & Library Circulation\n\n```sql\nSELECT\n  sub.code AS subject,\n  COALESCE(fall.cnt, 0) AS fall_2023_enrollments,\n  COALESCE(spring.cnt, 0) AS spring_2024_enrollments,\n  COALESCE(spring.cnt, 0) - COALESCE(fall.cnt, 0) AS enrollment_change\nFROM subjects sub\nLEFT JOIN (\n  SELECT c.subject_id, COUNT(*) AS cnt\n  FROM courses c JOIN enrollments e ON c.id = e.course_id\n  WHERE c.semester = 'Fall' AND c.year = 2023 AND e.status IN ('Enrolled', 'In Progress', 'Completed')\n  GROUP BY c.subject_id\n) fall ON sub.id = fall.subject_id\nLEFT JOIN (\n  SELECT c.subject_id, COUNT(*) AS cnt\n  FROM courses c JOIN enrollments e ON c.id = e.course_id\n  WHERE c.semester = 'Spring' AND c.year = 2024 AND e.status IN ('Enrolled', 'In Progress', 'Completed')\n  GROUP BY c.subject_id\n) spring ON sub.id = spring.subject_id\nORDER BY sub.code\nLIMIT 6;\n```\n\n## Sample Output Preview (Department Payroll vs Budget)\n\n| department | allocated_budget | total_salaries | surplus_deficit | faculty_count |\n| --- | --- | --- | --- | --- |\n| Physics | 300000 | 283000 | 17000 | 3 |\n| Biology | 280000 | 277000 | 3000 | 3 |\n| Chemistry | 220000 | 255000 | -35000 | 3 |\n| History | 95000 | 157000 | -62000 | 2 |\n| Computer Science | 250000 | 360000 | -110000 | 4 |\n\n*Showing 5 of 8 rows.*"
     },
     {
       "id": "note-challenge-01",
       "title": "Challenge Problem Patterns",
       "category": "Advanced",
-      "tags": [
-        "challenge",
-        "advanced",
-        "hard",
-        "patterns"
-      ],
       "content": "# Challenge Problem Patterns\n\nRecurring patterns tested in SQL interviews and analytical reports.\n\n## Pattern 1: Nth Highest Value & Top N per Group\n\n```sql\n-- Top 2 highest-GPA students inside each department\nWITH ranked AS (\n  SELECT\n    first_name,\n    last_name,\n    department_id,\n    gpa,\n    RANK() OVER (PARTITION BY department_id ORDER BY gpa DESC) AS rnk\n  FROM students\n)\nSELECT first_name, last_name, department_id, gpa, rnk\nFROM ranked\nWHERE rnk <= 2\nORDER BY department_id, rnk;\n```\n\n## Pattern 2: Running Totals Across Ordered Periods\n\nJoin `enrollments` with `courses` to access `semester` and `year`:\n\n```sql\nSELECT\n  semester,\n  year,\n  enrollment_count,\n  SUM(enrollment_count) OVER (\n    ORDER BY year, CASE semester WHEN 'Fall' THEN 1 ELSE 2 END\n  ) AS cumulative_enrollment\nFROM (\n  SELECT c.semester, c.year, COUNT(*) AS enrollment_count\n  FROM enrollments e\n  JOIN courses c ON e.course_id = c.id\n  WHERE e.status = 'Completed'\n  GROUP BY c.semester, c.year\n) sub\nORDER BY year, CASE semester WHEN 'Fall' THEN 1 ELSE 2 END;\n```\n\n## Pattern 3: Year-over-Year Cohort Comparison & Pivoting\n\n```sql\n-- Compare yearly student cohort sizes per department\nWITH yearly_counts AS (\n  SELECT\n    department_id,\n    CAST(strftime('%Y', enrollment_date) AS INTEGER) AS yr,\n    COUNT(*) AS cnt\n  FROM students\n  GROUP BY department_id, yr\n)\nSELECT\n  curr.department_id,\n  curr.yr,\n  curr.cnt AS current_year,\n  COALESCE(prev.cnt, 0) AS prior_year,\n  curr.cnt - COALESCE(prev.cnt, 0) AS yoy_change\nFROM yearly_counts curr\nLEFT JOIN yearly_counts prev\n  ON curr.department_id = prev.department_id\n  AND curr.yr = prev.yr + 1\nORDER BY curr.department_id, curr.yr\nLIMIT 6;\n\n-- Conditional status pivot table by department\nSELECT\n  department_id,\n  SUM(CASE WHEN status = 'Active'    THEN 1 ELSE 0 END) AS active,\n  SUM(CASE WHEN status = 'Graduated' THEN 1 ELSE 0 END) AS graduated,\n  SUM(CASE WHEN status = 'Suspended' THEN 1 ELSE 0 END) AS suspended,\n  SUM(CASE WHEN status = 'Withdrawn' THEN 1 ELSE 0 END) AS withdrawn\nFROM students\nGROUP BY department_id\nORDER BY department_id;\n```\n\n## Pattern 4: Group Median & Nearby Peers\n\n```sql\n-- Pairs of same-department students whose GPA differs by < 0.1\nSELECT\n  s1.first_name AS student_1,\n  s2.first_name AS student_2,\n  s1.department_id,\n  ROUND(ABS(s1.gpa - s2.gpa), 2) AS gpa_diff\nFROM students s1\nJOIN students s2\n  ON s1.department_id = s2.department_id\n  AND s1.id < s2.id\nWHERE ABS(s1.gpa - s2.gpa) < 0.1\nORDER BY s1.department_id, gpa_diff\nLIMIT 5;\n```\n\n## Sample Output Preview (Status Pivot)\n\n| department_id | active | graduated | suspended | withdrawn |\n| --- | --- | --- | --- | --- |\n| 1 | 4 | 1 | 1 | 1 |\n| 2 | 4 | 0 | 0 | 0 |\n| 3 | 4 | 0 | 0 | 0 |\n| 4 | 3 | 0 | 0 | 0 |\n| 5 | 3 | 0 | 0 | 0 |\n\n*Showing 5 of 8 rows.*"
     }
   ]

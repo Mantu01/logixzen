@@ -145,11 +145,11 @@ export function OptionalAddonsSection(): ReactElement {
           <div className="flex items-center gap-2">
             <Bot className="size-3.5 text-primary" />
             <h2 className="text-[13px] font-semibold text-foreground">
-              Optional add-ons
+              Extensions
             </h2>
           </div>
           <p className="mt-0.5 text-[11.5px] text-muted">
-            Extensions are downloaded from the signed catalog on demand and stay
+            First-party extensions install on demand from the signed catalog and stay
             outside the base install.
           </p>
         </div>

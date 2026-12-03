@@ -1,18 +1,21 @@
 import type { PackKind } from "./types";
 
 type ResourceLevel = "Beginner" | "Advanced" | "Complete";
+export type ResourceTrackKind = "practice" | "notes";
 
 export interface OfficialResource {
   id: string;
   title: string;
+  kind: ResourceTrackKind;
   level: ResourceLevel;
   summary: string;
+  includesDatabase: boolean;
   topics: string[] | null;
   noteCategories: string[] | null;
 }
 
 const PACK_BASE_URL =
-  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/data";
+  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/data";
 
 const OFFLINE_ERROR_MESSAGE =
   "Could not download resource pack. Check internet connection or import a local .sql/.json file below.";
@@ -55,42 +58,44 @@ export const OFFICIAL_RESOURCES: OfficialResource[] = [
   {
     id: "sql-basics",
     title: "Basic SQL",
+    kind: "practice",
     level: "Beginner",
     summary:
-      "Read, filter, join and aggregate data. Covers SELECT through DDL with graded exercises and matching study notes.",
+      "School database + beginner practice tracks from SELECT basics and filtering through joins, dates, DML, and DDL.",
+    includesDatabase: true,
     topics: BASICS_TOPICS,
-    noteCategories: [
-      "SQL Basics",
-      "Data Retrieval",
-      "Aggregation",
-      "Relational Queries",
-      "Functions",
-      "Data Manipulation",
-      "Schema Design",
-      "Data Quality",
-    ],
+    noteCategories: null,
   },
   {
     id: "sql-interview",
     title: "Interview SQL",
+    kind: "practice",
     level: "Advanced",
     summary:
-      "Subqueries, window functions, CTEs, indexes and the puzzle-style queries asked in screening rounds.",
+      "School database + advanced subqueries, window functions, CTEs, performance optimization, and interview challenges.",
+    includesDatabase: true,
     topics: INTERVIEW_TOPICS,
-    noteCategories: [
-      "Advanced SQL",
-      "Query Structure",
-      "Optimization",
-      "Practical Applications",
-      "Advanced",
-    ],
+    noteCategories: null,
   },
   {
     id: "sql-complete",
-    title: "SQL Complete",
+    title: "SQL Practice Complete",
+    kind: "practice",
     level: "Complete",
     summary:
-      "The full library in a single install: every topic, every question and every note against the shared dataset.",
+      "Full School database paired with every SQL topic and all 171 graded practice exercises.",
+    includesDatabase: true,
+    topics: null,
+    noteCategories: null,
+  },
+  {
+    id: "sql-notes",
+    title: "SQL Study Notes",
+    kind: "notes",
+    level: "Complete",
+    summary:
+      "Standalone reference notes organized into categories covering syntax, joins, window functions, schema design, and query tuning.",
+    includesDatabase: false,
     topics: null,
     noteCategories: null,
   },

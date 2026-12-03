@@ -2,19 +2,21 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import type { Dataset, Question, Topic } from "@logixzen/shared/content";
 import { nativeStorage } from "@/lib/native-storage";
 import { mergeById, parsePackFile } from "@/lib/packs/packs";
 import type {
   BundlePack,
   DatabasePack,
+  Dataset,
   Note,
   NotesPack,
   PackFile,
   PackIssue,
   PackKind,
   PackSummary,
+  Question,
   QuestionsPack,
+  Topic,
 } from "@/lib/packs/types";
 import {
   DEFAULT_WORKSPACE,
@@ -104,8 +106,6 @@ const EMPTY: Pick<PackState, PersistedKey> = {
   installedResources: [],
 };
 
-const MAX_ISSUES = 25;
-
 function moveItemOrder(
   items: QuestionCategory[],
   categoryId: string,
@@ -189,7 +189,7 @@ export const usePackStore = create<PackState>()(
 
       installContent: (content) => {
         const state = get();
-        const issues = validateBundle(state, content);
+        const issues = validateBundle(content);
         if (issues.length > 0) {
           return { ok: false, issues, counts: ZERO_COUNTS };
         }
@@ -434,7 +434,25 @@ export const usePackStore = create<PackState>()(
           record.activeWorkspaceId.length > 0
             ? record.activeWorkspaceId
             : DEFAULT_WORKSPACE_ID;
-        const rawNotes = Array.isArray(record.notes) ? (record.notes as Note[]) : [];
+        const rawNotes = Array.isArray(record.notes)
+          ? (record.notes as Array<Note & { tags?: unknown }>).map(
+              ({ id, title, category, content }) => ({
+                id,
+                title,
+                category,
+                content,
+              }),
+            )
+          : [];
+        const rawQuestions = Array.isArray(record.questions)
+          ? (record.questions as Array<Question & { tags?: unknown }>).map(
+              (item) => {
+                const copy = { ...item };
+                delete copy.tags;
+                return copy as Question;
+              },
+            )
+          : [];
         const existingNoteCats = Array.isArray(record.noteCategories)
           ? (record.noteCategories as QuestionCategory[])
           : [];
@@ -449,6 +467,8 @@ export const usePackStore = create<PackState>()(
         return {
           ...EMPTY,
           ...cleanRecord,
+          notes: rawNotes,
+          questions: rawQuestions,
           workspaces,
           activeWorkspaceId,
           noteCategories: categories,
@@ -519,34 +539,21 @@ function countsOf(content: ContentBundle): InstallCounts {
   };
 }
 
-function validateBundle(state: PackState, content: ContentBundle): PackIssue[] {
+function validateBundle(content: ContentBundle): PackIssue[] {
   const issues: PackIssue[] = [];
-  const push = (path: string, message: string): void => {
-    if (issues.length < MAX_ISSUES) issues.push({ path, message });
-  };
-
   for (const key of ["databases", "questions", "notes"] as const) {
-    if (content[key]?.length === 0) push(key, `No ${key} found in this file`);
-  }
-
-  const datasetIds = new Set([
-    ...state.databases.map((dataset) => dataset.id),
-    ...(content.databases ?? []).map((dataset) => dataset.id),
-  ]);
-  for (const question of content.questions ?? []) {
-    if (issues.length >= MAX_ISSUES) break;
-    if (!datasetIds.has(question.datasetId)) {
-      push(
-        `questions.${question.id}.datasetId`,
-        `Unknown dataset "${question.datasetId}" — install the matching database first`,
-      );
+    if (content[key]?.length === 0) {
+      issues.push({ path: key, message: `No ${key} found in this file` });
     }
   }
-
-  if (issues.length === MAX_ISSUES) {
-    issues.push({ path: "questions", message: "Additional issues omitted" });
-  }
   return issues;
+}
+
+function formatTopicTitle(id: string): string {
+  return id
+    .replace(/[-_]+/g, " ")
+    .trim()
+    .replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
 }
 
 function deriveTopics(existing: Topic[], questions: Question[]): Topic[] {
@@ -559,8 +566,8 @@ function deriveTopics(existing: Topic[], questions: Question[]): Topic[] {
     ...existing,
     ...missing.map((id, index) => ({
       id,
-      title: id.replace(/[-_]+/g, " "),
-      order: existing.length + index,
+      title: formatTopicTitle(id) || id,
+      order: existing.length + index + 1,
     })),
   ];
 }

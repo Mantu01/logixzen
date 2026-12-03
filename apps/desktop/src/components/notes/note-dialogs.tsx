@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronRight, Plus, Upload } from "lucide-react";
+import { FileText, Plus, Upload } from "lucide-react";
 import { InstallReport, type InstallStatus } from "@/components/packs/install-report";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
@@ -47,20 +47,14 @@ export function NoteInlineEditor({
 }): React.ReactElement {
   const [title, setTitle] = useState(note.title);
   const [category, setCategory] = useState(note.category);
-  const [tagsText, setTagsText] = useState(note.tags.join(", "));
   const [content, setContent] = useState(note.content);
 
   const handleSave = (): void => {
     if (!title.trim() || !content.trim()) return;
-    const parsedTags = tagsText
-      .split(/[,·]+/)
-      .map((t) => t.trim())
-      .filter((t) => t.length > 0);
     onSave({
-      ...note,
+      id: note.id,
       title: title.trim(),
       category: category.trim() || "General",
-      tags: parsedTags,
       content: content.trim(),
     });
   };
@@ -85,17 +79,17 @@ export function NoteInlineEditor({
       </div>
 
       <div className="mt-5 flex flex-col gap-4">
-        <div>
-          <Label htmlFor="edit-note-title" className="section-label mb-1 block">
-            Title
-          </Label>
-          <Input
-            id="edit-note-title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="edit-note-title" className="section-label mb-1 block">
+              Title
+            </Label>
+            <Input
+              id="edit-note-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
           <div>
             <Label htmlFor="edit-note-cat" className="section-label mb-1 block">
               Category
@@ -111,16 +105,6 @@ export function NoteInlineEditor({
                 <option key={c} value={c} />
               ))}
             </datalist>
-          </div>
-          <div>
-            <Label htmlFor="edit-note-tags" className="section-label mb-1 block">
-              Tags (comma-separated)
-            </Label>
-            <Input
-              id="edit-note-tags"
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-            />
           </div>
         </div>
         <div>
@@ -351,56 +335,74 @@ export function ImportNotesButton({
 export function NewNoteDialog({
   categories,
   onAdd,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  initialCategory,
+  hideTrigger = false,
 }: {
   categories: string[];
   onAdd: (note: Note) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  initialCategory?: string;
+  hideTrigger?: boolean;
 }): React.ReactElement {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean): void => {
+    controlledOnOpenChange?.(next);
+    if (controlledOpen === undefined) setInternalOpen(next);
+  };
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState(categories[0] ?? "SQL Basics");
+  const [category, setCategory] = useState(
+    initialCategory ?? categories[0] ?? "SQL Basics",
+  );
   const [newCat, setNewCat] = useState("");
-  const [tags, setTags] = useState("");
   const [content, setContent] = useState("");
 
+  const activeFallback = initialCategory ?? categories[0] ?? "SQL Basics";
   const resolvedCategory =
     category && (categories.length === 0 || categories.includes(category))
       ? category
-      : (categories[0] ?? "SQL Basics");
+      : activeFallback;
+
+  const handleOpenChange = (next: boolean): void => {
+    if (next && initialCategory) {
+      setCategory(initialCategory);
+    }
+    setOpen(next);
+  };
 
   const save = (): void => {
     if (title.trim().length === 0 || content.trim().length === 0) return;
     const finalCategory =
       newCat.trim().length > 0 ? newCat.trim() : resolvedCategory;
-    const splitTags = tags
-      .split(/[,·]+/)
-      .map((t) => t.trim())
-      .filter((t) => t.length > 0);
     onAdd({
       id: `note-${crypto.randomUUID()}`,
       title: title.trim(),
       category: finalCategory,
-      tags: splitTags,
       content: content.trim(),
     });
     setOpen(false);
     setTitle("");
     setContent("");
-    setTags("");
     setNewCat("");
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <DialogTrigger asChild>
-            <Button type="button" size="sm" className="h-7 gap-1.5 px-2 text-[11px]">
-              <Plus className="size-3.5" /> New note
-            </Button>
-          </DialogTrigger>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Create a new study note</TooltipContent>
-      </Tooltip>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      {!hideTrigger ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DialogTrigger asChild>
+              <Button type="button" size="sm" className="h-7 gap-1.5 px-2 text-[11px]">
+                <Plus className="size-3.5" /> New note
+              </Button>
+            </DialogTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Create a new study note</TooltipContent>
+        </Tooltip>
+      ) : null}
       <DialogContent className="flex max-h-[85vh] max-w-lg flex-col gap-0 p-0">
         <DialogHeader className="shrink-0 border-b border-border bg-surface-alt px-4 py-3">
           <DialogTitle className="text-[13px]">Create Note</DialogTitle>
@@ -465,18 +467,6 @@ export function NewNoteDialog({
             </div>
           </div>
           <div className="flex flex-col gap-1">
-            <Label htmlFor="new-note-tags" className="section-label">
-              Tags (comma-separated)
-            </Label>
-            <Input
-              id="new-note-tags"
-              value={tags}
-              onChange={(e) => setTags(e.target.value)}
-              placeholder="window, over, partition"
-              className="h-8"
-            />
-          </div>
-          <div className="flex flex-col gap-1">
             <Label htmlFor="new-note-content" className="section-label">
               Content (Markdown)
             </Label>
@@ -510,20 +500,6 @@ export function NewNoteDialog({
   );
 }
 
-function noteSnippet(content: string): string {
-  for (const paragraph of content.split(/\n\n+/)) {
-    const line = paragraph.trim().split("\n")[0]?.trim() ?? "";
-    if (
-      line.length === 0 ||
-      /^([#>|]|```)/.test(line)
-    ) {
-      continue;
-    }
-    return line.replace(/[*`]/g, "").slice(0, 160);
-  }
-  return "";
-}
-
 export function NoteListItem({
   note,
   active,
@@ -533,49 +509,24 @@ export function NoteListItem({
   active: boolean;
   onSelect: () => void;
 }): React.ReactElement {
-  const snippet = noteSnippet(note.content);
   return (
     <button
       type="button"
       onClick={onSelect}
       className={cn(
-        "group flex w-full flex-col gap-1 border-b border-border/60 px-3 py-2.5 text-left transition-colors",
-        active ? "bg-primary/5" : "hover:bg-surface-hover",
+        "flex h-7 w-full items-center gap-2 border-l-2 px-2 text-left text-[12px] transition-colors",
+        active
+          ? "border-primary bg-primary/8 font-medium text-foreground"
+          : "border-transparent text-muted hover:bg-surface-hover hover:text-foreground",
       )}
     >
-      <span className="flex items-center gap-1.5">
-        {active ? (
-          <ChevronRight className="size-3 shrink-0 text-primary" />
-        ) : null}
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate text-[12.5px]",
-            active
-              ? "font-semibold text-foreground"
-              : "font-medium text-foreground/90",
-          )}
-        >
-          {note.title}
-        </span>
-      </span>
-      <span className="line-clamp-2 text-[10.5px] leading-snug text-muted-dim">
-        {snippet}
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span
-          className={cn(
-            "px-1 font-mono text-[9px] uppercase tracking-wider",
-            active ? "text-primary" : "text-muted-dim",
-          )}
-        >
-          {note.category}
-        </span>
-        {note.tags.slice(0, 2).map((tag) => (
-          <span key={tag} className="text-[9px] text-muted-dim">
-            #{tag}
-          </span>
-        ))}
-      </span>
+      <FileText
+        className={cn(
+          "size-3 shrink-0",
+          active ? "text-primary" : "text-muted-dim",
+        )}
+      />
+      <span className="min-w-0 flex-1 truncate">{note.title}</span>
     </button>
   );
 }

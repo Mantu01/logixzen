@@ -25,6 +25,13 @@ interface TableSnapshot {
   foreignKeys: ForeignKeySnapshot[];
 }
 
+export interface AssistantNoteEntry {
+  id: string;
+  title: string;
+  category: string;
+  content: string;
+}
+
 export interface AssistantPageContext {
   page: "editor" | "schema" | "practice" | "notes";
   open: boolean;
@@ -35,6 +42,11 @@ export interface AssistantPageContext {
   selectedModelId?: string;
   getSchemaSummary: () => TableSnapshot[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
+  sampleTableRows?: (
+    table: string,
+    limit: number,
+  ) => Promise<{ columns: string[]; rows: Record<string, unknown>[] }>;
+  listNotes?: () => AssistantNoteEntry[];
   editor?: {
     fileName: string;
     sql: string;
@@ -63,20 +75,15 @@ export interface AssistantPageContext {
     attemptCount: number;
   };
   notes?: {
-    note: {
-      id: string;
-      title: string;
-      category: string;
-      tags: string[];
-      content: string;
-    } | null;
+    note: AssistantNoteEntry | null;
     activeCategory: string;
   };
 }
 
-const MAX_SQL_BYTES = 4096;
-const MAX_ERROR_BYTES = 1024;
-const MAX_NOTE_BYTES = 6144;
+const MAX_SQL_BYTES = 3072;
+const MAX_ERROR_BYTES = 768;
+const MAX_NOTE_BYTES = 4096;
+const MAX_CELL_CHARS = 120;
 const MAX_TOOL_ITERATIONS = 4;
 
 function clipText(text: string, maxChars: number): string {
@@ -84,33 +91,33 @@ function clipText(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars)}\n[truncated]`;
 }
 
+function compactCell(value: unknown): unknown {
+  if (typeof value === "string" && value.length > MAX_CELL_CHARS) {
+    return `${value.slice(0, MAX_CELL_CHARS)}…`;
+  }
+  return value;
+}
+
 const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
   {
     name: "get_active_context",
-    description:
-      "Read active page state (SQL, error, practice question, selected table, or active note summary).",
-    parameters: {
-      type: "object",
-      properties: {},
-    },
+    description: "Read active editor SQL/error, practice question/attempt, schema selection, or active note.",
+    parameters: { type: "object", properties: {} },
   },
   {
     name: "list_tables",
-    description: "List tables in active database as name(colCount).",
-    parameters: {
-      type: "object",
-      properties: {},
-    },
+    description: "List active DB tables as name(colCount).",
+    parameters: { type: "object", properties: {} },
   },
   {
     name: "describe_tables",
-    description: "Read column types, primary keys, and foreign keys for given table names.",
+    description: "Read column types, PKs, and FKs for specified tables.",
     parameters: {
       type: "object",
       properties: {
         names: {
           type: "array",
-          description: "Table names to inspect.",
+          description: "Table names",
           items: { type: "string" },
         },
       },
@@ -118,39 +125,52 @@ const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
     },
   },
   {
-    name: "get_active_note",
-    description: "Read full body text of active note on Notes page.",
-    parameters: {
-      type: "object",
-      properties: {},
-    },
-  },
-  {
-    name: "get_recent_queries",
-    description: "Read up to 5 recent SQL queries from Editor history.",
+    name: "sample_rows",
+    description: "Read up to 5 sample rows from a single table (read-only).",
     parameters: {
       type: "object",
       properties: {
-        limit: {
-          type: "number",
-          description: "Number of queries (1-5).",
-        },
+        table: { type: "string", description: "Exact table name" },
+        limit: { type: "number", description: "Rows 1-5 (default 3)" },
+      },
+      required: ["table"],
+    },
+  },
+  {
+    name: "search_notes",
+    description: "Search notes by keyword/category, or read one full note by noteId.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Search keyword" },
+        category: { type: "string", description: "Category filter" },
+        noteId: { type: "string", description: "Specific note ID to read" },
+      },
+    },
+  },
+  {
+    name: "get_active_note",
+    description: "Read active note content on Notes page.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "get_recent_queries",
+    description: "Read up to 5 recent SQL queries from Editor.",
+    parameters: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "Count 1-5" },
       },
     },
   },
   {
     name: "get_progress_summary",
     description: "Read solved count, points, and streak.",
-    parameters: {
-      type: "object",
-      properties: {},
-    },
+    parameters: { type: "object", properties: {} },
   },
 ];
 
-function compactContextHeader(
-  context: AssistantPageContext,
-): string {
+function compactContextHeader(context: AssistantPageContext): string {
   return [
     `page=${context.page}`,
     `dialect=${context.dialect}`,
@@ -175,11 +195,11 @@ function encodeCompactTable(table: TableSnapshot): string {
   return `${table.name}: ${cols}`;
 }
 
-export function executeClientTool(
+export async function executeClientTool(
   name: string,
   rawArgsJson: string,
   context: AssistantPageContext,
-): { summaryLabel: string; output: string } {
+): Promise<{ summaryLabel: string; output: string }> {
   let args: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(rawArgsJson || "{}");
@@ -246,9 +266,9 @@ export function executeClientTool(
             note:
               note !== null
                 ? {
+                    id: note.id,
                     title: note.title,
                     category: note.category,
-                    tags: note.tags,
                   }
                 : null,
           }),
@@ -282,6 +302,93 @@ export function executeClientTool(
       };
     }
 
+    case "sample_rows": {
+      const rawTable = typeof args.table === "string" ? args.table.trim() : "";
+      const limit =
+        typeof args.limit === "number"
+          ? Math.max(1, Math.min(5, Math.floor(args.limit)))
+          : 3;
+      const schemaTables = context.getSchemaSummary();
+      const tableMatch = schemaTables.find(
+        (t) => t.name.toLowerCase() === rawTable.toLowerCase(),
+      );
+      if (!tableMatch) {
+        return {
+          summaryLabel: `sample_rows(missing)`,
+          output: JSON.stringify({ error: `Table "${rawTable}" not found in active database.` }),
+        };
+      }
+      if (!context.sampleTableRows) {
+        return {
+          summaryLabel: `sample_rows(unavailable)`,
+          output: JSON.stringify({ error: "Row sampling is unavailable in the current view." }),
+        };
+      }
+      try {
+        const res = await context.sampleTableRows(tableMatch.name, limit);
+        const rows = res.rows.slice(0, limit).map((row) => {
+          const clean: Record<string, unknown> = {};
+          for (const col of res.columns) {
+            clean[col] = compactCell(row[col]);
+          }
+          return clean;
+        });
+        return {
+          summaryLabel: `sample_rows(${tableMatch.name}:${rows.length})`,
+          output: JSON.stringify({ table: tableMatch.name, columns: res.columns, rows }),
+        };
+      } catch (error) {
+        return {
+          summaryLabel: `sample_rows(error)`,
+          output: JSON.stringify({
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        };
+      }
+    }
+
+    case "search_notes": {
+      const all = context.listNotes?.() ?? (context.notes?.note ? [context.notes.note] : []);
+      const noteId = typeof args.noteId === "string" ? args.noteId.trim() : "";
+      if (noteId) {
+        const found = all.find((n) => n.id === noteId);
+        if (!found) {
+          return { summaryLabel: "search_notes(0)", output: "Note not found." };
+        }
+        return {
+          summaryLabel: `read note(${found.title})`,
+          output: JSON.stringify({
+            id: found.id,
+            title: found.title,
+            category: found.category,
+            content: clipText(found.content, MAX_NOTE_BYTES),
+          }),
+        };
+      }
+      const cat = typeof args.category === "string" ? args.category.trim().toLowerCase() : "";
+      const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
+      const matches = all
+        .filter((n) => (cat ? n.category.toLowerCase().includes(cat) : true))
+        .filter((n) =>
+          query
+            ? n.title.toLowerCase().includes(query) ||
+              n.category.toLowerCase().includes(query) ||
+              n.content.toLowerCase().includes(query)
+            : true,
+        )
+        .slice(0, 8)
+        .map((n) => ({
+          id: n.id,
+          title: n.title,
+          category: n.category,
+          excerpt: n.content.replace(/[#*`\n]+/g, " ").trim().slice(0, 120),
+        }));
+      return {
+        summaryLabel: `search_notes(${matches.length})`,
+        output: JSON.stringify(matches),
+      };
+    }
+
     case "get_active_note": {
       const note = context.notes?.note ?? null;
       if (note === null) {
@@ -290,9 +397,9 @@ export function executeClientTool(
       return {
         summaryLabel: `read note(${note.title})`,
         output: JSON.stringify({
+          id: note.id,
           title: note.title,
           category: note.category,
-          tags: note.tags,
           content: clipText(note.content, MAX_NOTE_BYTES),
         }),
       };
@@ -330,11 +437,11 @@ export function executeClientTool(
   }
 }
 
-function buildFallbackUserContext(
+async function buildFallbackUserContext(
   context: AssistantPageContext,
-): string {
-  const ctx = executeClientTool("get_active_context", "{}", context);
-  const tables = executeClientTool("list_tables", "{}", context);
+): Promise<string> {
+  const ctx = await executeClientTool("get_active_context", "{}", context);
+  const tables = await executeClientTool("list_tables", "{}", context);
   return [`Active state: ${ctx.output}`, `Tables: ${tables.output}`].join("\n");
 }
 
@@ -342,30 +449,18 @@ export async function runAgentTurn(params: {
   userText: string;
   history: AgentMessage[];
   context: AssistantPageContext;
-  modelId?: string;
-  callMainTurn: (req: ChatTurnRequest) => Promise<ChatTurnResponse>;
+  modelId: string;
+  callMainTurn: (request: ChatTurnRequest) => Promise<ChatTurnResponse>;
   onToolBadge: (label: string) => void;
   isCancelled: () => boolean;
 }): Promise<string> {
-  const {
-    userText,
-    history,
-    context,
-    modelId,
-    callMainTurn,
-    onToolBadge,
-    isCancelled,
-  } = params;
-
+  const { userText, history, context, modelId, callMainTurn, onToolBadge, isCancelled } = params;
   const header = compactContextHeader(context);
-  const working: AgentMessage[] = [
-    ...history.slice(-6),
-    { role: "user", content: userText },
-  ];
+  const working: AgentMessage[] = [...history, { role: "user", content: userText }];
   const seenSignatures = new Set<string>();
   let useTools = true;
 
-  for (let step = 0; step <= MAX_TOOL_ITERATIONS; step += 1) {
+  for (let step = 0; step <= MAX_TOOL_ITERATIONS; step++) {
     if (isCancelled()) {
       throw new Error("Cancelled");
     }
@@ -385,7 +480,7 @@ export async function runAgentTurn(params: {
     if (response.type === "tools_unsupported") {
       useTools = false;
       onToolBadge("compact fallback");
-      const fallbackBundle = buildFallbackUserContext(context);
+      const fallbackBundle = await buildFallbackUserContext(context);
       working[working.length - 1] = {
         role: "user",
         content: `${fallbackBundle}\n\nRequest: ${userText}`,
@@ -435,7 +530,7 @@ export async function runAgentTurn(params: {
         continue;
       }
       seenSignatures.add(signature);
-      const { summaryLabel, output } = executeClientTool(
+      const { summaryLabel, output } = await executeClientTool(
         call.name,
         call.argumentsJson,
         context,

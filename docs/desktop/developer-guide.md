@@ -700,7 +700,7 @@ Then restart the Electron app to pick up the new binary.
 
 ### Adding a new data pack
 
-Place `.sql`, `.json` files in `docs/desktop/data/` and update `OFFICIAL_PACKS` in `src/lib/packs/official.ts`:
+Place `.sql`, `.json` files in `docs/data/` and update `OFFICIAL_RESOURCES` in `src/lib/packs/official.ts`:
 
 ```typescript
 {

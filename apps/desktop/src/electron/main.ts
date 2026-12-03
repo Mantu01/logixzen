@@ -270,7 +270,6 @@ if (!instanceLock) {
         } finally {
           readyResolve();
         }
-        void addonManager.activateDeferredDrivers();
       })();
 
       app.on("activate", () => {

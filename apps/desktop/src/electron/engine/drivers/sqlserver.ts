@@ -13,6 +13,7 @@ import {
   emptyResult,
   isScalarReadOnly,
   loadDriverModule,
+  loadDriverModuleAsync,
   normalizeDbName,
   pushGrouped,
   ServerDriverBase,
@@ -47,6 +48,13 @@ function loadSqlServerModule(): MsnodesqlModule {
   return loadDriverModule<{ msnodesqlv8: MsnodesqlModule }>(
     "com.logixzen.driver-sqlserver",
   ).msnodesqlv8;
+}
+
+async function loadSqlServerModuleAsync(): Promise<MsnodesqlModule> {
+  const mod = await loadDriverModuleAsync<{ msnodesqlv8: MsnodesqlModule }>(
+    "com.logixzen.driver-sqlserver",
+  );
+  return mod.msnodesqlv8;
 }
 
 const INSTANCE = "LogixZenPractice";
@@ -165,7 +173,7 @@ export class SqlServerDriver extends ServerDriverBase<SqlConnection> {
     await this.ensureInstance();
 
     let lastError: unknown = new Error("No ODBC driver is available.");
-    const sql = loadSqlServerModule();
+    const sql = await loadSqlServerModuleAsync();
     for (const driver of ODBC_DRIVERS) {
       this.driverName = driver;
       try {

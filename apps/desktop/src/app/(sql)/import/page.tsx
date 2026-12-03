@@ -36,16 +36,39 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@logixzen/ui/components/ui/dialog";
+import { Input } from "@logixzen/ui/components/ui/input";
 import { Textarea } from "@logixzen/ui/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@logixzen/ui/components/ui/toggle-group";
 import { InstallReport } from "@/components/packs/install-report";
 import type { InstallStatus } from "@/components/packs/install-report";
 import { OptionalAddonsSection } from "@/components/addons/optional-addons-section";
 import { summarizePacks, usePackStore } from "@/stores/usePackStore";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { serializeNotesPack, serializeQuestionsPack } from "@/lib/packs/packs";
+import {
+  parsePackFile,
+  serializeNotesPack,
+  serializeQuestionsPack,
+} from "@/lib/packs/packs";
+import type {
+  BundlePack,
+  DatabasePack,
+  Dataset,
+  Note,
+  NotesPack,
+  PackIssue,
+  Question,
+  QuestionsPack,
+  Topic,
+} from "@/lib/packs/types";
 import { PACK_PROMPTS } from "@/lib/packs/prompts";
 import { OFFICIAL_RESOURCES } from "@/lib/packs/official";
-import { buildDatasetFromSql, dbNameFromSql } from "@/lib/dataset-from-sql";
+import {
+  buildDatasetFromSql,
+  dbNameFromSql,
+  findDatasetByReference,
+  looksDialectSpecificSql,
+  prepareSqlScript,
+} from "@/lib/dataset-from-sql";
 import { saveTextFile } from "@/lib/save-file";
 import { activeSubject } from "@/lib/subjects";
 import { cn, errorMessage } from "@logixzen/ui/lib/utils";
@@ -132,9 +155,9 @@ function ResourceCta({ installed }: { installed: number }): React.ReactElement {
           <h2 className="text-[13.5px] font-semibold">Install curated resources</h2>
         </div>
         <p className="mt-1 max-w-xl text-[11.5px] leading-relaxed text-muted">
-          Download official study tracks from GitHub, including Basic SQL and
-          Interview SQL. Each track validates its database, questions, and notes
-          together.
+          Download official study packs from GitHub. Practice tracks pair
+          databases with graded SQL exercises, while Study Notes install
+          independently.
         </p>
         <p className="numeric mt-1 text-[10.5px] text-muted-dim">
           {installed} of {OFFICIAL_RESOURCES.length} resources installed
@@ -296,67 +319,174 @@ function ImportSection(): React.ReactElement {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const run = useCallback(async (text: string, fileName: string) => {
-    setBusy(true);
-    setStatus(null);
-    setMessage(null);
-    try {
-      if (looksLikeJson(text, fileName)) {
-        const outcome = usePackStore.getState().importFile(text);
-        setStatus({ ok: outcome.ok, issues: outcome.issues });
-        setMessage(outcome.ok ? describeCounts(outcome.counts) : null);
-        return;
-      }
-      const sqlState = useSqlStore.getState();
-      const dataset = await buildDatasetFromSql(
-        dbNameFromSql(text, fileName.replace(/\.(sql|txt)$/i, "")),
-        text,
-        {
-          engineId: sqlState.activeOptionId,
-          dialect: sqlState.activeDialect,
-        },
-      );
-      const outcome = usePackStore
-        .getState()
-        .installContent({ databases: [dataset] });
-      setStatus({ ok: outcome.ok, issues: outcome.issues });
-      if (outcome.ok) {
-        await useSqlStore.getState().activateDataset(dataset.id);
-        setMessage(
-          `${describeCounts(outcome.counts)} — activated in the editor`,
-        );
-      }
-    } catch (error) {
-      setStatus({ ok: false, issues: [{ path: "file", message: errorMessage(error) }] });
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const runEntries = useCallback(
+    async (
+      entries: Array<{
+        name: string;
+        text: string;
+        expectedMode?: PasteMode;
+        databaseName?: string;
+      }>,
+    ): Promise<boolean> => {
+      if (entries.length === 0) return false;
+      setBusy(true);
+      setStatus(null);
+      setMessage(null);
+      try {
+        const databases: Dataset[] = [];
+        const questions: Question[] = [];
+        const topics: Topic[] = [];
+        const notes: Note[] = [];
+        const issues: PackIssue[] = [];
+        const sqlState = useSqlStore.getState();
 
-  const readFile = useCallback(
-    (file: File) => {
-      const reader = new FileReader();
-      reader.onload = () => void run(String(reader.result ?? ""), file.name);
-      reader.onerror = () => {
+        for (const entry of entries) {
+          const cleanText = unwrapCodeFence(entry.text);
+          const expected = entry.expectedMode ?? "auto";
+          const asJson =
+            expected === "questions" ||
+            expected === "notes" ||
+            (expected === "auto" && looksLikeJson(cleanText, entry.name));
+
+          if (asJson) {
+            const parsed = parsePackFile(cleanText);
+            if (!parsed.result.ok || !parsed.result.data) {
+              for (const issue of parsed.result.issues) {
+                issues.push({
+                  path: entries.length > 1 ? `${entry.name}: ${issue.path}` : issue.path,
+                  message: issue.message,
+                });
+              }
+              continue;
+            }
+            if (
+              (expected === "questions" || expected === "notes") &&
+              parsed.kind !== expected &&
+              parsed.kind !== "bundle"
+            ) {
+              issues.push({
+                path: expected,
+                message: `Expected a ${expected} JSON pack, got ${parsed.kind}.`,
+              });
+              continue;
+            }
+            const data = parsed.result.data;
+            if (parsed.kind === "databases") {
+              databases.push(...(data as DatabasePack).datasets);
+            } else if (parsed.kind === "questions") {
+              const qp = data as QuestionsPack;
+              questions.push(...qp.questions);
+              if (qp.topics) topics.push(...qp.topics);
+            } else if (parsed.kind === "notes") {
+              notes.push(...(data as NotesPack).notes);
+            } else {
+              const bp = data as BundlePack;
+              if (bp.datasets) databases.push(...bp.datasets);
+              if (bp.questions) questions.push(...bp.questions);
+              if (bp.topics) topics.push(...bp.topics);
+              if (bp.notes) notes.push(...bp.notes);
+            }
+            continue;
+          }
+
+          try {
+            const prepared = prepareSqlScript(cleanText);
+            const fallbackName = entry.name.replace(/\.(sql|txt)$/i, "");
+            const targetName =
+              entry.databaseName?.trim() ||
+              dbNameFromSql(cleanText, fallbackName);
+            const dialectSpecific = looksDialectSpecificSql(
+              prepared.cleanSql,
+              sqlState.activeDialect,
+            );
+            const dataset = await buildDatasetFromSql(
+              targetName,
+              prepared.cleanSql,
+              dialectSpecific
+                ? {
+                    engineId: sqlState.activeOptionId,
+                    dialect: sqlState.activeDialect,
+                    sourceDialect: sqlState.activeDialect,
+                    sharedAcrossEngines: false,
+                  }
+                : {
+                    dialect: sqlState.activeDialect,
+                    sourceDialect: "sqlite",
+                    sharedAcrossEngines: true,
+                  },
+            );
+            databases.push(dataset);
+          } catch (error) {
+            issues.push({
+              path: entries.length > 1 ? entry.name : "sql",
+              message: errorMessage(error),
+            });
+          }
+        }
+
+        if (issues.length > 0) {
+          setStatus({ ok: false, issues });
+          return false;
+        }
+
+        const outcome = usePackStore.getState().installContent({
+          ...(databases.length > 0 ? { databases } : {}),
+          ...(topics.length > 0 ? { topics } : {}),
+          ...(questions.length > 0 ? { questions } : {}),
+          ...(notes.length > 0 ? { notes } : {}),
+        });
+        setStatus({ ok: outcome.ok, issues: outcome.issues });
+        if (!outcome.ok) {
+          return false;
+        }
+        if (databases.length > 0) {
+          await useSqlStore.getState().activateDataset(databases[0]!.id);
+          setMessage(`${describeCounts(outcome.counts)} — activated in the editor`);
+        } else {
+          setMessage(describeCounts(outcome.counts));
+        }
+        return true;
+      } catch (error) {
+        setStatus({ ok: false, issues: [{ path: "import", message: errorMessage(error) }] });
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  const readFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+      try {
+        const entries = await Promise.all(
+          files.map(async (file) => ({
+            name: file.name,
+            text: await file.text(),
+          })),
+        );
+        await runEntries(entries);
+      } catch {
         setStatus({
           ok: false,
-          issues: [{ path: "file", message: `Failed to read ${file.name}.` }],
+          issues: [{ path: "file", message: "Failed to read one or more selected files." }],
         });
-      };
-      reader.readAsText(file);
+      }
     },
-    [run],
+    [runEntries],
   );
 
   return (
     <Section
       title="Bring your own content"
-      description={`One drop handles everything. A ${activeSubject.scriptExtension} script seeds a database, a .json pack brings questions or notes — both are executed and validated against the live engine before anything is stored.`}
+      description={`Drop or browse one or multiple files together — e.g. a ${activeSubject.scriptExtension} database, a questions .json pack, or standalone notes .json. SQL scripts run against the live engine before storing.`}
     >
       <div
         role="button"
         tabIndex={0}
-        aria-label="Import content file"
+        aria-label="Import content files"
         onDragOver={(event) => {
           event.preventDefault();
           setDragging(true);
@@ -365,8 +495,9 @@ function ImportSection(): React.ReactElement {
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);
-          const file = event.dataTransfer.files[0];
-          if (file) readFile(file);
+          if (event.dataTransfer.files.length > 0) {
+            void readFiles(event.dataTransfer.files);
+          }
         }}
         onClick={() => inputRef.current?.click()}
         onKeyDown={(event) => {
@@ -390,76 +521,283 @@ function ImportSection(): React.ReactElement {
         )}
         <span className="text-[12px] font-medium">
           {busy
-            ? "Validating against the SQL engine…"
-            : "Drop a content file here"}
+            ? "Validating content…"
+            : "Drop one or more files here (.sql, .json)"}
         </span>
         <span className="text-[10.5px] text-muted-dim">
-          or click to browse · {ACCEPT} · {activeSubject.label} engine runs the
-          script first
+          or click to browse · {ACCEPT} · DB + questions or standalone packs
         </span>
       </div>
       <input
         ref={inputRef}
         type="file"
+        multiple
         accept={ACCEPT}
         className="hidden"
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) readFile(file);
+          if (event.target.files && event.target.files.length > 0) {
+            void readFiles(event.target.files);
+          }
           event.target.value = "";
         }}
       />
-      <PasteImport onSubmit={(text) => void run(text, "pasted.txt")} />
+      <PasteImport
+        busy={busy}
+        status={status}
+        onClearStatus={() => setStatus(null)}
+        onSubmit={(entries) => runEntries(entries)}
+      />
       <InstallReport status={status} message={message} />
     </Section>
   );
 }
 
+type PasteMode = "sql" | "questions" | "notes" | "auto";
+
+const PASTE_PLACEHOLDERS: Record<PasteMode, string> = {
+  sql: "CREATE TABLE departments (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL\n);\n\nCREATE TABLE students (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  department_id INTEGER REFERENCES departments(id)\n);\n\nINSERT INTO departments (id, name) VALUES (1, 'Computer Science');\nINSERT INTO students (id, name, department_id) VALUES (1, 'Alice', 1);",
+  questions: '{\n  "version": 3,\n  "topics": [\n    { "id": "select-basics", "title": "SELECT Basics", "order": 1 }\n  ],\n  "questions": [\n    {\n      "id": "q-1",\n      "type": "query",\n      "topicId": "select-basics",\n      "difficulty": "easy",\n      "title": "All students",\n      "description": "Return every column from `students` ordered by `id`.",\n      "datasetId": "school",\n      "hints": ["Use ORDER BY id."],\n      "explanation": "SELECT * returns every column from students.",\n      "points": 10,\n      "solutionSql": "SELECT * FROM students ORDER BY id;",\n      "validation": { "orderMatters": true }\n    }\n  ]\n}',
+  notes: '{\n  "version": 3,\n  "notes": [\n    {\n      "id": "select-overview",\n      "title": "SELECT & Filtering",\n      "category": "Fundamentals",\n      "content": "# SELECT & Filtering\\n\\nUse `SELECT` with `WHERE` to filter matching rows."\n    }\n  ]\n}',
+  auto: "Paste any pure SQL database script (.sql), Questions JSON, Notes JSON, or combined Bundle JSON...",
+};
+
+const PASTE_MODE_NOTES: Record<PasteMode, string> = {
+  sql: "Paste pure SQL DDL & INSERT statements. Standard CREATE DATABASE / USE statements are extracted automatically.",
+  questions: 'Accepts { "topics", "questions" }, { "questions" }, a JSON array [ ... ], or a single question object.',
+  notes: 'Accepts { "notes" }, a JSON array [ ... ], or a single note object organized by "category".',
+  auto: "Automatically detects SQL scripts, Questions JSON, Notes JSON, or combined bundle JSON.",
+};
+
 function PasteImport({
+  busy,
+  status,
+  onClearStatus,
   onSubmit,
 }: {
-  onSubmit: (text: string) => void;
+  busy: boolean;
+  status: InstallStatus | null;
+  onClearStatus: () => void;
+  onSubmit: (
+    entries: Array<{
+      name: string;
+      text: string;
+      expectedMode: PasteMode;
+      databaseName?: string;
+    }>,
+  ) => Promise<boolean>;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<PasteMode>("auto");
+  const [databaseName, setDatabaseName] = useState("");
   const [text, setText] = useState("");
-  const submit = (): void => {
-    onSubmit(text);
-    setOpen(false);
-    setText("");
+
+  const showsSqlDbInput =
+    mode === "sql" ||
+    (mode === "auto" &&
+      text.trim().length > 0 &&
+      !looksLikeJson(unwrapCodeFence(text), ""));
+
+  const previewSummary = useMemo(() => {
+    const clean = unwrapCodeFence(text);
+    if (!clean) return null;
+    const treatAsJson =
+      mode === "questions" ||
+      mode === "notes" ||
+      (mode === "auto" && looksLikeJson(clean, ""));
+    if (!treatAsJson) {
+      const prepared = prepareSqlScript(clean);
+      const dbLabel = databaseName.trim() || prepared.detectedName;
+      return {
+        ok: prepared.statementCount > 0,
+        label:
+          prepared.statementCount > 0
+            ? `${prepared.statementCount} SQL statement${prepared.statementCount === 1 ? "" : "s"}${dbLabel ? ` · database "${dbLabel}"` : ""}`
+            : "No SQL statements detected yet",
+      };
+    }
+    const parsed = parsePackFile(clean);
+    if (!parsed.result.ok || !parsed.result.data) {
+      return {
+        ok: false,
+        label: parsed.result.issues[0]?.message ?? "Invalid JSON",
+      };
+    }
+    if (
+      (mode === "questions" || mode === "notes") &&
+      parsed.kind !== mode &&
+      parsed.kind !== "bundle"
+    ) {
+      return {
+        ok: false,
+        label: `Detected ${parsed.kind} pack instead of ${mode}`,
+      };
+    }
+    if (parsed.kind === "questions") {
+      const qp = parsed.result.data as QuestionsPack;
+      return {
+        ok: true,
+        label: `Valid · ${qp.questions.length} question${qp.questions.length === 1 ? "" : "s"}${qp.topics?.length ? `, ${qp.topics.length} topic${qp.topics.length === 1 ? "" : "s"}` : ""}`,
+      };
+    }
+    if (parsed.kind === "notes") {
+      const np = parsed.result.data as NotesPack;
+      return {
+        ok: true,
+        label: `Valid · ${np.notes.length} note${np.notes.length === 1 ? "" : "s"}`,
+      };
+    }
+    if (parsed.kind === "databases") {
+      const dp = parsed.result.data as DatabasePack;
+      return {
+        ok: true,
+        label: `Valid · ${dp.datasets.length} database${dp.datasets.length === 1 ? "" : "s"}`,
+      };
+    }
+    const bp = parsed.result.data as BundlePack;
+    return {
+      ok: true,
+      label: `Valid bundle · ${bp.datasets?.length ?? 0} db · ${bp.questions?.length ?? 0} q · ${bp.notes?.length ?? 0} notes`,
+    };
+  }, [text, mode, databaseName]);
+
+  const submit = async (): Promise<void> => {
+    const ext =
+      mode === "sql"
+        ? "pasted.sql"
+        : mode === "questions" || mode === "notes"
+          ? "pasted.json"
+          : "pasted.txt";
+    const ok = await onSubmit([
+      {
+        name: ext,
+        text,
+        expectedMode: mode,
+        ...(showsSqlDbInput && databaseName.trim()
+          ? { databaseName: databaseName.trim() }
+          : {}),
+      },
+    ]);
+    if (ok) {
+      setOpen(false);
+      setText("");
+      setDatabaseName("");
+    }
   };
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (busy) return;
+        setOpen(next);
+        if (!next) onClearStatus();
+      }}
+    >
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" className="mt-2 gap-1.5">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => onClearStatus()}
+          className="mt-2 gap-1.5"
+        >
           <ClipboardPaste className="size-3.5" /> Paste content instead
         </Button>
       </DialogTrigger>
       <DialogContent
-        className="flex max-h-[86vh] max-w-2xl flex-col gap-0 p-0"
+        className="flex max-h-[88vh] max-w-2xl flex-col gap-0 p-0"
         showCloseButton={false}
       >
         <div className="shrink-0 border-b border-border bg-surface-alt px-4 py-3">
-          <DialogTitle className="text-[13px]">Paste content</DialogTitle>
-          <DialogDescription className="mt-0.5 text-[11px]">
-            The content is validated before anything is stored.
-          </DialogDescription>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <DialogTitle className="text-[13px]">Paste SQL or JSON content</DialogTitle>
+              <DialogDescription className="mt-0.5 text-[11px]">
+                {PASTE_MODE_NOTES[mode]}
+              </DialogDescription>
+            </div>
+            <ToggleGroup
+              type="single"
+              value={mode}
+              onValueChange={(next) => {
+                if (next) {
+                  setMode(next as PasteMode);
+                  onClearStatus();
+                }
+              }}
+              className="border border-border bg-surface"
+            >
+              <ToggleGroupItem value="auto" className="h-6 px-2 text-[10.5px]">
+                Auto
+              </ToggleGroupItem>
+              <ToggleGroupItem value="sql" className="h-6 px-2 text-[10.5px]">
+                SQL
+              </ToggleGroupItem>
+              <ToggleGroupItem value="questions" className="h-6 px-2 text-[10.5px]">
+                Questions
+              </ToggleGroupItem>
+              <ToggleGroupItem value="notes" className="h-6 px-2 text-[10.5px]">
+                Notes
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+          {showsSqlDbInput ? (
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-medium text-muted">
+                Database name <span className="font-normal text-muted-dim">(optional — auto-detected from SQL if blank)</span>
+              </label>
+              <Input
+                value={databaseName}
+                onChange={(event) => setDatabaseName(event.target.value)}
+                placeholder="e.g. university_db"
+                className="h-8 text-[12px]"
+              />
+            </div>
+          ) : null}
           <Textarea
             value={text}
-            onChange={(event) => setText(event.target.value)}
-            placeholder={
-              'CREATE DATABASE school;\nUSE school;\nCREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT NOT NULL);'
-            }
-            className="min-h-[320px] resize-none font-mono text-[12px]"
+            onChange={(event) => {
+              setText(event.target.value);
+              if (status && !status.ok) onClearStatus();
+            }}
+            placeholder={PASTE_PLACEHOLDERS[mode]}
+            className="min-h-[300px] flex-1 resize-none font-mono text-[12px]"
           />
+          {previewSummary ? (
+            <p
+              className={cn(
+                "text-[11px]",
+                previewSummary.ok ? "text-muted" : "text-warning",
+              )}
+            >
+              {previewSummary.label}
+            </p>
+          ) : null}
+          {status && !status.ok ? (
+            <InstallReport status={status} message={null} />
+          ) : null}
         </div>
         <DialogFooter className="mx-0 mb-0 shrink-0 border-t border-border px-4 py-2.5">
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => setOpen(false)}
+          >
             Cancel
           </Button>
-          <Button size="sm" disabled={text.trim().length === 0} onClick={submit}>
-            Validate &amp; import
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || text.trim().length === 0}
+            onClick={() => void submit()}
+          >
+            {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+            {busy ? "Importing…" : "Validate & import"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -471,7 +809,7 @@ function PromptSection(): React.ReactElement {
   return (
     <Section
       title="Generate with AI"
-      description="Copy a system prompt into any AI assistant and import the validated file it produces."
+      description="Copy an interactive prompt into ChatGPT, Claude, or Gemini — it will ask your topic, count, and preferences first before generating an import-ready pack."
     >
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {(Object.keys(PACK_PROMPTS) as Array<keyof typeof PACK_PROMPTS>).map(
@@ -522,7 +860,11 @@ function PromptCard({
         </span>
       </div>
       <p className="mt-1 flex-1 text-[11px] leading-relaxed text-muted">
-        Paste into Claude, ChatGPT, or Gemini to get a compliant schema-validated {kind} pack.
+        {kind === "questions"
+          ? "Asks for your topic, count, difficulty, types, and schema before generating Questions JSON."
+          : kind === "databases"
+            ? "Asks for your domain, database name, tables, and seed rows before generating pure .sql."
+            : "Asks for your category, note count, depth, and examples before generating Notes JSON."}
       </p>
       <Button
         size="xs"
@@ -552,8 +894,16 @@ function exportDatabasesSql(): void {
   ]);
 }
 
+function unwrapCodeFence(text: string): string {
+  const cleaned = text.replace(/^\uFEFF/, "").trim();
+  const fence = /^```(?:[a-zA-Z0-9_-]+)?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(cleaned);
+  return fence ? fence[1]!.trim() : cleaned;
+}
+
 function looksLikeJson(text: string, fileName: string): boolean {
-  return fileName.toLowerCase().endsWith(".json") || text.trimStart().startsWith("{");
+  if (fileName.toLowerCase().endsWith(".json")) return true;
+  const trimmed = unwrapCodeFence(text).trimStart();
+  return trimmed.startsWith("{") || trimmed.startsWith("[");
 }
 
 function describeCounts(counts: InstallCounts): string {
@@ -571,13 +921,18 @@ function describeCounts(counts: InstallCounts): string {
 }
 
 function findMissingDatasets(
-  databases: Array<{ id: string }>,
-  questions: Array<{ id: string; datasetId: string }>,
+  databases: Dataset[],
+  questions: Question[],
 ): Array<{ datasetId: string; count: number }> {
-  const known = new Set(databases.map((dataset) => dataset.id));
   const counts = new Map<string, number>();
   for (const question of questions) {
-    if (known.has(question.datasetId)) continue;
+    const isNonSqlQuiz =
+      (question.type === "mcq-single" ||
+        question.type === "mcq-multi" ||
+        question.type === "fill-blank") &&
+      question.datasetId === "general";
+    if (isNonSqlQuiz) continue;
+    if (findDatasetByReference(databases, question.datasetId)) continue;
     counts.set(question.datasetId, (counts.get(question.datasetId) ?? 0) + 1);
   }
   return Array.from(counts.entries())

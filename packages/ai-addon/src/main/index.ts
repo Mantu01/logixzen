@@ -1,5 +1,7 @@
 import {
   DEFAULT_SYSTEM_PROMPT,
+  LEGACY_SYSTEM_PROMPT,
+  PREVIOUS_DEFAULT_SYSTEM_PROMPT,
   type AddonMainHost,
   type AiConfig,
   type AiConfigView,
@@ -53,9 +55,13 @@ function sanitizeProfile(raw: unknown): AiModelProfile | null {
 
 function sanitizeConfig(raw: unknown): AiConfig {
   const obj = asRecord(raw);
+  const rawPrompt =
+    typeof obj.systemPrompt === "string" ? obj.systemPrompt.trim() : "";
   const systemPrompt =
-    typeof obj.systemPrompt === "string" && obj.systemPrompt.trim().length > 0
-      ? obj.systemPrompt.trim()
+    rawPrompt.length > 0 &&
+    rawPrompt !== LEGACY_SYSTEM_PROMPT &&
+    rawPrompt !== PREVIOUS_DEFAULT_SYSTEM_PROMPT
+      ? rawPrompt
       : DEFAULT_SYSTEM_PROMPT;
   const models: AiModelProfile[] = [];
   const seen = new Set<string>();

@@ -26,6 +26,7 @@ import {
 } from "@/components/databases/table-workspace-toolbar";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useTableBrowser } from "@/features/databases/useTableBrowser";
+import { useIsDesktop } from "@/hooks/use-media-query";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { filterDatasetsForEngine } from "@/lib/dataset-from-sql";
 import { quoteIdent } from "@/lib/studio-sql";
@@ -100,6 +101,7 @@ export default function DatabasesPage(): React.ReactElement {
     handleResize: handleSidebarResize,
   } = usePanelCollapse(DATABASES_SIDEBAR_KEY, false, { shortcut: true });
 
+  const isDesktop = useIsDesktop();
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   const [view, setView] = useState<StudioView>("data");
   const [mobilePane, setMobilePane] = useState<"browser" | "sidebar">("browser");
@@ -436,7 +438,8 @@ export default function DatabasesPage(): React.ReactElement {
       bodyClassName="overflow-hidden"
     >
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 border-b border-border bg-surface md:hidden">
+        {!isDesktop ? (
+          <div className="flex shrink-0 border-b border-border bg-surface">
           <button
             type="button"
             onClick={() => setMobilePane("browser")}
@@ -462,30 +465,31 @@ export default function DatabasesPage(): React.ReactElement {
             Databases ({activeTables.length})
           </button>
         </div>
+        ) : null}
 
-        <div className="min-h-0 min-w-0 flex-1 md:hidden">
-          {mobilePane === "browser"
-            ? mainContent
-            : renderSchemaSidebar(false)}
+        <div className="min-h-0 min-w-0 flex-1">
+          {!isDesktop ? (
+            mobilePane === "browser" ? mainContent : renderSchemaSidebar(false)
+          ) : (
+            <Group orientation="horizontal" className="h-full min-h-0 min-w-0 flex-1">
+              <ResizablePanel
+                panelRef={sidebarRef}
+                defaultSize={sidebarCollapsed ? 32 : 264}
+                minSize={160}
+                maxSize={380}
+                collapsible
+                collapsedSize={32}
+                onResize={handleSidebarResize}
+              >
+                {renderSchemaSidebar(sidebarCollapsed, toggleSidebar)}
+              </ResizablePanel>
+
+              <Separator className="w-px bg-border transition-colors hover:bg-primary/50" />
+
+              <ResizablePanel minSize={200}>{mainContent}</ResizablePanel>
+            </Group>
+          )}
         </div>
-
-        <Group orientation="horizontal" className="hidden min-h-0 flex-1 md:flex">
-          <ResizablePanel
-            panelRef={sidebarRef}
-            defaultSize={sidebarCollapsed ? 32 : 264}
-            minSize={160}
-            maxSize={380}
-            collapsible
-            collapsedSize={32}
-            onResize={handleSidebarResize}
-          >
-            {renderSchemaSidebar(sidebarCollapsed, toggleSidebar)}
-          </ResizablePanel>
-
-          <Separator className="w-px bg-border transition-colors hover:bg-primary/50" />
-
-          <ResizablePanel minSize={200}>{mainContent}</ResizablePanel>
-        </Group>
       </div>
 
       {resolvedTable && insertOpen ? (

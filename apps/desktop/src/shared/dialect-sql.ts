@@ -34,6 +34,18 @@ export function resolveAdaptedSetupSql(
   return setupSql;
 }
 
+export function resolveQuestionSql(
+  sql: string,
+  dialects: Partial<Record<EngineDialect, string>> | undefined,
+  targetDialect: EngineDialect,
+): string {
+  const override = dialects?.[targetDialect];
+  if (override && override.trim().length > 0) {
+    return override;
+  }
+  return targetDialect === "sqlite" ? sql : adaptReferenceSqlForDialect(sql, targetDialect);
+}
+
 function defaultExpr(kind: "timestamp" | "date", dialect: EngineDialect): string {
   if (dialect === "tsql") {
     return kind === "timestamp"
@@ -46,7 +58,7 @@ function defaultExpr(kind: "timestamp" | "date", dialect: EngineDialect): string
       : "TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD')";
   }
   if (dialect === "mysql") {
-    return kind === "timestamp" ? "(DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s'))" : "(CURDATE())";
+    return kind === "timestamp" ? "(CURRENT_TIMESTAMP)" : "(CURRENT_DATE)";
   }
   return kind === "timestamp" ? "(datetime('now'))" : "(date('now'))";
 }
@@ -159,7 +171,7 @@ function adaptCreateTableBody(body: string, dialect: EngineDialect): string {
       }
 
       let updated = segment
-        .replace(/\bINTEGER\s+PRIMARY\s+KEY(?:\s+AUTOINCREMENT)?\b/gi, "INT PRIMARY KEY")
+        .replace(/\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b/gi, "INT PRIMARY KEY")
         .replace(/\bAUTOINCREMENT\b/gi, "");
 
       if (/\b(date|datetime)\(\s*'now'\s*\)/i.test(updated)) {
@@ -175,6 +187,13 @@ function adaptCreateTableBody(body: string, dialect: EngineDialect): string {
         } else if (constrained && (dialect === "mysql" || dialect === "postgres")) {
           updated = updated.replace(/\bTEXT\b/gi, "VARCHAR(255)");
         }
+      }
+
+      if (dialect === "mysql") {
+        updated = updated.replace(
+          /\bDEFAULT\s+CURRENT_TIMESTAMP\b(?!\s*\))/gi,
+          "DEFAULT (CURRENT_TIMESTAMP)",
+        );
       }
 
       if (dialect === "postgres") updated = updated.replace(/\bREAL\b/gi, "DOUBLE PRECISION");
@@ -255,9 +274,7 @@ function mapOutsideStringsAndComments(
     }
     i += 1;
   }
-  if (plainStart < sql.length) {
-    segments.push(transform(sql.slice(plainStart)));
-  }
+  if (plainStart < sql.length) segments.push(transform(sql.slice(plainStart)));
   return segments.join("");
 }
 
@@ -280,39 +297,58 @@ function findFirstConcatOperator(sql: string): number {
 function scanLeftOperandStart(sql: string, opIndex: number): number {
   let i = opIndex - 1;
   while (i >= 0 && /\s/.test(sql[i]!)) i -= 1;
-  if (i < 0) return 0;
-  if (sql[i] === "'") return scanSingleQuoteStart(sql, i);
-  if (sql[i] === ")") {
-    let depth = 1;
-    i -= 1;
-    while (i >= 0 && depth > 0) {
-      if (sql[i] === "'") i = scanSingleQuoteStart(sql, i);
-      else if (sql[i] === ")") depth += 1;
-      else if (sql[i] === "(") depth -= 1;
-      i -= 1;
+  while (i >= 0) {
+    if (sql[i] === "'") {
+      i = scanSingleQuoteStart(sql, i) - 1;
+      continue;
     }
-    while (i >= 0 && /\s/.test(sql[i]!)) i -= 1;
+    if (sql[i] === ")") {
+      let depth = 1;
+      i -= 1;
+      while (i >= 0 && depth > 0) {
+        if (sql[i] === "'") {
+          i = scanSingleQuoteStart(sql, i) - 1;
+          continue;
+        }
+        if (sql[i] === ")") depth += 1;
+        else if (sql[i] === "(") depth -= 1;
+        i -= 1;
+      }
+      while (i >= 0 && /[A-Za-z0-9_.]/.test(sql[i]!)) i -= 1;
+      continue;
+    }
+    if (/[A-Za-z0-9_.]/.test(sql[i]!)) {
+      i -= 1;
+      continue;
+    }
+    break;
   }
-  while (i >= 0 && /[A-Za-z0-9_.$`]/.test(sql[i]!)) i -= 1;
   return i + 1;
 }
 
 function scanRightOperandEnd(sql: string, afterOpIndex: number): number {
   let i = afterOpIndex;
   while (i < sql.length && /\s/.test(sql[i]!)) i += 1;
-  if (i >= sql.length) return sql.length;
-  if (sql[i] === "'") return scanSingleQuoteEnd(sql, i);
-  while (i < sql.length && /[A-Za-z0-9_.$`]/.test(sql[i]!)) i += 1;
-  let lookahead = i;
-  while (lookahead < sql.length && /\s/.test(sql[lookahead]!)) lookahead += 1;
-  if (sql[lookahead] === "(") {
-    const close = findMatchingParen(sql, lookahead);
-    return close === -1 ? sql.length : close + 1;
+  while (i < sql.length) {
+    if (sql[i] === "'") {
+      i = scanSingleQuoteEnd(sql, i);
+      continue;
+    }
+    if (sql[i] === "(") {
+      const close = findMatchingParen(sql, i);
+      i = close === -1 ? sql.length : close + 1;
+      continue;
+    }
+    if (/[A-Za-z0-9_.]/.test(sql[i]!)) {
+      i += 1;
+      continue;
+    }
+    break;
   }
   return i;
 }
 
-function rewriteConcatForMysql(sql: string): string {
+function rewriteConcatToFunction(sql: string): string {
   let current = sql;
   for (let guard = 0; guard < 32; guard += 1) {
     const firstOp = findFirstConcatOperator(current);
@@ -422,6 +458,73 @@ function replaceJulianDiff(sql: string, dialect: EngineDialect): string {
   return out + sql.slice(cursor);
 }
 
+function replaceInstr(sql: string, dialect: EngineDialect): string {
+  if (dialect !== "postgres" && dialect !== "tsql") return sql;
+  return replaceCallPattern(sql, /\bINSTR\s*\(/gi, (openParen, closeParen) => {
+    const args = splitTopLevelComma(sql.slice(openParen + 1, closeParen));
+    if (args.length !== 2) return null;
+    const haystack = args[0]!.trim();
+    const needle = args[1]!.trim();
+    return dialect === "postgres"
+      ? `STRPOS(${haystack}, ${needle})`
+      : `CHARINDEX(${needle}, ${haystack})`;
+  });
+}
+
+function replaceSubstrForTsql(sql: string): string {
+  return replaceCallPattern(sql, /\bSUBSTR(?:ING)?\s*\(/gi, (openParen, closeParen) => {
+    const args = splitTopLevelComma(sql.slice(openParen + 1, closeParen));
+    if (args.length === 2) {
+      return `SUBSTRING(${args[0]!.trim()}, ${args[1]!.trim()}, 8000)`;
+    }
+    if (args.length === 3) {
+      return `SUBSTRING(${args[0]!.trim()}, ${args[1]!.trim()}, ${args[2]!.trim()})`;
+    }
+    return null;
+  });
+}
+
+function replaceRoundForPostgres(sql: string): string {
+  return replaceCallPattern(sql, /\bROUND\s*\(/gi, (openParen, closeParen) => {
+    const args = splitTopLevelComma(sql.slice(openParen + 1, closeParen));
+    if (args.length !== 2) return null;
+    const expr = args[0]!.trim();
+    const scale = args[1]!.trim();
+    if (/::\s*numeric\s*$/i.test(expr)) return null;
+    return `ROUND((${expr})::numeric, ${scale})`;
+  });
+}
+
+function replaceCastIntegerTruncation(sql: string, dialect: EngineDialect): string {
+  if (dialect !== "postgres" && dialect !== "mysql") return sql;
+  return replaceCallPattern(sql, /\bCAST\s*\(/gi, (openParen, closeParen) => {
+    const body = sql.slice(openParen + 1, closeParen);
+    const asMatch = /\s+AS\s+(?:INTEGER|INT)\s*$/i.exec(body);
+    if (!asMatch) return null;
+    const inner = body.slice(0, asMatch.index).trim();
+    if (dialect === "postgres") {
+      return `TRUNC((${inner})::numeric)::integer`;
+    }
+    return `CAST(TRUNCATE(${inner}, 0) AS SIGNED)`;
+  });
+}
+
+function rewriteNullsOrdering(sql: string, dialect: EngineDialect): string {
+  if (dialect !== "mysql" && dialect !== "tsql") return sql;
+  return sql.replace(
+    /([A-Za-z_][A-Za-z0-9_.]*)\s+(ASC|DESC)?\s*NULLS\s+(LAST|FIRST)\b/gi,
+    (_full, expr: string, dir?: string, mode?: string) => {
+      const sortDir = dir ? ` ${dir.toUpperCase()}` : "";
+      const isLast = (mode ?? "").toUpperCase() === "LAST";
+      if (dialect === "mysql") {
+        return `(${expr} IS NULL) ${isLast ? "ASC" : "DESC"}, ${expr}${sortDir}`;
+      }
+      const nullWeight = isLast ? "CASE WHEN " + expr + " IS NULL THEN 1 ELSE 0 END ASC" : "CASE WHEN " + expr + " IS NULL THEN 0 ELSE 1 END ASC";
+      return `${nullWeight}, ${expr}${sortDir}`;
+    },
+  );
+}
+
 function adaptTsqlLimit(sql: string): string {
   const limitOffsetMatch = /^([\s\S]*?)\s+LIMIT\s+(\d+)\s+OFFSET\s+(\d+)\s*;?\s*$/i.exec(sql);
   if (limitOffsetMatch) {
@@ -447,15 +550,30 @@ export function adaptReferenceSqlForDialect(
 ): string {
   if (targetDialect === "sqlite") return sql;
 
-  let adapted = replaceJulianDiff(sql, targetDialect);
+  let adapted = /\bCREATE\s+TABLE\b/i.test(sql)
+    ? adaptSchemaSqlToDialect(sql, targetDialect)
+    : sql;
+
+  adapted = replaceJulianDiff(adapted, targetDialect);
   adapted = replaceStrftime(adapted, targetDialect);
+  adapted = replaceInstr(adapted, targetDialect);
+  if (targetDialect === "tsql") {
+    adapted = replaceSubstrForTsql(adapted);
+  }
+  adapted = replaceCastIntegerTruncation(adapted, targetDialect);
+  if (targetDialect === "postgres") {
+    adapted = replaceRoundForPostgres(adapted);
+  }
+
   adapted = adapted
     .replace(/\bdatetime\s*\(\s*'now'\s*\)/gi, runtimeExpr("timestamp", targetDialect))
     .replace(/\bdate\s*\(\s*'now'\s*\)/gi, runtimeExpr("date", targetDialect));
+
   adapted = mapOutsideStringsAndComments(adapted, (chunk) => {
     let part = chunk
       .replace(/\bIFNULL\s*\(/gi, "COALESCE(")
       .replace(/\bSUBSTR\s*\(/gi, "SUBSTRING(");
+    part = rewriteNullsOrdering(part, targetDialect);
     if (targetDialect === "mysql") {
       part = part
         .replace(/\bAS\s+INTEGER\b/gi, "AS SIGNED")
@@ -464,8 +582,10 @@ export function adaptReferenceSqlForDialect(
         .replace(/\bAS\s+REAL\b/gi, "AS DECIMAL(18,6)");
     } else if (targetDialect === "tsql") {
       part = part
+        .replace(/\bLENGTH\s*\(/gi, "LEN(")
+        .replace(/\bALTER\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]*)\s+ADD\s+COLUMN\b/gi, "ALTER TABLE $1 ADD")
+        .replace(/\bTEXT\b/gi, "NVARCHAR(MAX)")
         .replace(/\bAS\s+INTEGER\b/gi, "AS INT")
-        .replace(/\bAS\s+TEXT\b/gi, "AS NVARCHAR(MAX)")
         .replace(/\bAS\s+REAL\b/gi, "AS FLOAT");
     } else if (targetDialect === "postgres") {
       part = part.replace(/\bAS\s+REAL\b/gi, "AS DOUBLE PRECISION");
@@ -474,11 +594,10 @@ export function adaptReferenceSqlForDialect(
   });
 
   if (targetDialect === "mysql") {
-    return rewriteConcatForMysql(adapted);
+    return rewriteConcatToFunction(adapted);
   }
   if (targetDialect === "tsql") {
-    adapted = mapOutsideStringsAndComments(adapted, (chunk) => chunk.replace(/\s*\|\|\s*/g, " + "));
-    return adaptTsqlLimit(adapted);
+    return adaptTsqlLimit(rewriteConcatToFunction(adapted));
   }
   return adapted;
 }

@@ -2,7 +2,7 @@
   "id": "com.logixzen.ai-assistant",
   "name": "AI Assistant",
   "description": "Contextual SQL assistant with multi-provider model profiles, custom system prompts, universal Markdown output, and OS-encrypted key storage.",
-  "version": "1.4.0",
+  "version": "1.5.1",
   "apiVersion": 1,
   "minAppVersion": "0.1.0",
   "kind": "feature",

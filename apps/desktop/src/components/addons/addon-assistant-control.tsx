@@ -46,6 +46,10 @@ import {
   ASSISTANT_ADDON_ID,
   type AssistantPageContext,
 } from "@/shared/addons";
+import { DEFAULT_WORKSPACE_ID } from "@/lib/categories";
+import { quoteIdent } from "@/lib/studio-sql";
+import { useSqlStore } from "@/sql/useSqlStore";
+import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 
@@ -225,6 +229,45 @@ export function ContextualAssistantDrawer({
           points: progress.totalPoints,
           streak: progress.streak.currentStreak,
         };
+      }),
+    sampleTableRows:
+      context.sampleTableRows ??
+      (async (tableName, limit) => {
+        const sqlState = useSqlStore.getState();
+        const exact = sqlState.schema.find(
+          (t) => t.name.toLowerCase() === tableName.toLowerCase(),
+        );
+        if (!exact || !window.logixzen) {
+          return { columns: [], rows: [] };
+        }
+        const n = Math.max(1, Math.min(5, Math.floor(limit)));
+        const ident = quoteIdent(exact.name, sqlState.activeDialect);
+        const query =
+          sqlState.activeDialect === "tsql"
+            ? `SELECT TOP ${n} * FROM ${ident}`
+            : `SELECT * FROM ${ident} LIMIT ${n}`;
+        const results = await window.logixzen.database.execute(query);
+        const ok = results.find((r) => !r.error && r.isSelect);
+        if (!ok) {
+          const err = results.find((r) => r.error)?.error;
+          if (err) throw new Error(err);
+          return { columns: [], rows: [] };
+        }
+        return { columns: ok.columns, rows: ok.rows };
+      }),
+    listNotes:
+      context.listNotes ??
+      (() => {
+        const pack = usePackStore.getState();
+        const wsId = pack.activeWorkspaceId || DEFAULT_WORKSPACE_ID;
+        return pack.notes
+          .filter((n) => (pack.noteWorkspace[n.id] ?? DEFAULT_WORKSPACE_ID) === wsId)
+          .map(({ id, title, category, content }) => ({
+            id,
+            title,
+            category,
+            content,
+          }));
       }),
   };
 

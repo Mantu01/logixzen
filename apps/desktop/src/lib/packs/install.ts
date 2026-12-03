@@ -1,4 +1,3 @@
-import type { Dataset } from "@logixzen/shared/content";
 import { ZERO_COUNTS } from "@/lib/categories";
 import { buildDatasetFromSql, dbNameFromSql } from "@/lib/dataset-from-sql";
 import { errorMessage } from "@logixzen/ui/lib/utils";
@@ -7,11 +6,14 @@ import { usePackStore, type InstallOutcome } from "@/stores/usePackStore";
 import { fetchResourceFile, type OfficialResource } from "./official";
 import { parsePackFile } from "./packs";
 import type {
+  Dataset,
   NotesPack,
   PackFile,
   PackIssue,
   PackKind,
+  Question,
   QuestionsPack,
+  Topic,
 } from "./types";
 
 export interface ResourceInstallResult extends InstallOutcome {
@@ -21,19 +23,45 @@ export interface ResourceInstallResult extends InstallOutcome {
 export async function installResource(
   resource: OfficialResource,
 ): Promise<ResourceInstallResult> {
-  const downloadResult = await download();
-  if (typeof downloadResult === "string") {
-    return failure([{ path: "$", message: downloadResult }]);
-  }
-  const files = downloadResult;
+  const store = usePackStore.getState();
 
-  const questionFile = readPack<QuestionsPack>(files[1], "questions");
+  if (resource.kind === "notes") {
+    let notesText: string;
+    try {
+      notesText = await fetchResourceFile("notes");
+    } catch (error) {
+      return failure([{ path: "$", message: errorMessage(error) }]);
+    }
+    const noteFile = readPack<NotesPack>(notesText, "notes");
+    if (noteFile.pack === null) return failure(noteFile.issues);
+    const categoryFilter = toFilter(resource.noteCategories);
+    const notes = noteFile.pack.notes.filter(
+      (note) => categoryFilter === null || categoryFilter.has(note.category),
+    );
+    if (notes.length === 0) {
+      return failure([{ path: "notes", message: `No notes matched ${resource.title}` }]);
+    }
+    const outcome = store.installContent({ notes });
+    if (outcome.ok) store.markResourceInstalled(resource.id);
+    return { ...outcome, tables: 0 };
+  }
+
+  let dbSql = "";
+  let questionsText = "";
+  try {
+    [dbSql, questionsText] = await Promise.all([
+      resource.includesDatabase ? fetchResourceFile("databases") : Promise.resolve(""),
+      fetchResourceFile("questions"),
+    ]);
+  } catch (error) {
+    return failure([{ path: "$", message: errorMessage(error) }]);
+  }
+
+  const questionFile = readPack<QuestionsPack>(questionsText, "questions");
   if (questionFile.pack === null) return failure(questionFile.issues);
-  const noteFile = readPack<NotesPack>(files[2], "notes");
-  if (noteFile.pack === null) return failure(noteFile.issues);
 
   const topicFilter = toFilter(resource.topics);
-  const questions = questionFile.pack.questions.filter(
+  const questions: Question[] = questionFile.pack.questions.filter(
     (question) => topicFilter === null || topicFilter.has(question.topicId),
   );
   if (questions.length === 0) {
@@ -41,64 +69,44 @@ export async function installResource(
       { path: "questions", message: `No questions matched ${resource.title}` },
     ]);
   }
-  const topics = (questionFile.pack.topics ?? []).filter(
+  const topics: Topic[] = (questionFile.pack.topics ?? []).filter(
     (topic) => topicFilter === null || topicFilter.has(topic.id),
   );
 
-  const categoryFilter = toFilter(resource.noteCategories);
-  const notes = noteFile.pack.notes.filter(
-    (note) => categoryFilter === null || categoryFilter.has(note.category),
-  );
-  if (categoryFilter !== null && notes.length === 0) {
-    return failure([
-      { path: "notes", message: `No notes matched ${resource.title}` },
-    ]);
+  let dataset: Dataset | null = null;
+  if (resource.includesDatabase && dbSql.trim().length > 0) {
+    try {
+      const activeDialect = useSqlStore.getState().activeDialect;
+      dataset = await buildDatasetFromSql(
+        dbNameFromSql(dbSql, "school"),
+        dbSql,
+        {
+          dialect: activeDialect,
+          sourceDialect: "sqlite",
+          sharedAcrossEngines: true,
+        },
+      );
+    } catch (error) {
+      return failure([{ path: "databases", message: errorMessage(error) }]);
+    }
   }
 
-  let dataset: Dataset;
-  try {
-    const activeDialect = useSqlStore.getState().activeDialect;
-    dataset = await buildDatasetFromSql(
-      dbNameFromSql(files[0], "school"),
-      files[0],
-      {
-        dialect: activeDialect,
-        sourceDialect: "sqlite",
-        sharedAcrossEngines: true,
-      },
-    );
-  } catch (error) {
-    return failure([{ path: "databases", message: errorMessage(error) }]);
-  }
-
-  const store = usePackStore.getState();
   const outcome = store.installContent({
-    databases: [dataset],
+    ...(dataset ? { databases: [dataset] } : {}),
     questions,
     topics,
-    notes,
   });
   if (!outcome.ok) return { ...outcome, tables: 0 };
 
-  await useSqlStore.getState().activateDataset(dataset.id);
+  if (dataset) {
+    await useSqlStore.getState().activateDataset(dataset.id);
+  }
   store.markResourceInstalled(resource.id);
-  return { ...outcome, tables: dataset.tables.length };
+  return { ...outcome, tables: dataset ? dataset.tables.length : 0 };
 }
 
 function failure(issues: PackIssue[]): ResourceInstallResult {
   return { ok: false, issues, counts: ZERO_COUNTS, tables: 0 };
-}
-
-async function download(): Promise<[string, string, string] | string> {
-  try {
-    return await Promise.all([
-      fetchResourceFile("databases"),
-      fetchResourceFile("questions"),
-      fetchResourceFile("notes"),
-    ]);
-  } catch (error) {
-    return error instanceof Error ? error.message : "Resource download failed";
-  }
 }
 
 function readPack<T extends PackFile>(

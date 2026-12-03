@@ -103,15 +103,17 @@ const TableCard = memo(function TableCard({
   selected,
 }: NodeProps<TableNode>): React.ReactElement {
   const {
+    hovered,
     focus,
     neighbors,
     hoveredColumn,
-    setHovered,
+    hoveredEdge,
     setHoveredColumn,
     onTableSelect,
   } = useContext(ErHoverContext);
   const accent = data.accentColor;
-  const dimmed = neighbors !== null && !neighbors.has(id);
+  const isHovering = hovered !== null || hoveredColumn !== null || hoveredEdge !== null;
+  const dimmed = isHovering && neighbors !== null && !neighbors.has(id);
   const focused = focus === id || (neighbors !== null && neighbors.has(id));
   const activeBorder = selected || focused;
   const activeHoveredCol =
@@ -142,11 +144,6 @@ const TableCard = memo(function TableCard({
       role="button"
       tabIndex={0}
       aria-label={`Table ${data.label}, ${data.columns.length} columns`}
-      onFocus={() => setHovered(id)}
-      onBlur={() => {
-        setHovered(null);
-        setHoveredColumn(null);
-      }}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
@@ -155,7 +152,7 @@ const TableCard = memo(function TableCard({
       }}
       className={cn(
         "bg-surface transition-opacity duration-150 focus:outline-none",
-        dimmed && "opacity-25",
+        dimmed && "opacity-60",
       )}
       style={{
         width: NODE_WIDTH,
@@ -380,17 +377,20 @@ const RelationEdge = memo(function RelationEdge({
     (matchingColumnEdgeIds === null &&
       ((focus !== null && (source === focus || target === focus)) ||
         hoveredEdge === id));
+  const isHovering =
+    hovered !== null || matchingColumnEdgeIds !== null || hoveredEdge !== null;
   const dimmed =
+    isHovering &&
     !showInfo &&
     ((matchingColumnEdgeIds !== null && !hitColumn) ||
-      (matchingColumnEdgeIds === null && focus !== null && !active) ||
+      (matchingColumnEdgeIds === null && hovered !== null && !edgeMatchesHover) ||
       (matchingColumnEdgeIds === null &&
-        focus === null &&
+        hovered === null &&
         hoveredEdge !== null &&
         hoveredEdge !== id));
 
   const baseOpacity = edgeData.inferred ? 0.65 : 0.85;
-  const opacity = dimmed ? 0.14 : active ? 1 : baseOpacity;
+  const opacity = dimmed ? 0.22 : active ? 1 : baseOpacity;
   const stroke = edgeStrokeColor(
     edgeData.cardinality,
     active,
@@ -439,7 +439,7 @@ const RelationEdge = memo(function RelationEdge({
       <path
         d={arrowHead}
         fill={stroke}
-        opacity={dimmed ? 0.14 : active ? 1 : edgeData.inferred ? 0.68 : 0.88}
+        opacity={dimmed ? 0.22 : active ? 1 : edgeData.inferred ? 0.68 : 0.88}
         className="pointer-events-none"
       />
       {showInfo ? (

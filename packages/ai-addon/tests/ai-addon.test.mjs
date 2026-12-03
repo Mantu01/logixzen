@@ -185,87 +185,146 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
   ];
 
   const listOut = JSON.parse(
-    executeClientTool(
-      "list_tables",
-      "{}",
-      { page: "schema", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, schema: { selectedTable: "orders", viewMode: "diagram" } },
+    (
+      await executeClientTool(
+        "list_tables",
+        "{}",
+        { page: "schema", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, schema: { selectedTable: "orders", viewMode: "diagram" } },
+      )
     ).output,
   );
   assert.deepEqual(listOut, ["users(2)", "orders(2)"]);
 
-  const descOut = executeClientTool(
-    "describe_tables",
-    '{"names":["orders"]}',
-    { page: "schema", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, schema: { selectedTable: "orders", viewMode: "diagram" } },
+  const descOut = (
+    await executeClientTool(
+      "describe_tables",
+      '{"names":["orders"]}',
+      { page: "schema", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, schema: { selectedTable: "orders", viewMode: "diagram" } },
+    )
   ).output;
   assert.match(descOut, /orders: id INTEGER PK, user_id INTEGER -> users\.id/);
 
-  const practiceCtxOut = JSON.parse(
-    executeClientTool(
-      "get_active_context",
-      "{}",
-      {
-        page: "practice",
-        open: true,
-        onClose: () => {},
-        dialect: "postgres",
-        engineName: "PostgreSQL",
-        databaseName: "shop",
-        getSchemaSummary: () => schemaTables,
-        practice: {
-          question: { id: "q1", topicId: "joins", title: "User orders", type: "query", difficulty: "easy", description: "Count orders", datasetId: "shop", hints: ["Use GROUP BY"], points: 10 },
-          answer: "SELECT * FROM users;",
-          errorMessage: "column missing",
-          hintsRevealed: 1,
-          attemptCount: 2,
+  const sampleOut = JSON.parse(
+    (
+      await executeClientTool(
+        "sample_rows",
+        '{"table":"users","limit":2}',
+        {
+          page: "schema",
+          open: true,
+          onClose: () => {},
+          dialect: "sqlite",
+          engineName: "SQLite",
+          databaseName: "shop",
+          getSchemaSummary: () => schemaTables,
+          sampleTableRows: async (table, limit) => ({
+            columns: ["id", "email"],
+            rows: table === "users" ? [{ id: 1, email: "alice@test.edu" }].slice(0, limit) : [],
+          }),
         },
-      },
+      )
+    ).output,
+  );
+  assert.equal(sampleOut.table, "users");
+  assert.equal(sampleOut.rows[0].email, "alice@test.edu");
+
+  const practiceCtxOut = JSON.parse(
+    (
+      await executeClientTool(
+        "get_active_context",
+        "{}",
+        {
+          page: "practice",
+          open: true,
+          onClose: () => {},
+          dialect: "postgres",
+          engineName: "PostgreSQL",
+          databaseName: "shop",
+          getSchemaSummary: () => schemaTables,
+          practice: {
+            question: { id: "q1", topicId: "joins", title: "User orders", type: "query", difficulty: "easy", description: "Count orders", datasetId: "shop", hints: ["Use GROUP BY"], points: 10 },
+            answer: "SELECT * FROM users;",
+            errorMessage: "column missing",
+            hintsRevealed: 1,
+            attemptCount: 2,
+          },
+        },
+      )
     ).output,
   );
   assert.equal(practiceCtxOut.page, "practice");
   assert.equal(practiceCtxOut.attemptCount, 2);
 
   const noteOut = JSON.parse(
-    executeClientTool(
-      "get_active_note",
-      "{}",
-      {
-        page: "notes",
-        open: true,
-        onClose: () => {},
-        dialect: "sqlite",
-        engineName: "SQLite",
-        databaseName: null,
-        getSchemaSummary: () => [],
-        notes: { note: { id: "n1", title: "Window Fn", category: "SQL", tags: ["over"], content: "SELECT ROW_NUMBER() OVER ()" }, activeCategory: "SQL" },
-      },
+    (
+      await executeClientTool(
+        "get_active_note",
+        "{}",
+        {
+          page: "notes",
+          open: true,
+          onClose: () => {},
+          dialect: "sqlite",
+          engineName: "SQLite",
+          databaseName: null,
+          getSchemaSummary: () => [],
+          notes: { note: { id: "n1", title: "Window Fn", category: "SQL", content: "SELECT ROW_NUMBER() OVER ()" }, activeCategory: "SQL" },
+        },
+      )
     ).output,
   );
   assert.equal(noteOut.title, "Window Fn");
 
+  const searchNoteOut = JSON.parse(
+    (
+      await executeClientTool(
+        "search_notes",
+        '{"query":"window"}',
+        {
+          page: "notes",
+          open: true,
+          onClose: () => {},
+          dialect: "sqlite",
+          engineName: "SQLite",
+          databaseName: null,
+          getSchemaSummary: () => [],
+          listNotes: () => [{ id: "n1", title: "Window Fn", category: "SQL", content: "SELECT ROW_NUMBER() OVER ()" }],
+        },
+      )
+    ).output,
+  );
+  assert.equal(searchNoteOut.length, 1);
+  assert.equal(searchNoteOut[0].id, "n1");
+
   const queriesOut = JSON.parse(
-    executeClientTool(
-      "get_recent_queries",
-      '{"limit":2}',
-              { page: "editor", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, editor: { fileName: "q.sql", sql: "SELECT 1;", lastError: null, recentQueries: () => ["SELECT 1;", "SELECT 2;", "SELECT 3;"] } },
+    (
+      await executeClientTool(
+        "get_recent_queries",
+        '{"limit":2}',
+        { page: "editor", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables, editor: { fileName: "q.sql", sql: "SELECT 1;", lastError: null, recentQueries: () => ["SELECT 1;", "SELECT 2;", "SELECT 3;"] } },
+      )
     ).output,
   );
   assert.deepEqual(queriesOut, ["SELECT 1;", "SELECT 2;"]);
 
   const progOut = JSON.parse(
-    executeClientTool(
-      "get_progress_summary",
-      "{}",
-      { page: "practice", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => [], getProgressSummary: () => ({ solved: 5, points: 90, streak: 3 }) },
+    (
+      await executeClientTool(
+        "get_progress_summary",
+        "{}",
+        { page: "practice", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => [], getProgressSummary: () => ({ solved: 5, points: 90, streak: 3 }) },
+      )
     ).output,
   );
   assert.deepEqual(progOut, { solved: 5, points: 90, streak: 3 });
 
   const unrestrictedSchema = JSON.parse(
-    executeClientTool(
-      "list_tables",
-      "{}",
-      { page: "schema", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables },
+    (
+      await executeClientTool(
+        "list_tables",
+        "{}",
+        { page: "schema", open: true, onClose: () => {}, dialect: "sqlite", engineName: "SQLite", databaseName: "shop", getSchemaSummary: () => schemaTables },
+      )
     ).output,
   );
   assert.deepEqual(unrestrictedSchema, ["users(2)", "orders(2)"]);
@@ -319,7 +378,7 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
       context: {
         ...sampleContext,
         page: "notes",
-        notes: { note: { id: "n1", title: "Joins", category: "SQL", tags: ["join"], content: "INNER JOIN notes" }, activeCategory: "SQL" },
+        notes: { note: { id: "n1", title: "Joins", category: "SQL", content: "INNER JOIN notes" }, activeCategory: "SQL" },
       },
       callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
       onToolBadge: (label) => fallbackBadges.push(label),
@@ -412,7 +471,8 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
     assert.equal(provReq.body.model, "gpt-4.1");
     assert.equal(provReq.headers.authorization, "Bearer sk-shared-provider-key");
     assert.equal(provReq.body.messages[0].role, "system");
-    assert.equal(provReq.body.messages[0].content, customPrompt);
+    assert.ok(provReq.body.messages[0].content.includes(customPrompt));
+    assert.ok(provReq.body.messages[0].content.includes("LogixZen SQL Assistant."));
 
     await manager.uninstall(ADDON_ID, true);
   } finally {

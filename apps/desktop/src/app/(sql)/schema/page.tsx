@@ -53,6 +53,7 @@ import {
 } from "@/components/addons/addon-assistant-control";
 import { SchemaPanel } from "@/components/playground/SchemaPanel";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useIsDesktop } from "@/hooks/use-media-query";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { usePackStore } from "@/stores/usePackStore";
 import { useSqlStore } from "@/sql/useSqlStore";
@@ -87,6 +88,7 @@ export default function SchemaPage(): React.ReactElement {
   const dropDatabase = useSqlStore((state) => state.dropDatabase);
   const reseed = useSqlStore((state) => state.reseed);
 
+  const isDesktop = useIsDesktop();
   const [view, setView] = useState<ViewMode>("diagram");
   const [mobilePane, setMobilePane] = useState<"main" | "sidebar">("main");
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
@@ -183,6 +185,8 @@ export default function SchemaPage(): React.ReactElement {
             tables={displayTables}
             highlightTable={selectedTable}
             onTableClick={setSelectedTable}
+            onClearSelection={() => setSelectedTable(null)}
+            storageKey={`${activeOptionId}:${activeDatasetId ?? "default"}`}
           />
         </div>
       ) : (
@@ -317,58 +321,62 @@ export default function SchemaPage(): React.ReactElement {
       bodyClassName="overflow-hidden"
     >
       <div className="relative flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 border-b border-border bg-surface md:hidden">
-          <button
-            type="button"
-            onClick={() => setMobilePane("main")}
-            className={cn(
-              "h-8 flex-1 text-[11.5px] font-medium transition-colors",
-              mobilePane === "main"
-                ? "border-b-2 border-primary text-foreground"
-                : "text-muted-dim hover:text-foreground",
-            )}
-          >
-            {view === "diagram" ? "Diagram" : "Tables"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobilePane("sidebar")}
-            className={cn(
-              "h-8 flex-1 border-l border-border text-[11.5px] font-medium transition-colors",
-              mobilePane === "sidebar"
-                ? "border-b-2 border-primary text-foreground"
-                : "text-muted-dim hover:text-foreground",
-            )}
-          >
-            Schema ({displayTables.length})
-          </button>
-        </div>
+        {!isDesktop ? (
+          <div className="flex shrink-0 border-b border-border bg-surface">
+            <button
+              type="button"
+              onClick={() => setMobilePane("main")}
+              className={cn(
+                "h-8 flex-1 text-[11.5px] font-medium transition-colors",
+                mobilePane === "main"
+                  ? "border-b-2 border-primary text-foreground"
+                  : "text-muted-dim hover:text-foreground",
+              )}
+            >
+              {view === "diagram" ? "Diagram" : "Tables"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane("sidebar")}
+              className={cn(
+                "h-8 flex-1 border-l border-border text-[11.5px] font-medium transition-colors",
+                mobilePane === "sidebar"
+                  ? "border-b-2 border-primary text-foreground"
+                  : "text-muted-dim hover:text-foreground",
+              )}
+            >
+              Schema ({displayTables.length})
+            </button>
+          </div>
+        ) : null}
 
         <div className="relative flex min-h-0 flex-1">
-          <div className="min-h-0 min-w-0 flex-1 md:hidden">
-            {mobilePane === "main" ? mainPane : renderSchemaSidebar(false)}
-          </div>
-
-          <Group
-            orientation="horizontal"
-            className="hidden h-full min-h-0 min-w-0 flex-1 md:flex"
-          >
-            <ResizablePanel minSize={200}>{mainPane}</ResizablePanel>
-
-            <Separator className="w-px bg-border transition-colors hover:bg-primary/50" />
-
-            <ResizablePanel
-              panelRef={schemaPanelRef}
-              defaultSize={schemaCollapsed ? 32 : 264}
-              minSize={160}
-              maxSize={380}
-              collapsible
-              collapsedSize={32}
-              onResize={handleResize}
+          {!isDesktop ? (
+            <div className="min-h-0 min-w-0 flex-1">
+              {mobilePane === "main" ? mainPane : renderSchemaSidebar(false)}
+            </div>
+          ) : (
+            <Group
+              orientation="horizontal"
+              className="h-full min-h-0 min-w-0 flex-1"
             >
-              {renderSchemaSidebar(schemaCollapsed, toggleSchemaPanel)}
-            </ResizablePanel>
-          </Group>
+              <ResizablePanel minSize={200}>{mainPane}</ResizablePanel>
+
+              <Separator className="w-px bg-border transition-colors hover:bg-primary/50" />
+
+              <ResizablePanel
+                panelRef={schemaPanelRef}
+                defaultSize={schemaCollapsed ? 32 : 264}
+                minSize={160}
+                maxSize={380}
+                collapsible
+                collapsedSize={32}
+                onResize={handleResize}
+              >
+                {renderSchemaSidebar(schemaCollapsed, toggleSchemaPanel)}
+              </ResizablePanel>
+            </Group>
+          )}
           <ContextualAssistantDrawer
             context={{
               page: "schema",

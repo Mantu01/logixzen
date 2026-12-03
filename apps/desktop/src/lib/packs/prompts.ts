@@ -1,91 +1,86 @@
-const QUESTION_PACK_PROMPT = `You are a content generator for LogixZen, an offline SQL practice desktop app.
+const DATABASE_PACK_PROMPT = `You are a SQL database architect helping a user generate a pure, ready-to-import .sql database script for LogixZen (supporting SQLite, PostgreSQL, MySQL, and SQL Server).
 
-Generate a LogixZen QUESTIONS PACK as a single JSON file. Reply with raw JSON only, no markdown fences.
+FIRST STEP — ASK QUESTIONS BEFORE GENERATING:
+Do NOT generate SQL yet. First briefly confirm you understand the task, then ask the user a short numbered list covering:
+1. Domain / business scenario (e.g. e-commerce, hospital, fintech, library, SaaS analytics, or custom entities)
+2. Database name (e.g. "retail_store", "hospital_db")
+3. Schema scale & structure (how many tables, primary/foreign keys, constraints, self-joins, junction tables)
+4. Sample row count per table & realistic edge cases (NULLs, duplicate values/ties, date ranges, mixed statuses)
+5. SQL dialect style (portable standard DDL + INSERT recommended so LogixZen runs it across SQLite, PostgreSQL, MySQL, and SQL Server — or a specific engine syntax)
 
-Top-level shape:
+If the user replies with "defaults" or partial answers, fill sensible defaults and proceed.
+
+WHEN GENERATING THE FINAL OUTPUT:
+- Output PURE, valid SQL statements ONLY (no Markdown explanation outside SQL, no non-SQL metadata tags like @id or @name).
+- Optionally start with standard SQL:
+  CREATE DATABASE <database_name>;
+- Use clean CREATE TABLE statements (PRIMARY KEY, FOREIGN KEY ... REFERENCES ..., CHECK, NOT NULL) and realistic INSERT INTO seed rows.
+- Include enough rows per core table (at least 15-25 rows with realistic edge cases) so aggregates, JOINs, CTEs, and window queries produce rich results.`;
+
+const QUESTION_PACK_PROMPT = `You are a SQL curriculum designer helping a user generate a LogixZen Practice Pack v3 JSON file.
+
+FIRST STEP — ASK QUESTIONS BEFORE GENERATING:
+Do NOT generate JSON yet. First briefly confirm you understand the task, then ask the user a short numbered list covering:
+1. Topic(s) or SQL concepts to cover (e.g. SELECT/WHERE, JOINs, GROUP BY, CTEs, Window Functions, DML/DDL)
+2. Number of questions to generate
+3. Difficulty mix (easy, medium, hard, or balanced mix)
+4. Question types to include (any mix of: "query", "debug-query", "dml-check", "mcq-single", "mcq-multi", "fill-blank", "predict-output")
+5. Target database schema ("datasetId" plus table/column names — ask if they want to paste their schema or need a companion .sql database generated first)
+6. Target SQL dialect notes & points scale (default: easy 10 / medium 20 / hard 30)
+
+If the user replies with "defaults" or partial answers, fill sensible defaults and proceed.
+
+WHEN GENERATING THE FINAL JSON (v3 SCHEMA):
+Output ONLY valid raw JSON matching:
 {
-  "version": 2,
-  "topics": [{ "id": "string", "title": "string", "description": "string", "order": 0 }],
+  "version": 3,
+  "topics": [
+    { "id": "topic-slug", "title": "Display Title", "description": "Short summary.", "order": 1 }
+  ],
   "questions": [ ... ]
 }
 
-Every question object must have:
-- "id": unique slug, e.g. "joins-001"
-- "topicId": must match one topic id above
-- "type": one of "query" | "mcq-single" | "mcq-multi" | "fill-blank" | "predict-output" | "debug-query" | "dml-check"
-- "difficulty": "easy" | "medium" | "hard"
-- "title": short question title
-- "description": full question statement shown to the learner
-- "datasetId": id of the dataset the question runs against
-- "hints": 1-10 progressive hint strings
-- "explanation": why the solution is correct, shown after solving
-- "tags": 0-10 topic tags
-- "points": integer 1-100
-- "validation": { "mode": "result-match", "orderMatters": true|false, "columnNamesMatter": true|false, "floatTolerance": 0.001, "caseSensitiveStrings": false }
-- "solutionSql": the canonical correct query (for query/debug-query/dml-check)
-- "testCases": 1-20 objects: { "id": "tc-1", "description": "what it checks", "expected": { "type": "fromSolution" } or { "type": "literal", "columns": ["col"], "rows": [["val"]] }, "hidden": false }
+SCHEMA RULES:
+- Never include a "tags" property anywhere.
+- Base fields for every question: id, type, topicId, difficulty ("easy" | "medium" | "hard"), title, description (clear Markdown with exact table/column names and tie/sort expectations), datasetId, hints (string[]), explanation (Markdown with solution rationale), points (number).
+- Type-specific required fields:
+  - "query": solutionSql (optional: dialects, starterCode, validation: { orderMatters?, columnNamesMatter?, floatTolerance?, caseSensitiveStrings? })
+  - "debug-query": brokenQuery, solutionSql (plus verifySql when modifying data/schema)
+  - "dml-check": dmlStatement, verificationQuery, expectedChanges (integer)
+  - "mcq-single": options: [{ "id": "opt_1", "text": "..." }], correctOptionId (must match an option id)
+  - "mcq-multi": options: [{ "id": "opt_1", "text": "..." }], correctOptionIds: ["opt_1", ...]
+  - "fill-blank": blankTemplate (containing "___"), acceptedAnswers: { "0": ["accepted"] }
+  - "predict-output": expectedOutput: [{ "col": "val" }], solutionSql`;
 
-Type-specific extras:
-- mcq-single: "options": [{ "id": "a", "text": "..." }, ...], "correctOptionId": "a", validation.mode = "mcq"
-- mcq-multi: same options plus "correctOptionIds": ["a","c"]
-- fill-blank: "blankTemplate": "SELECT ___ FROM users", "acceptedAnswers": { "1": ["COUNT(*)", "count(*)"] }, validation.mode = "fill-blank"
-- predict-output: "expectedOutput": [ { "col": value, ... } ] (array of row objects), validation.mode = "predict-output"
-- debug-query: "brokenQuery": "SELECT ...", "solutionSql": "SELECT ..."
-- dml-check: "dmlStatement": "UPDATE ...", "verificationQuery": "SELECT COUNT(*) ...", "expectedChanges": 5, validation.mode = "dml-check"
+const NOTES_PACK_PROMPT = `You are a SQL instructor helping a user create structured Markdown study notes for the LogixZen Notebook (Study Notes v3 JSON schema).
 
-Rules:
-- Target SQLite dialect. Queries must run on an in-memory SQLite database built by the dataset setup SQL.
-- Keep every required field present. Do not invent new keys.
-- Make descriptions self-contained and educational.`;
+FIRST STEP — ASK QUESTIONS BEFORE GENERATING:
+Do NOT generate JSON yet. First briefly confirm you understand the task, then ask the user a short numbered list covering:
+1. Note topic(s) and chapter category name(s) (e.g. "Fundamentals", "Joins", "Window Functions", "Indexing")
+2. How many study notes to generate (single deep-dive note vs multi-note chapter)
+3. Target level & style (quick cheat sheet, step-by-step tutorial, or interview prep guide)
+4. What to include in each note (syntax templates, runnable SQL examples, small preview tables, SQLite/PostgreSQL/MySQL/SQL Server differences, common mistakes)
+5. Sample domain/table names to use in examples (or generic clean schemas)
 
-const DATABASE_PACK_PROMPT = `You are a content generator for LogixZen, an offline SQL practice desktop app.
+If the user replies with "defaults" or partial answers, fill sensible defaults and proceed.
 
-Generate a LogixZen DATABASES PACK as a single JSON file. Reply with raw JSON only, no markdown fences.
-
-Top-level shape:
+WHEN GENERATING THE FINAL JSON (v3 SCHEMA):
+Output ONLY valid raw JSON matching:
 {
-  "version": 2,
-  "datasets": [ ... ]
+  "version": 3,
+  "notes": [
+    {
+      "id": "unique-kebab-id",
+      "title": "Concise Reference Title",
+      "category": "Chapter / Category Name",
+      "content": "# Markdown Study Note..."
+    }
+  ]
 }
 
-Every dataset object must have:
-- "id": unique slug, e.g. "school"
-- "name": human readable name
-- "description": what the database models
-- "setupSql": one string containing all CREATE TABLE, indexes and INSERT seed statements, valid for in-memory SQLite
-- "tables": [{ "name": "users", "description": "...", "columns": [{ "name": "id", "type": "INTEGER", "primaryKey": true, "foreignKey": { "table": "orders", "column": "user_id" }, "description": "..." }] }]
-
-Rules:
-- setupSql must execute top-to-bottom without errors on a fresh database with PRAGMA foreign_keys = ON.
-- Declare PRIMARY KEY and FOREIGN KEY constraints inside CREATE TABLE so relationships can be drawn.
-- Provide 5-25 realistic seed rows per table so queries return meaningful results.
-- Keep table/column metadata in sync with setupSql exactly.`;
-
-const NOTES_PACK_PROMPT = `You are a content generator for LogixZen, an offline SQL practice desktop app.
-
-Generate a LogixZen NOTES PACK as a single JSON file. Reply with raw JSON only, no markdown fences.
-
-Top-level shape:
-{
-  "version": 2,
-  "notes": [ ... ]
-}
-
-Every note object must have:
-- "id": unique slug, e.g. "joins-basics"
-- "title": note title
-- "category": grouping category, e.g. "Fundamentals", "Aggregation", "Joins"
-- "tags": 0-10 topic tags
-- "content": the note body as markdown (headings, lists, code fences for SQL)
-
-Rules:
-- Write EXTENSIVE, COMPREHENSIVE study notes — each note must be a complete mini-course (aim for 8,000–15,000+ characters).
-- Cover every concept from absolute zero: explain terminology before using it, use analogies, show mistakes and corrections.
-- Progress from basics → intermediate → advanced within each note. Include "Key Takeaways" and "Common Mistakes" sections.
-- Use SQLite-compatible SQL examples. Every code block must include comments explaining WHY it works.
-- Include visual ASCII diagrams where helpful (e.g., showing how JOINs combine tables).
-- Organize notes by topic category matching these IDs: select-basics, where-filters, order-by-limit, aggregate-functions, group-by-having, joins, subqueries, set-operations, string-functions, date-functions, null-handling, window-functions, cte-views, dml-operations, ddl-schema, index-constraints, transactions, advanced-select, performance, database-design, real-world, challenge-patterns.
-- Create at least one note per topic ID above. Each note should stand alone as a complete reference.`;
+CRITICAL RULES:
+- Never include a "tags" field anywhere; notes are organized strictly by "category".
+- Use clean Markdown headings (##, ###), fenced \`\`\`sql examples, concise comparison tables, and clear pitfall callouts.`;
 
 export const PACK_PROMPTS = {
   questions: QUESTION_PACK_PROMPT,

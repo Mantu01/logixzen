@@ -13,9 +13,9 @@ In the `data/` sub-folder you will find three reference datasets (SQL, JSON, JSO
 
 | File | Contents |
 |---|---|
-| [`sample-databases.sql`](./data/sample-databases.sql) | A complete School Management system — schema + seed data for every topic |
-| [`sample-questions.json`](./data/sample-questions.json) | 150+ validated questions covering SELECT, JOINs, window functions, DML, CTEs and more |
-| [`sample-notes.json`](./data/sample-notes.json) | Study notes grouped by category — theory, syntax cheat-sheets, common patterns |
+| [`sample-databases.sql`](../data/sample-databases.sql) | A complete School Management system — schema + seed data for every topic |
+| [`sample-questions.json`](../data/sample-questions.json) | 150+ validated questions covering SELECT, JOINs, window functions, DML, CTEs and more |
+| [`sample-notes.json`](../data/sample-notes.json) | Study notes grouped by category — theory, syntax cheat-sheets, common patterns |
 
 ---
 

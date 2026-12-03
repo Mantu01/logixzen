@@ -21,9 +21,10 @@ import {
   usePanelRef,
   type PanelSize,
 } from "react-resizable-panels";
-import type { Question } from "@logixzen/shared/content";
+import type { Question } from "@/lib/packs/types";
 import type { SqlResult } from "@/shared/desktop-api";
-import { dialectLabel } from "@/shared/dialect-sql";
+import { dialectLabel, resolveQuestionSql } from "@/shared/dialect-sql";
+import { useIsDesktop } from "@/hooks/use-media-query";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -48,6 +49,10 @@ import { Button } from "@logixzen/ui/components/ui/button";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
+import {
+  findDatasetByReference,
+  tablesFromDataset,
+} from "@/lib/dataset-from-sql";
 import { exportResultHandlers } from "@/lib/save-file";
 import { Markdown } from "@/components/markdown";
 import { tableMapFrom } from "@/lib/sql-editor";
@@ -136,11 +141,26 @@ function QuestionWorkspace({
     [questions, topicId],
   );
 
-  const tableMap = useMemo(() => tableMapFrom(schema), [schema]);
+  const databases = usePackStore((state) => state.databases);
+  const resolvedDataset = useMemo(
+    () => findDatasetByReference(databases, question.datasetId),
+    [databases, question.datasetId],
+  );
+  const tableMap = useMemo(() => {
+    const activeMatches =
+      resolvedDataset?.id === activeDatasetId && schema.length > 0;
+    if (activeMatches || (!resolvedDataset && schema.length > 0)) {
+      return tableMapFrom(schema);
+    }
+    return resolvedDataset
+      ? tableMapFrom(tablesFromDataset(resolvedDataset))
+      : tableMapFrom(schema);
+  }, [resolvedDataset, activeDatasetId, schema]);
 
   const index = topicQuestions.findIndex((item) => item.id === question.id);
   const { grade, isGrading, runAnswer } = useGrading(question);
 
+  const isDesktop = useIsDesktop();
   const [answer, setAnswer] = useState(() =>
     question.type === "debug-query" ? question.brokenQuery : "",
   );
@@ -284,9 +304,6 @@ function QuestionWorkspace({
             <span className="numeric border border-border bg-surface-alt px-1.5 py-0.5 font-mono text-[10px] text-muted">
               {question.points} pts
             </span>
-            <span className="text-[10.5px] text-muted-dim">
-              {question.tags.join(" · ")}
-            </span>
           </div>
 
           <Markdown text={question.description} />
@@ -302,10 +319,10 @@ function QuestionWorkspace({
 
           {question.type === "dml-check" ? (
             <div className="border border-border bg-surface-alt p-3">
-              <div className="section-label mb-1">Statement to verify</div>
-              <pre className="overflow-x-auto font-mono text-[12px]">
-                {question.dmlStatement}
-              </pre>
+              <div className="section-label mb-1">Write &amp; verify DML</div>
+              <p className="text-[11.5px] text-muted">
+                Write the SQL statement in the editor and submit to test row changes and resulting database state.
+              </p>
               <p className="mt-1.5 text-[11px] text-muted-dim">
                 Expected rows affected:{" "}
                 <span className="numeric font-mono text-foreground">
@@ -334,7 +351,23 @@ function QuestionWorkspace({
 
           {gradeResult?.passed === true || showSolution ? (
             <SolutionPanel
-              question={question}
+              question={{
+                explanation: question.explanation,
+                solutionSql:
+                  question.type === "dml-check"
+                    ? resolveQuestionSql(
+                        question.dmlStatement,
+                        question.dialects,
+                        dialect,
+                      )
+                    : "solutionSql" in question && question.solutionSql
+                      ? resolveQuestionSql(
+                          question.solutionSql,
+                          question.dialects,
+                          dialect,
+                        )
+                      : undefined,
+              }}
               open={showSolution}
               onOpen={() => setShowSolution(true)}
               renderExplanation={(text) => <Markdown text={text} />}
@@ -598,40 +631,45 @@ function QuestionWorkspace({
     >
       <div className="flex h-full min-h-0 flex-col">
         {isSqlQuestion ? <NoEngineBanner /> : null}
-        <div className="flex shrink-0 border-b border-border bg-surface-alt md:hidden">
-          {(["prompt", "workspace"] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setMobilePane(tab)}
-              className={cn(
-                "flex-1 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors",
-                mobilePane === tab
-                  ? "border-b-2 border-b-primary bg-surface font-semibold text-foreground"
-                  : "text-muted-dim hover:text-foreground",
-              )}
-            >
-              {tab === "prompt" ? "Prompt" : isSqlQuestion ? "Editor & Results" : "Answer & Tests"}
-            </button>
-          ))}
-        </div>
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <div className="min-h-0 min-w-0 flex-1 md:hidden">
-            {mobilePane === "prompt" ? promptContent : workspaceContent}
+        {!isDesktop ? (
+          <div className="flex shrink-0 border-b border-border bg-surface-alt">
+            {(["prompt", "workspace"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setMobilePane(tab)}
+                className={cn(
+                  "flex-1 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors",
+                  mobilePane === tab
+                    ? "border-b-2 border-b-primary bg-surface font-semibold text-foreground"
+                    : "text-muted-dim hover:text-foreground",
+                )}
+              >
+                {tab === "prompt" ? "Prompt" : isSqlQuestion ? "Editor & Results" : "Answer & Tests"}
+              </button>
+            ))}
           </div>
-          <Group
-            orientation="horizontal"
-            id="practice-split"
-            className="hidden min-h-0 min-w-0 flex-1 md:flex"
-          >
-            <Panel id="prompt" defaultSize="42%" minSize="26%" maxSize="60%">
-              {promptContent}
-            </Panel>
-            <Separator className="w-px bg-border transition-colors hover:bg-primary/60" />
-            <Panel id="workspace" defaultSize="58%" minSize="38%">
-              {workspaceContent}
-            </Panel>
-          </Group>
+        ) : null}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          {!isDesktop ? (
+            <div className="min-h-0 min-w-0 flex-1">
+              {mobilePane === "prompt" ? promptContent : workspaceContent}
+            </div>
+          ) : (
+            <Group
+              orientation="horizontal"
+              id="practice-split"
+              className="min-h-0 min-w-0 flex-1"
+            >
+              <Panel id="prompt" defaultSize="42%" minSize="26%" maxSize="60%">
+                {promptContent}
+              </Panel>
+              <Separator className="w-px bg-border transition-colors hover:bg-primary/60" />
+              <Panel id="workspace" defaultSize="58%" minSize="38%">
+                {workspaceContent}
+              </Panel>
+            </Group>
+          )}
           <ContextualAssistantDrawer
             context={{
               page: "practice",

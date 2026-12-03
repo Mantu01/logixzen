@@ -1,5 +1,8 @@
 import {
   DEFAULT_SYSTEM_PROMPT,
+  INTERNAL_SYSTEM_RULES,
+  LEGACY_SYSTEM_PROMPT,
+  PREVIOUS_DEFAULT_SYSTEM_PROMPT,
   isLocalEndpoint,
   type AddonMainHost,
   type AgentMessage,
@@ -270,6 +273,16 @@ async function postChatRequest(
   throw new Error(message);
 }
 
+function resolveSystemPrompt(userPrompt?: string): string {
+  const trimmed = typeof userPrompt === "string" ? userPrompt.trim() : "";
+  const isOutdatedDefault =
+    trimmed.length === 0 ||
+    trimmed === LEGACY_SYSTEM_PROMPT ||
+    trimmed === PREVIOUS_DEFAULT_SYSTEM_PROMPT;
+  const persona = isOutdatedDefault ? DEFAULT_SYSTEM_PROMPT : trimmed;
+  return `${INTERNAL_SYSTEM_RULES}\n\nStyle:\n${persona}`;
+}
+
 export async function runChatTurn(
   host: AddonMainHost,
   profile: AiModelProfile,
@@ -286,10 +299,7 @@ export async function runChatTurn(
     DEFAULT_MAX_TOKENS,
     Math.max(64, request.maxTokens ?? DEFAULT_MAX_TOKENS),
   );
-  const resolvedPrompt =
-    typeof systemPrompt === "string" && systemPrompt.trim().length > 0
-      ? systemPrompt.trim()
-      : DEFAULT_SYSTEM_PROMPT;
+  const resolvedPrompt = resolveSystemPrompt(systemPrompt);
   const messages = normalizeMessages(request.contextHeader, request.messages);
   const includeTools = request.useTools && request.tools.length > 0;
 

@@ -20,6 +20,7 @@ import {
   DEFAULT_MAX_ROWS,
   emptyResult,
   loadDriverModule,
+  loadDriverModuleAsync,
   makeTableInfo,
   NO_DATABASE_ERROR,
   normalizeDbName,
@@ -64,6 +65,10 @@ interface SqliteRuntimeModule {
 
 function loadSqliteModule(): SqliteRuntimeModule {
   return loadDriverModule<SqliteRuntimeModule>("com.logixzen.driver-sqlite");
+}
+
+function loadSqliteModuleAsync(): Promise<SqliteRuntimeModule> {
+  return loadDriverModuleAsync<SqliteRuntimeModule>("com.logixzen.driver-sqlite");
 }
 
 function runPreparedOrExec(
@@ -471,7 +476,11 @@ class SqliteEngine {
 
 const sqliteEngine = new SqliteEngine();
 
-export function isolatedSqliteRun(setupSql: string, sql: string): SqlResult[] {
+export async function isolatedSqliteRun(
+  setupSql: string,
+  sql: string,
+): Promise<SqlResult[]> {
+  await loadSqliteModuleAsync();
   const engine = new SqliteEngine();
   engine.openMemory("isolated");
   try {
@@ -494,7 +503,7 @@ export class SqliteDriver implements EngineDriver {
   constructor(private readonly baseDir = sqliteDatabasesDir()) {}
 
   public async connect(): Promise<void> {
-    const { DatabaseSync } = loadSqliteModule();
+    const { DatabaseSync } = await loadSqliteModuleAsync();
     const probe = new DatabaseSync(":memory:");
     probe.close();
     mkdirSync(this.baseDir, { recursive: true, mode: 0o700 });

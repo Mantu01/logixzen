@@ -26,7 +26,7 @@ import { findExecutable, generateSecret, packRoot, waitFor } from "../util";
 import {
   addGroupedSet,
   buildTableInfos,
-  loadDriverModule,
+  loadDriverModuleAsync,
   normalizeDbName,
   pushGrouped,
   readRuntimePort,
@@ -68,8 +68,8 @@ interface PgModule {
   Client: new (config: ClientConfig) => Client;
 }
 
-function loadPgModule(): PgModule {
-  return loadDriverModule<PgModule>("com.logixzen.driver-postgres");
+function loadPgModuleAsync(): Promise<PgModule> {
+  return loadDriverModuleAsync<PgModule>("com.logixzen.driver-postgres");
 }
 
 export class PostgresDriver extends ServerDriverBase<Client> {
@@ -261,7 +261,7 @@ export class PostgresDriver extends ServerDriverBase<Client> {
     await this.initialize();
     await this.start();
 
-    const { Client } = loadPgModule();
+    const { Client } = await loadPgModuleAsync();
     this.admin = new Client({
       ...this.clientOptions("postgres"),
       user: ADMIN_USER,
@@ -357,7 +357,7 @@ export class PostgresDriver extends ServerDriverBase<Client> {
   }
 
   protected async openTempConn(tempDb: string): Promise<Client> {
-    const { Client } = loadPgModule();
+    const { Client } = await loadPgModuleAsync();
     const tempClient = new Client({
       ...this.clientOptions(tempDb),
       user: ADMIN_USER,
@@ -490,7 +490,7 @@ export class PostgresDriver extends ServerDriverBase<Client> {
   public async useDatabase(name: string): Promise<void> {
     const dbName = normalizeDbName(name);
     if (this.database === dbName && this.session !== null) return;
-    const { Client } = loadPgModule();
+    const { Client } = await loadPgModuleAsync();
     const nextClient = new Client({
       ...this.clientOptions(dbName),
       user: ADMIN_USER,

@@ -16,7 +16,7 @@ Import data packs → Explore the schema → Open the editor → Start practicin
 
 Click **Data Hub** (sidebar · Import icon) to install official packs, or paste SQL / JSON directly.
 
-Official packs live at `https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/data`:
+Official packs live at `https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/data`:
 
 | Pack | File | What it gives you |
 |---|---|---|

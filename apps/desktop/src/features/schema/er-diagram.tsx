@@ -45,27 +45,94 @@ import {
   type TableNode,
 } from "./er-types";
 
+const LAYOUT_STORAGE_PREFIX = "logixzen.er.positions.";
+
+type SavedPositions = Record<string, { x: number; y: number }>;
+
+function loadSavedPositions(storageKey?: string): SavedPositions {
+  if (!storageKey || typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(`${LAYOUT_STORAGE_PREFIX}${storageKey}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: SavedPositions = {};
+    for (const [id, pos] of Object.entries(parsed as Record<string, unknown>)) {
+      if (
+        pos &&
+        typeof pos === "object" &&
+        typeof (pos as { x?: unknown }).x === "number" &&
+        typeof (pos as { y?: unknown }).y === "number" &&
+        Number.isFinite((pos as { x: number }).x) &&
+        Number.isFinite((pos as { y: number }).y)
+      ) {
+        out[id] = { x: (pos as { x: number }).x, y: (pos as { y: number }).y };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function savePositions(storageKey: string | undefined, nodes: TableNode[]): void {
+  if (!storageKey || typeof window === "undefined") return;
+  try {
+    const map: SavedPositions = {};
+    for (const node of nodes) {
+      map[node.id] = { x: Math.round(node.position.x), y: Math.round(node.position.y) };
+    }
+    window.localStorage.setItem(
+      `${LAYOUT_STORAGE_PREFIX}${storageKey}`,
+      JSON.stringify(map),
+    );
+  } catch {
+  }
+}
+
+function clearSavedPositions(storageKey?: string): void {
+  if (!storageKey || typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(`${LAYOUT_STORAGE_PREFIX}${storageKey}`);
+  } catch {
+  }
+}
+
+function applySavedPositions(nodes: TableNode[], storageKey?: string): TableNode[] {
+  const saved = loadSavedPositions(storageKey);
+  if (Object.keys(saved).length === 0) return nodes;
+  return nodes.map((node) => {
+    const pos = saved[node.id];
+    return pos ? { ...node, position: pos } : node;
+  });
+}
+
 interface ErDiagramProps {
   tables: TableInfo[];
   highlightTable?: string | null;
   onTableClick?: (table: string) => void;
+  onClearSelection?: () => void;
+  storageKey?: string;
 }
 
 export function ErDiagram({
   tables,
   highlightTable,
   onTableClick,
+  onClearSelection,
+  storageKey,
 }: ErDiagramProps): React.ReactElement {
   const graph = useMemo(() => buildGraph(tables), [tables]);
   const graphKey = useMemo(
     () =>
+      `${storageKey ?? ""}|` +
       tables
         .map(
           (table) =>
             `${table.name}(${table.columns.map((c) => c.name).join(",")})[${table.foreignKeys.map((k) => `${k.from}>${k.table}.${k.to}`).join(",")}]`,
         )
         .join("|"),
-    [tables],
+    [tables, storageKey],
   );
 
   if (tables.length === 0) {
@@ -92,6 +159,8 @@ export function ErDiagram({
         initialEdges={graph.edges}
         highlightTable={highlightTable ?? null}
         onTableClick={onTableClick}
+        onClearSelection={onClearSelection}
+        storageKey={storageKey}
       />
     </ReactFlowProvider>
   );
@@ -102,13 +171,21 @@ function ErCanvas({
   initialEdges,
   highlightTable,
   onTableClick,
+  onClearSelection,
+  storageKey,
 }: {
   initialNodes: TableNode[];
   initialEdges: RelationEdgeType[];
   highlightTable: string | null;
   onTableClick?: (table: string) => void;
+  onClearSelection?: () => void;
+  storageKey?: string;
 }): React.ReactElement {
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
+  const positionedInitial = useMemo(
+    () => applySavedPositions(initialNodes, storageKey),
+    [initialNodes, storageKey],
+  );
+  const [nodes, setNodes, onNodesChange] = useNodesState(positionedInitial);
   const [hovered, setHovered] = useState<string | null>(null);
   const [hoveredColumn, setHoveredColumn] = useState<HoveredColumnState | null>(
     null,
@@ -185,9 +262,10 @@ function ErCanvas({
   );
 
   const resetLayout = useCallback(() => {
+    clearSavedPositions(storageKey);
     setNodes(initialNodes);
     window.requestAnimationFrame(() => fit(220));
-  }, [initialNodes, setNodes, fit]);
+  }, [initialNodes, setNodes, fit, storageKey]);
 
   const hoverContextValue = useMemo<ErHoverContextValue>(
     () => ({
@@ -230,6 +308,28 @@ function ErCanvas({
     (_: React.MouseEvent, node: TableNode) => onTableClick?.(node.id),
     [onTableClick],
   );
+  const handleNodeDragStart = useCallback(() => {
+    setHovered(null);
+    setHoveredColumn(null);
+  }, []);
+  const handleNodeDragStop = useCallback(
+    (_event: unknown, draggedNode: TableNode) => {
+      setNodes((current) => {
+        const updated = current.map((n) =>
+          n.id === draggedNode.id ? { ...n, position: draggedNode.position } : n,
+        );
+        savePositions(storageKey, updated);
+        return updated;
+      });
+    },
+    [setNodes, storageKey],
+  );
+  const handlePaneClick = useCallback(() => {
+    setHovered(null);
+    setHoveredColumn(null);
+    setHoveredEdge(null);
+    onClearSelection?.();
+  }, [onClearSelection]);
   const handleInit = useCallback(() => fit(0), [fit]);
   const hasInferred = useMemo(
     () => initialEdges.some((edge) => edge.data?.inferred === true),
@@ -249,6 +349,9 @@ function ErCanvas({
             onEdgeMouseEnter={handleEdgeMouseEnter}
             onEdgeMouseLeave={handleEdgeMouseLeave}
             onNodeClick={handleNodeClick}
+            onNodeDragStart={handleNodeDragStart}
+            onNodeDragStop={handleNodeDragStop}
+            onPaneClick={handlePaneClick}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             fitView

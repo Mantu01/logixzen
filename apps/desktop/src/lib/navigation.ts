@@ -46,15 +46,15 @@ export function getSubjectNavGroups(subjectId: SubjectId): NavGroup[] {
   if (subject.features.engines) {
     subjectItems.push({ href: "/engines", activeMatch: "/engines", label: "Engines", icon: Server });
   }
-  if (subject.features.dataHub) {
-    subjectItems.push({ href: "/import", activeMatch: "/import", label: "Data Hub", icon: Import });
-  }
 
   const learnItems: NavItem[] = [
     { href: `/learn?workspace=${subject.id}`, activeMatch: "/learn", label: "Practice", icon: GraduationCap },
     { href: `/notes?workspace=${subject.id}`, activeMatch: "/notes", label: "Notes", icon: BookOpen },
     { href: "/progress", activeMatch: "/progress", label: "Progress", icon: BarChart3 },
   ];
+  if (subject.features.dataHub) {
+    learnItems.push({ href: "/import", activeMatch: "/import", label: "Data Hub", icon: Import });
+  }
 
   const groups: NavGroup[] = [];
   if (subjectItems.length > 0) {

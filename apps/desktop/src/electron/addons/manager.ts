@@ -284,6 +284,7 @@ export class AddonManager {
     string,
     { manifest: AddonManifest; dir: string; record: AddonRecord }
   >();
+  private readonly pendingDrivers = new Map<string, Promise<void>>();
   private readonly ipcHandlers = new Map<
     string,
     Map<string, (payload: unknown) => Promise<unknown> | unknown>
@@ -365,24 +366,6 @@ export class AddonManager {
         await this.activateFromDisk(record);
       } catch (error) {
         this.recordActivationFailure(record.id, error);
-      }
-    }
-  }
-
-  public async activateDeferredDrivers(): Promise<void> {
-    const pending = Array.from(this.deferredDrivers.values());
-    for (const item of pending) {
-      if (!this.deferredDrivers.has(item.record.id)) continue;
-      if (this.loaded.has(item.record.id)) {
-        this.deferredDrivers.delete(item.record.id);
-        continue;
-      }
-      try {
-        await this.verifyAndActivateAsync(item.manifest, item.dir);
-        this.deferredDrivers.delete(item.record.id);
-      } catch (error) {
-        this.deferredDrivers.delete(item.record.id);
-        this.recordActivationFailure(item.record.id, error);
       }
     }
   }
@@ -621,6 +604,74 @@ export class AddonManager {
     return loadAddonsState().addons.some((item) => item.id === id);
   }
 
+  public getAddonPath(id: string): string {
+    if (!ADDON_ID_RE.test(id)) {
+      throw new Error(`Invalid add-on identifier "${id}".`);
+    }
+    const loaded = this.loaded.get(id);
+    if (loaded !== undefined) {
+      return loaded.dir;
+    }
+    const record = loadAddonsState().addons.find((item) => item.id === id);
+    if (record !== undefined) {
+      return versionDir(id, record.version);
+    }
+    return addonDir(id);
+  }
+
+  private extractDriverExports<T>(
+    driverAddonId: string,
+    entry: LoadedAddon | undefined,
+  ): T {
+    if (entry === undefined) {
+      throw new Error(
+        `Driver add-on "${driverAddonId}" is not installed or active. Re-install this engine from Engines to install the required driver pack.`,
+      );
+    }
+    if (entry.manifest.kind !== "driver" || entry.manifest.main === undefined) {
+      throw new Error(
+        `Add-on "${driverAddonId}" is not a valid database driver pack.`,
+      );
+    }
+    if (entry.module.exports !== undefined) {
+      return entry.module.exports as T;
+    }
+    return entry.module as T;
+  }
+
+  public async ensureDriverModule<T>(driverAddonId: string): Promise<T> {
+    const cached = this.loaded.get(driverAddonId);
+    if (cached !== undefined) {
+      return this.extractDriverExports<T>(driverAddonId, cached);
+    }
+
+    let pending = this.pendingDrivers.get(driverAddonId);
+    if (pending === undefined) {
+      const deferred = this.deferredDrivers.get(driverAddonId);
+      if (deferred !== undefined) {
+        pending = (async () => {
+          try {
+            await this.verifyAndActivateAsync(deferred.manifest, deferred.dir);
+            this.deferredDrivers.delete(driverAddonId);
+          } catch (error) {
+            this.deferredDrivers.delete(driverAddonId);
+            this.recordActivationFailure(driverAddonId, error);
+            throw error;
+          } finally {
+            this.pendingDrivers.delete(driverAddonId);
+          }
+        })();
+        this.pendingDrivers.set(driverAddonId, pending);
+      }
+    }
+
+    if (pending !== undefined) {
+      await pending;
+    }
+
+    return this.extractDriverExports<T>(driverAddonId, this.loaded.get(driverAddonId));
+  }
+
   public resolveDriverModule<T>(driverAddonId: string): T {
     let entry = this.loaded.get(driverAddonId);
     if (entry === undefined) {
@@ -650,20 +701,7 @@ export class AddonManager {
         }
       }
     }
-    if (entry === undefined) {
-      throw new Error(
-        `Driver add-on "${driverAddonId}" is not installed or active. Re-install this engine from Engines to install the required driver pack.`,
-      );
-    }
-    if (entry.manifest.kind !== "driver" || entry.manifest.main === undefined) {
-      throw new Error(
-        `Add-on "${driverAddonId}" is not a valid database driver pack.`,
-      );
-    }
-    if (entry.module.exports !== undefined) {
-      return entry.module.exports as T;
-    }
-    return entry.module as T;
+    return this.extractDriverExports<T>(driverAddonId, entry);
   }
 
   public installFromFile(filePath: string): Promise<AddonInstallResult> {

@@ -337,11 +337,13 @@ export async function mutateInstallState(
   return withInstallLock(async () => {
     const loaded = await loadInstallState();
     if (loaded.readOnly) return loaded;
-    const draft = structuredClone(loaded.state);
-    const next = change(draft) ?? draft;
-    const finalized: InstallState = { ...next, schemaVersion: SCHEMA_VERSION };
-    persist(finalized);
-    const updated: InstallStateLoad = { ...loaded, state: finalized };
+      const draft = structuredClone(loaded.state);
+      const next = change(draft) ?? draft;
+      const finalized: InstallState = { ...next, schemaVersion: SCHEMA_VERSION };
+      if (JSON.stringify(loaded.state) !== JSON.stringify(finalized)) {
+        persist(finalized);
+      }
+      const updated: InstallStateLoad = { ...loaded, state: finalized };
     cachedStatePath = stateFile();
     cachedStateLoad = updated;
     return updated;

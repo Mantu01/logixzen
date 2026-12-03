@@ -5,7 +5,6 @@ interface AssistantNoteSnapshot {
   id: string;
   title: string;
   category: string;
-  tags: string[];
   content: string;
 }
 
@@ -19,7 +18,6 @@ interface AssistantQuestionSnapshot {
   datasetId: string;
   hints: string[];
   points: number;
-  tags?: string[];
   starterSql?: string;
   explanation?: string;
 }
@@ -55,6 +53,11 @@ export interface AssistantPageContext {
   selectedModelId?: string;
   getSchemaSummary: () => TableInfo[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
+  sampleTableRows?: (
+    table: string,
+    limit: number,
+  ) => Promise<{ columns: string[]; rows: Record<string, unknown>[] }>;
+  listNotes?: () => AssistantNoteSnapshot[];
   editor?: {
     fileName: string;
     sql: string;

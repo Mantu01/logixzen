@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_SYSTEM_PROMPT,
+  LEGACY_SYSTEM_PROMPT,
+  PREVIOUS_DEFAULT_SYSTEM_PROMPT,
   isLocalEndpoint as isLocalBaseUrl,
 } from "@logixzen/ai-addon/shared/types";
 import { nativeStorage } from "@/lib/native-storage";
@@ -128,9 +130,13 @@ function parseConfig(raw: string): DesktopAiConfig {
   }
   if (!parsed || typeof parsed !== "object") return EMPTY_CONFIG;
   const source = parsed as Record<string, unknown>;
+  const rawPrompt =
+    typeof source.systemPrompt === "string" ? source.systemPrompt.trim() : "";
   const systemPrompt =
-    typeof source.systemPrompt === "string" && source.systemPrompt.trim().length > 0
-      ? source.systemPrompt.trim()
+    rawPrompt.length > 0 &&
+    rawPrompt !== LEGACY_SYSTEM_PROMPT &&
+    rawPrompt !== PREVIOUS_DEFAULT_SYSTEM_PROMPT
+      ? rawPrompt
       : DEFAULT_SYSTEM_PROMPT;
 
   const seenProviderIds = new Set<string>();

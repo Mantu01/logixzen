@@ -41,7 +41,7 @@ import { useSqlStore } from "@/sql/useSqlStore";
 import { dialectLabel } from "@/shared/dialect-sql";
 import { cn } from "@logixzen/ui/lib/utils";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/categories";
-import type { Question, Topic } from "@logixzen/shared/content";
+import type { Question, Topic } from "@/lib/packs/types";
 
 const TYPE_LABELS: Record<Question["type"], string> = {
   query: "SQL",
@@ -108,8 +108,7 @@ export function QuestionListContent({
       if (term === "") return true;
       return (
         question.title.toLowerCase().includes(term) ||
-        question.description.toLowerCase().includes(term) ||
-        question.tags.some((tag) => tag.toLowerCase().includes(term))
+        question.description.toLowerCase().includes(term)
       );
     });
   }, [topicQuestions, search, difficulty, statusFilter, solved]);
@@ -149,7 +148,7 @@ export function QuestionListContent({
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search questions or tags"
+              placeholder="Search questions"
               aria-label="Search questions"
               className="h-8 w-full pl-8"
             />
@@ -269,9 +268,6 @@ function QuestionRow({
           <span className="block truncate text-[13px] font-medium text-foreground">
             {question.title}
           </span>
-          <span className="block truncate text-[10.5px] text-muted-dim">
-            {question.tags.join(" · ")}
-          </span>
         </span>
         <span className="hidden shrink-0 border border-border bg-surface-alt px-1.5 py-px font-mono text-[9px] uppercase tracking-wider text-muted-dim sm:inline">
           {TYPE_LABELS[question.type]}
@@ -328,7 +324,6 @@ function NewQuestionDialog({
   const [pointsText, setPointsText] = useState("10");
   const [datasetId, setDatasetId] = useState("");
   const [solutionSql, setSolutionSql] = useState("");
-  const [tagsInput, setTagsInput] = useState("sql");
 
   const resolvedDatasetId =
     datasetId && databases.some((db) => db.id === datasetId)
@@ -344,10 +339,6 @@ function NewQuestionDialog({
       Number.isFinite(parsedPoints) && parsedPoints > 0
         ? Math.round(parsedPoints)
         : 10;
-    const tags = tagsInput
-      .split(/[,·]+/)
-      .map((item) => item.trim())
-      .filter((item) => item.length > 0);
 
     const question: Question = {
       id,
@@ -358,25 +349,15 @@ function NewQuestionDialog({
       description: description.trim(),
       datasetId: resolvedDatasetId,
       points,
-      tags: tags.length > 0 ? tags : ["sql"],
       hints: ["Inspect the table structure in Schema to plan your query."],
       explanation: "",
       solutionSql: solutionSql.trim(),
       validation: {
-        mode: "result-match",
         columnNamesMatter: false,
-        columnOrderMatters: false,
-        orderMatters: true,
+        orderMatters: false,
         floatTolerance: 0.001,
         caseSensitiveStrings: false,
       },
-      testCases: [
-        {
-          id: `${id}-tc-1`,
-          expected: { type: "fromSolution" },
-          hidden: false,
-        },
-      ],
     };
 
     onAdd(question);
@@ -495,18 +476,6 @@ function NewQuestionDialog({
               placeholder="SELECT * FROM students WHERE status = 'Active';"
               rows={3}
               className="font-mono text-[11.5px]"
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="nq-tags" className="section-label">
-              Tags (comma-separated)
-            </Label>
-            <Input
-              id="nq-tags"
-              value={tagsInput}
-              onChange={(e) => setTagsInput(e.target.value)}
-              placeholder="sql, select, filter"
-              className="h-8"
             />
           </div>
         </div>

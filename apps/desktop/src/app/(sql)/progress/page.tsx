@@ -356,15 +356,14 @@ function buildMonthlyCalendar(activity: Map<string, number>): {
     const year = monthStart.getFullYear();
     const month = monthStart.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const startWeekday = monthStart.getDay();
-    const columnsCount = Math.ceil((startWeekday + daysInMonth) / 7);
+    const columnsCount = Math.ceil(daysInMonth / 7);
     const columns: Array<Array<HeatmapCell | null>> = [];
 
     for (let col = 0; col < columnsCount; col += 1) {
       const column: Array<HeatmapCell | null> = [];
       for (let row = 0; row < 7; row += 1) {
-        const dayNumber = col * 7 + row - startWeekday + 1;
-        if (dayNumber < 1 || dayNumber > daysInMonth) {
+        const dayNumber = col * 7 + row + 1;
+        if (dayNumber > daysInMonth) {
           column.push(null);
           continue;
         }

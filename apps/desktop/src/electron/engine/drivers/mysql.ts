@@ -25,6 +25,7 @@ import {
   buildTableInfos,
   emptyResult,
   loadDriverModule,
+  loadDriverModuleAsync,
   normalizeDbName,
   pushGrouped,
   readRuntimePort,
@@ -75,6 +76,10 @@ interface MysqlModule {
 
 function loadMysqlModule(): MysqlModule {
   return loadDriverModule<MysqlModule>("com.logixzen.driver-mysql");
+}
+
+function loadMysqlModuleAsync(): Promise<MysqlModule> {
+  return loadDriverModuleAsync<MysqlModule>("com.logixzen.driver-mysql");
 }
 
 export class MysqlDriver extends ServerDriverBase<Connection> {
@@ -274,6 +279,7 @@ export class MysqlDriver extends ServerDriverBase<Connection> {
   public async connect(): Promise<void> {
     await this.initialize();
     await this.start();
+    await loadMysqlModuleAsync();
 
     this.admin = await this.connectAsRoot(this.rootPassword);
     this.session = null;

@@ -1,8 +1,14 @@
 "use client";
 
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { Check, Download, Loader2, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
 import { DEFAULT_SYSTEM_PROMPT, createAiId, isLocalBaseUrl } from "@/lib/addons/ai-models";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@logixzen/ui/components/ui/accordion";
 import { Badge } from "@logixzen/ui/components/ui/badge";
 import { Button } from "@logixzen/ui/components/ui/button";
 import {
@@ -57,6 +63,10 @@ export function AiAssistantSettings(): ReactElement {
     saveSystemPrompt,
   } = useAiProviderSettings();
 
+  const [expandedProviders, setExpandedProviders] = useState<string[] | null>(null);
+  const openProviders =
+    expandedProviders ?? (providers[0] ? [providers[0].id] : []);
+
   return (
     <div className="flex flex-col gap-4">
       {!addonReady ? (
@@ -110,30 +120,45 @@ export function AiAssistantSettings(): ReactElement {
               No AI providers yet. Add a provider, Base URL, API key, and model ID to start.
             </div>
           ) : (
-            <div className="flex flex-col gap-3">
+            <Accordion
+              type="multiple"
+              value={openProviders}
+              onValueChange={setExpandedProviders}
+              className="flex flex-col gap-2"
+            >
               {providers.map((provider) => {
                 const local = isLocalBaseUrl(provider.baseUrl);
                 return (
-                  <div key={provider.id} className="flex flex-col border border-border bg-surface">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-alt/50 px-3.5 py-2.5">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-[12.5px] font-semibold text-foreground">
-                            {provider.name}
-                          </span>
-                          <Badge
-                            variant={provider.hasKey || local ? "secondary" : "outline"}
-                            className="font-mono text-[10px]"
-                          >
-                            {provider.hasKey ? "Key saved" : local ? "Local" : "No key"}
-                          </Badge>
+                  <AccordionItem
+                    key={provider.id}
+                    value={provider.id}
+                    className="border border-border bg-surface last:border-b"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-alt/50 pr-3">
+                      <AccordionTrigger className="min-w-0 flex-1 px-3.5 py-2.5 hover:no-underline">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-[12.5px] font-semibold text-foreground">
+                              {provider.name}
+                            </span>
+                            <Badge
+                              variant={provider.hasKey || local ? "secondary" : "outline"}
+                              className="font-mono text-[10px]"
+                            >
+                              {provider.hasKey ? "Key saved" : local ? "Local" : "No key"}
+                            </Badge>
+                            <span className="numeric font-mono text-[10px] text-muted-dim">
+                              {provider.models.length}{" "}
+                              {provider.models.length === 1 ? "model" : "models"}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[11px] text-muted">
+                            {provider.baseUrl}
+                          </p>
                         </div>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-muted">
-                          {provider.baseUrl}
-                        </p>
-                      </div>
+                      </AccordionTrigger>
 
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5 py-2">
                         <Button
                           type="button"
                           variant="outline"
@@ -142,6 +167,12 @@ export function AiAssistantSettings(): ReactElement {
                           onClick={() => {
                             setFeedback(null);
                             setProviderDraft(null);
+                            setExpandedProviders((prev) => {
+                              const base = prev ?? [];
+                              return base.includes(provider.id)
+                                ? base
+                                : [...base, provider.id];
+                            });
                             setModelDraft({
                               providerId: provider.id,
                               id: createAiId("model"),
@@ -182,112 +213,114 @@ export function AiAssistantSettings(): ReactElement {
                       </div>
                     </div>
 
-                    {provider.models.length === 0 ? (
-                      <div className="px-3.5 py-3 text-[11.5px] text-muted">
-                        No models under this provider yet.
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-border">
-                        {provider.models.map((entry) => {
-                          const isDefault = entry.id === config.defaultModelId;
-                          return (
-                            <div
-                              key={entry.id}
-                              className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="truncate text-[12px] font-medium text-foreground">
-                                    {entry.name}
-                                  </span>
-                                  {isDefault ? (
-                                    <Badge variant="default" className="font-mono text-[10px]">
-                                      Default
-                                    </Badge>
-                                  ) : null}
+                    <AccordionContent className="border-t border-border pb-0">
+                      {provider.models.length === 0 ? (
+                        <div className="px-3.5 py-3 text-[11.5px] text-muted">
+                          No models under this provider yet.
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-border">
+                          {provider.models.map((entry) => {
+                            const isDefault = entry.id === config.defaultModelId;
+                            return (
+                              <div
+                                key={entry.id}
+                                className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="truncate text-[12px] font-medium text-foreground">
+                                      {entry.name}
+                                    </span>
+                                    {isDefault ? (
+                                      <Badge variant="default" className="font-mono text-[10px]">
+                                        Default
+                                      </Badge>
+                                    ) : null}
+                                  </div>
+                                  <p className="truncate font-mono text-[10.5px] text-muted">
+                                    {entry.model}
+                                  </p>
                                 </div>
-                                <p className="truncate font-mono text-[10.5px] text-muted">
-                                  {entry.model}
-                                </p>
-                              </div>
 
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {!isDefault ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {!isDefault ? (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="xs"
+                                      disabled={busy}
+                                      onClick={() => void setDefaultModel(entry)}
+                                    >
+                                      <Star data-icon="inline-start" />
+                                      Default
+                                    </Button>
+                                  ) : null}
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="xs"
+                                    disabled={busy || testingId !== null}
+                                    onClick={() => void testModel(provider, entry)}
+                                  >
+                                    {testingId === entry.id ? (
+                                      <Loader2 data-icon="inline-start" className="animate-spin" />
+                                    ) : null}
+                                    {testingId === entry.id ? "Testing" : "Test"}
+                                  </Button>
                                   <Button
                                     type="button"
                                     variant="outline"
                                     size="xs"
                                     disabled={busy}
-                                    onClick={() => void setDefaultModel(entry)}
+                                    onClick={() => {
+                                      setFeedback(null);
+                                      setProviderDraft(null);
+                                      setModelDraft({
+                                        providerId: provider.id,
+                                        id: entry.id,
+                                        name: entry.name,
+                                        model: entry.model,
+                                        setAsDefault: isDefault,
+                                        isNew: false,
+                                      });
+                                    }}
                                   >
-                                    <Star data-icon="inline-start" />
-                                    Default
+                                    Edit
                                   </Button>
-                                ) : null}
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="xs"
-                                  disabled={busy || testingId !== null}
-                                  onClick={() => void testModel(provider, entry)}
-                                >
-                                  {testingId === entry.id ? (
-                                    <Loader2 data-icon="inline-start" className="animate-spin" />
-                                  ) : null}
-                                  {testingId === entry.id ? "Testing" : "Test"}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="xs"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    setFeedback(null);
-                                    setProviderDraft(null);
-                                    setModelDraft({
-                                      providerId: provider.id,
-                                      id: entry.id,
-                                      name: entry.name,
-                                      model: entry.model,
-                                      setAsDefault: isDefault,
-                                      isNew: false,
-                                    });
-                                  }}
-                                >
-                                  Edit
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  disabled={busy}
-                                  aria-label={`Remove model ${entry.name}`}
-                                  className="text-muted hover:text-destructive"
-                                  onClick={() => void removeModel(provider, entry)}
-                                >
-                                  <Trash2 />
-                                </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    disabled={busy}
+                                    aria-label={`Remove model ${entry.name}`}
+                                    className="text-muted hover:text-destructive"
+                                    onClick={() => void removeModel(provider, entry)}
+                                  >
+                                    <Trash2 />
+                                  </Button>
+                                </div>
                               </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                            );
+                          })}
+                        </div>
+                      )}
 
-                    {modelDraft && modelDraft.providerId === provider.id ? (
-                      <ModelDraftForm
-                        draft={modelDraft}
-                        providerName={provider.name}
-                        busy={busy}
-                        onChange={setModelDraft}
-                        onCancel={() => setModelDraft(null)}
-                        onSubmit={(e) => void saveModelDraft(e)}
-                      />
-                    ) : null}
-                  </div>
+                      {modelDraft && modelDraft.providerId === provider.id ? (
+                        <ModelDraftForm
+                          draft={modelDraft}
+                          providerName={provider.name}
+                          busy={busy}
+                          onChange={setModelDraft}
+                          onCancel={() => setModelDraft(null)}
+                          onSubmit={(e) => void saveModelDraft(e)}
+                        />
+                      ) : null}
+                    </AccordionContent>
+                  </AccordionItem>
                 );
               })}
-            </div>
+            </Accordion>
           )}
 
           {providerDraft ? (
@@ -307,24 +340,29 @@ export function AiAssistantSettings(): ReactElement {
 
       <Card>
         <CardHeader className="border-b border-border">
-          <CardTitle>System prompt</CardTitle>
+          <CardTitle>Assistant Persona &amp; Style</CardTitle>
           <CardDescription>
-            Customize the instructions sent to the assistant on every turn. Prefilled with the
-            default workbench prompt.
+            Define how the assistant should structure replies (such as asking for concise SQL,
+            comparison tables, or step-by-step coaching hints). Workbench tools, active SQL
+            dialect rules, and read-only safety constraints apply automatically.
           </CardDescription>
         </CardHeader>
 
         <CardContent className="flex flex-col gap-3">
           <Field>
-            <FieldLabel htmlFor="ai-system-prompt">Prompt instructions</FieldLabel>
+            <FieldLabel htmlFor="ai-system-prompt">Persona &amp; output instructions</FieldLabel>
             <Textarea
               id="ai-system-prompt"
-              rows={5}
+              rows={9}
               value={promptText}
               placeholder={DEFAULT_SYSTEM_PROMPT}
               onChange={(event) => setPromptDraft(event.target.value)}
-              className="min-h-28 bg-surface font-mono text-[12px] leading-relaxed"
+              className="min-h-44 bg-surface font-mono text-[11.5px] leading-relaxed"
             />
+            <p className="mt-1 text-[11px] text-muted-dim">
+              Example prompts you can type in chat matching these rules: &ldquo;just SQL&rdquo;,
+              &ldquo;compare INNER vs LEFT JOIN in a table&rdquo;, or &ldquo;give me a hint first&rdquo;.
+            </p>
           </Field>
 
           <div className="flex flex-wrap items-center justify-between gap-2">

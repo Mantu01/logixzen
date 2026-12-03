@@ -28,6 +28,11 @@ export function loadDriverModule<T>(addonId: string): T {
     .load();
 }
 
+export async function loadDriverModuleAsync<T>(addonId: string): Promise<T> {
+  const entry = await addonManager.ensureDriverModule<{ load: () => T }>(addonId);
+  return entry.load();
+}
+
 export async function pushStatementResult(
   results: SqlResult[],
   started: number,
