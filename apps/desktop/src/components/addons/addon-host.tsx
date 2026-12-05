@@ -6,7 +6,7 @@ import * as JsxRuntime from "react/jsx-runtime";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Textarea } from "@logixzen/ui/components/ui/textarea";
 import { Markdown } from "@/components/markdown";
-import type { AddonHostGlobal, AddonInfo } from "@/shared/addons";
+import type { AddonEvent, AddonHostGlobal, AddonInfo } from "@/shared/addons";
 import {
   registerAddonSlots,
   setInstalledAddonsSnapshot,
@@ -19,8 +19,27 @@ declare global {
   }
 }
 
+const eventListeners = new Map<string, Set<(payload: unknown) => void>>();
+
+function ensureEventSubscription(): void {
+  const api = typeof window !== "undefined" ? window.logixzen?.addons : undefined;
+  if (!api?.onEvent) return;
+  const g = window as unknown as { __LOGIXZEN_ADDON_EVENT_SUB__?: () => void };
+  if (g.__LOGIXZEN_ADDON_EVENT_SUB__) return;
+  g.__LOGIXZEN_ADDON_EVENT_SUB__ = api.onEvent((event: AddonEvent) => {
+    const set = eventListeners.get(`${event.id}:${event.channel}`);
+    if (!set) return;
+    for (const cb of Array.from(set)) {
+      try {
+        cb(event.payload);
+      } catch {}
+    }
+  });
+}
+
 function ensureHostGlobal(): void {
   if (typeof window === "undefined") return;
+  ensureEventSubscription();
   if (window.__LOGIXZEN_ADDON_HOST__ !== undefined) return;
 
   window.__LOGIXZEN_ADDON_HOST__ = {
@@ -33,6 +52,22 @@ function ensureHostGlobal(): void {
         return Promise.reject(new Error("Desktop add-on bridge unavailable."));
       }
       return window.logixzen.addons.invoke(id, channel, payload);
+    },
+    onEvent: (id, channel, callback) => {
+      ensureEventSubscription();
+      const key = `${id}:${channel}`;
+      let set = eventListeners.get(key);
+      if (!set) {
+        set = new Set();
+        eventListeners.set(key, set);
+      }
+      set.add(callback);
+      return () => {
+        set?.delete(callback);
+        if (set && set.size === 0) {
+          eventListeners.delete(key);
+        }
+      };
     },
     register: (id, reactVersion, registrations) => {
       if (reactVersion !== React.version) {

@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -13,7 +12,6 @@ import {
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { TopicRow } from "@logixzen/ui/components/topic-row";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { useWorkspaceParamSync } from "@/hooks/use-workspace-param-sync";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
 import {
@@ -27,9 +25,7 @@ import { useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { cn } from "@logixzen/ui/lib/utils";
 
-function LearnContent(): React.ReactElement {
-  const searchParams = useSearchParams();
-  const workspaceParam = searchParams.get("workspace");
+export default function LearnPage(): React.ReactElement {
   const allQuestions = usePackStore((state) => state.questions);
   const topicsMeta = usePackStore((state) => state.topics);
   const workspaces = usePackStore((state) => state.workspaces);
@@ -40,8 +36,6 @@ function LearnContent(): React.ReactElement {
   const solved = useProgressStore((state) => state.solvedQuestions);
   const lastPosition = useProgressStore((state) => state.lastPosition);
   const activeDialect = useSqlStore((state) => state.activeDialect);
-
-  useWorkspaceParamSync(workspaceParam);
 
   const activeWorkspace = useMemo(
     () =>
@@ -274,13 +268,5 @@ function LearnContent(): React.ReactElement {
         </div>
       </div>
     </PageShell>
-  );
-}
-
-export default function LearnPage(): React.ReactElement {
-  return (
-    <Suspense fallback={<LoadingSpinner />}>
-      <LearnContent />
-    </Suspense>
   );
 }

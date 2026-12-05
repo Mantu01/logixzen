@@ -32,6 +32,20 @@ export interface AssistantNoteEntry {
   content: string;
 }
 
+export interface AssistantModelOption {
+  id: string;
+  name: string;
+  providerName?: string;
+  isDefault?: boolean;
+}
+
+export interface AssistantReadQueryResult {
+  columns: string[];
+  rows: Record<string, unknown>[];
+  rowCount: number;
+  executionTimeMs: number;
+}
+
 export interface AssistantPageContext {
   page: "editor" | "schema" | "practice" | "notes";
   open: boolean;
@@ -40,12 +54,18 @@ export interface AssistantPageContext {
   engineName: string;
   databaseName: string | null;
   selectedModelId?: string;
+  models?: AssistantModelOption[];
+  onSelectModel?: (modelId: string) => void;
+  onOpenSettings?: () => void;
+  applySql?: (sql: string, mode?: "replace" | "insert" | "new-tab") => void;
+  runSqlInWorkspace?: (sql: string) => void;
   getSchemaSummary: () => TableSnapshot[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
   sampleTableRows?: (
     table: string,
     limit: number,
   ) => Promise<{ columns: string[]; rows: Record<string, unknown>[] }>;
+  runReadQuery?: (sql: string) => Promise<AssistantReadQueryResult>;
   listNotes?: () => AssistantNoteEntry[];
   editor?: {
     fileName: string;
@@ -80,65 +100,85 @@ export interface AssistantPageContext {
   };
 }
 
-const MAX_SQL_BYTES = 3072;
-const MAX_ERROR_BYTES = 768;
-const MAX_NOTE_BYTES = 4096;
-const MAX_CELL_CHARS = 120;
-const MAX_TOOL_ITERATIONS = 4;
-
-function clipText(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  return `${text.slice(0, maxChars)}\n[truncated]`;
+export interface AgentToolStep {
+  id: string;
+  name: string;
+  label: string;
+  output: string;
+  status: "running" | "done" | "error";
 }
 
-function compactCell(value: unknown): unknown {
-  if (typeof value === "string" && value.length > MAX_CELL_CHARS) {
-    return `${value.slice(0, MAX_CELL_CHARS)}…`;
-  }
-  return value;
+export interface AgentTurnSessionResult {
+  status: "completed" | "aborted";
+  text: string;
+  thinking: string;
+  thinkingSignature?: string;
+  toolSteps: AgentToolStep[];
+  messages: AgentMessage[];
 }
 
 const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
   {
     name: "get_active_context",
-    description: "Read active editor SQL/error, practice question/attempt, schema selection, or active note.",
+    description: "Read full active editor SQL/error, practice problem/attempt, schema selection, or active note.",
     parameters: { type: "object", properties: {} },
   },
   {
     name: "list_tables",
-    description: "List active DB tables as name(colCount).",
+    description: "List active database tables and their column counts.",
     parameters: { type: "object", properties: {} },
   },
   {
     name: "describe_tables",
-    description: "Read column types, PKs, and FKs for specified tables.",
+    description: "Read full column types, primary keys, and foreign keys for specified tables or all tables.",
     parameters: {
       type: "object",
       properties: {
         names: {
           type: "array",
-          description: "Table names",
+          description: "Optional table names (omit to describe all tables)",
           items: { type: "string" },
         },
       },
-      required: ["names"],
     },
   },
   {
     name: "sample_rows",
-    description: "Read up to 5 sample rows from a single table (read-only).",
+    description: "Read sample rows from a table (read-only).",
     parameters: {
       type: "object",
       properties: {
         table: { type: "string", description: "Exact table name" },
-        limit: { type: "number", description: "Rows 1-5 (default 3)" },
+        limit: { type: "number", description: "Row count (default 10)" },
       },
       required: ["table"],
     },
   },
   {
+    name: "run_read_query",
+    description: "Run a read-only SELECT, WITH, PRAGMA, SHOW, or EXPLAIN SQL query against the active database.",
+    parameters: {
+      type: "object",
+      properties: {
+        sql: { type: "string", description: "Read-only SQL query to run" },
+      },
+      required: ["sql"],
+    },
+  },
+  {
+    name: "explain_query",
+    description: "Inspect the query execution plan for a read-only SQL query in the active dialect.",
+    parameters: {
+      type: "object",
+      properties: {
+        sql: { type: "string", description: "SQL statement to explain" },
+      },
+      required: ["sql"],
+    },
+  },
+  {
     name: "search_notes",
-    description: "Search notes by keyword/category, or read one full note by noteId.",
+    description: "Search notes by keyword/category, or read full note content by noteId.",
     parameters: {
       type: "object",
       properties: {
@@ -150,16 +190,16 @@ const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
   },
   {
     name: "get_active_note",
-    description: "Read active note content on Notes page.",
+    description: "Read full active note content on Notes page.",
     parameters: { type: "object", properties: {} },
   },
   {
     name: "get_recent_queries",
-    description: "Read up to 5 recent SQL queries from Editor.",
+    description: "Read recent SQL queries from Editor.",
     parameters: {
       type: "object",
       properties: {
-        limit: { type: "number", description: "Count 1-5" },
+        limit: { type: "number", description: "Optional maximum number of recent queries" },
       },
     },
   },
@@ -179,7 +219,7 @@ function compactContextHeader(context: AssistantPageContext): string {
   ].join(" ");
 }
 
-function encodeCompactTable(table: TableSnapshot): string {
+function encodeTable(table: TableSnapshot): string {
   const fkMap = new Map<string, string>();
   for (const fk of table.foreignKeys) {
     fkMap.set(fk.from, `${fk.table}.${fk.to}`);
@@ -195,11 +235,18 @@ function encodeCompactTable(table: TableSnapshot): string {
   return `${table.name}: ${cols}`;
 }
 
+function formatExplainSql(sql: string, dialect: AssistantPageContext["dialect"]): string {
+  const cleaned = sql.trim().replace(/;+\s*$/, "");
+  if (dialect === "sqlite") return `EXPLAIN QUERY PLAN ${cleaned}`;
+  if (dialect === "postgres" || dialect === "mysql") return `EXPLAIN ${cleaned}`;
+  return cleaned;
+}
+
 export async function executeClientTool(
   name: string,
   rawArgsJson: string,
   context: AssistantPageContext,
-): Promise<{ summaryLabel: string; output: string }> {
+): Promise<{ summaryLabel: string; output: string; ok: boolean }> {
   let args: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(rawArgsJson || "{}");
@@ -212,20 +259,19 @@ export async function executeClientTool(
     case "get_active_context": {
       if (context.page === "editor" && context.editor !== undefined) {
         return {
+          ok: true,
           summaryLabel: `read editor(${context.editor.fileName})`,
           output: JSON.stringify({
             page: "editor",
             fileName: context.editor.fileName,
-            sql: clipText(context.editor.sql, MAX_SQL_BYTES),
-            lastError:
-              context.editor.lastError !== null
-                ? clipText(context.editor.lastError, MAX_ERROR_BYTES)
-                : null,
+            sql: context.editor.sql,
+            lastError: context.editor.lastError,
           }),
         };
       }
       if (context.page === "schema" && context.schema !== undefined) {
         return {
+          ok: true,
           summaryLabel: "read schema view",
           output: JSON.stringify({
             page: "schema",
@@ -237,19 +283,17 @@ export async function executeClientTool(
       if (context.page === "practice" && context.practice !== undefined) {
         const q = context.practice.question;
         return {
+          ok: true,
           summaryLabel: "read practice problem",
           output: JSON.stringify({
             page: "practice",
             title: q.title,
             type: q.type,
             difficulty: q.difficulty,
-            description: clipText(q.description, MAX_SQL_BYTES),
+            description: q.description,
             datasetId: q.datasetId,
-            answer: clipText(context.practice.answer, MAX_SQL_BYTES),
-            errorMessage:
-              context.practice.errorMessage !== null
-                ? clipText(context.practice.errorMessage, MAX_ERROR_BYTES)
-                : null,
+            answer: context.practice.answer,
+            errorMessage: context.practice.errorMessage,
             hintsRevealed: context.practice.hintsRevealed,
             totalHints: q.hints.length,
             attemptCount: context.practice.attemptCount,
@@ -259,6 +303,7 @@ export async function executeClientTool(
       if (context.page === "notes" && context.notes !== undefined) {
         const note = context.notes.note;
         return {
+          ok: true,
           summaryLabel: "read active note",
           output: JSON.stringify({
             page: "notes",
@@ -269,17 +314,23 @@ export async function executeClientTool(
                     id: note.id,
                     title: note.title,
                     category: note.category,
+                    content: note.content,
                   }
                 : null,
           }),
         };
       }
-      return { summaryLabel: "read context", output: JSON.stringify({ page: context.page }) };
+      return {
+        ok: true,
+        summaryLabel: "read context",
+        output: JSON.stringify({ page: context.page }),
+      };
     }
 
     case "list_tables": {
       const tables = context.getSchemaSummary();
       return {
+        ok: true,
         summaryLabel: `list_tables(${tables.length})`,
         output: JSON.stringify(tables.map((t) => `${t.name}(${t.columns.length})`)),
       };
@@ -294,52 +345,138 @@ export async function executeClientTool(
       const matched =
         wanted.size > 0
           ? all.filter((t) => wanted.has(t.name.toLowerCase()))
-          : all.slice(0, 6);
-      const capped = matched.slice(0, 12);
+          : all;
       return {
-        summaryLabel: `describe_tables(${capped.length})`,
-        output: capped.map(encodeCompactTable).join("\n") || "No matching tables found.",
+        ok: true,
+        summaryLabel: `describe_tables(${matched.length})`,
+        output: matched.map(encodeTable).join("\n") || "No matching tables found.",
       };
     }
 
     case "sample_rows": {
       const rawTable = typeof args.table === "string" ? args.table.trim() : "";
       const limit =
-        typeof args.limit === "number"
-          ? Math.max(1, Math.min(5, Math.floor(args.limit)))
-          : 3;
+        typeof args.limit === "number" && Number.isFinite(args.limit) && args.limit >= 1
+          ? Math.floor(args.limit)
+          : 10;
       const schemaTables = context.getSchemaSummary();
       const tableMatch = schemaTables.find(
         (t) => t.name.toLowerCase() === rawTable.toLowerCase(),
       );
       if (!tableMatch) {
         return {
-          summaryLabel: `sample_rows(missing)`,
-          output: JSON.stringify({ error: `Table "${rawTable}" not found in active database.` }),
+          ok: false,
+          summaryLabel: "sample_rows(missing)",
+          output: JSON.stringify({
+            error: `Table "${rawTable}" not found in active database.`,
+          }),
         };
       }
       if (!context.sampleTableRows) {
         return {
-          summaryLabel: `sample_rows(unavailable)`,
-          output: JSON.stringify({ error: "Row sampling is unavailable in the current view." }),
+          ok: false,
+          summaryLabel: "sample_rows(unavailable)",
+          output: JSON.stringify({
+            error: "Row sampling is unavailable in the current view.",
+          }),
         };
       }
       try {
         const res = await context.sampleTableRows(tableMatch.name, limit);
-        const rows = res.rows.slice(0, limit).map((row) => {
-          const clean: Record<string, unknown> = {};
-          for (const col of res.columns) {
-            clean[col] = compactCell(row[col]);
-          }
-          return clean;
-        });
         return {
-          summaryLabel: `sample_rows(${tableMatch.name}:${rows.length})`,
-          output: JSON.stringify({ table: tableMatch.name, columns: res.columns, rows }),
+          ok: true,
+          summaryLabel: `sample_rows(${tableMatch.name}:${res.rows.length})`,
+          output: JSON.stringify({
+            table: tableMatch.name,
+            columns: res.columns,
+            rows: res.rows,
+          }),
         };
       } catch (error) {
         return {
-          summaryLabel: `sample_rows(error)`,
+          ok: false,
+          summaryLabel: "sample_rows(error)",
+          output: JSON.stringify({
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        };
+      }
+    }
+
+    case "run_read_query": {
+      const sql = typeof args.sql === "string" ? args.sql.trim() : "";
+      if (!sql) {
+        return {
+          ok: false,
+          summaryLabel: "run_read_query(empty)",
+          output: JSON.stringify({ error: "SQL query is empty." }),
+        };
+      }
+      if (!context.runReadQuery) {
+        return {
+          ok: false,
+          summaryLabel: "run_read_query(unavailable)",
+          output: JSON.stringify({
+            error: "Read-only query execution is unavailable without a connected engine.",
+          }),
+        };
+      }
+      try {
+        const res = await context.runReadQuery(sql);
+        return {
+          ok: true,
+          summaryLabel: `run_read_query(${res.rowCount} rows · ${res.executionTimeMs}ms)`,
+          output: JSON.stringify(res),
+        };
+      } catch (error) {
+        return {
+          ok: false,
+          summaryLabel: "run_read_query(error)",
+          output: JSON.stringify({
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        };
+      }
+    }
+
+    case "explain_query": {
+      const sql = typeof args.sql === "string" ? args.sql.trim() : "";
+      if (!sql) {
+        return {
+          ok: false,
+          summaryLabel: "explain_query(empty)",
+          output: JSON.stringify({ error: "SQL query is empty." }),
+        };
+      }
+      if (!context.runReadQuery) {
+        return {
+          ok: false,
+          summaryLabel: "explain_query(unavailable)",
+          output: JSON.stringify({
+            error: "Query plan inspection requires an active SQL engine.",
+          }),
+        };
+      }
+      if (context.dialect === "tsql") {
+        return {
+          ok: false,
+          summaryLabel: "explain_query(tsql)",
+          output: JSON.stringify({
+            error: "SQL Server LocalDB does not allow EXPLAIN via single-statement read runner; analyze the SQL statically or run SELECT via run_read_query.",
+          }),
+        };
+      }
+      try {
+        const res = await context.runReadQuery(formatExplainSql(sql, context.dialect));
+        return {
+          ok: true,
+          summaryLabel: `explain_query(${res.rowCount} steps)`,
+          output: JSON.stringify(res),
+        };
+      } catch (error) {
+        return {
+          ok: false,
+          summaryLabel: "explain_query(error)",
           output: JSON.stringify({
             error: error instanceof Error ? error.message : String(error),
           }),
@@ -348,20 +485,22 @@ export async function executeClientTool(
     }
 
     case "search_notes": {
-      const all = context.listNotes?.() ?? (context.notes?.note ? [context.notes.note] : []);
+      const all =
+        context.listNotes?.() ?? (context.notes?.note ? [context.notes.note] : []);
       const noteId = typeof args.noteId === "string" ? args.noteId.trim() : "";
       if (noteId) {
         const found = all.find((n) => n.id === noteId);
         if (!found) {
-          return { summaryLabel: "search_notes(0)", output: "Note not found." };
+          return { ok: true, summaryLabel: "search_notes(0)", output: "Note not found." };
         }
         return {
+          ok: true,
           summaryLabel: `read note(${found.title})`,
           output: JSON.stringify({
             id: found.id,
             title: found.title,
             category: found.category,
-            content: clipText(found.content, MAX_NOTE_BYTES),
+            content: found.content,
           }),
         };
       }
@@ -376,14 +515,14 @@ export async function executeClientTool(
               n.content.toLowerCase().includes(query)
             : true,
         )
-        .slice(0, 8)
         .map((n) => ({
           id: n.id,
           title: n.title,
           category: n.category,
-          excerpt: n.content.replace(/[#*`\n]+/g, " ").trim().slice(0, 120),
+          content: n.content,
         }));
       return {
+        ok: true,
         summaryLabel: `search_notes(${matches.length})`,
         output: JSON.stringify(matches),
       };
@@ -392,28 +531,31 @@ export async function executeClientTool(
     case "get_active_note": {
       const note = context.notes?.note ?? null;
       if (note === null) {
-        return { summaryLabel: "no active note", output: "No note selected." };
+        return { ok: true, summaryLabel: "no active note", output: "No note selected." };
       }
       return {
+        ok: true,
         summaryLabel: `read note(${note.title})`,
         output: JSON.stringify({
           id: note.id,
           title: note.title,
           category: note.category,
-          content: clipText(note.content, MAX_NOTE_BYTES),
+          content: note.content,
         }),
       };
     }
 
     case "get_recent_queries": {
+      const allQueries = context.editor?.recentQueries() ?? [];
       const limit =
-        typeof args.limit === "number"
-          ? Math.max(1, Math.min(5, Math.floor(args.limit)))
-          : 5;
-      const queries = context.editor?.recentQueries().slice(0, limit) ?? [];
+        typeof args.limit === "number" && Number.isFinite(args.limit) && args.limit >= 1
+          ? Math.floor(args.limit)
+          : allQueries.length;
+      const queries = allQueries.slice(0, limit);
       return {
+        ok: true,
         summaryLabel: `recent_queries(${queries.length})`,
-        output: JSON.stringify(queries.map((q) => clipText(q, 512))),
+        output: JSON.stringify(queries),
       };
     }
 
@@ -424,6 +566,7 @@ export async function executeClientTool(
         streak: 0,
       };
       return {
+        ok: true,
         summaryLabel: "read progress",
         output: JSON.stringify(summary),
       };
@@ -431,6 +574,7 @@ export async function executeClientTool(
 
     default:
       return {
+        ok: false,
         summaryLabel: `unknown tool(${name})`,
         output: JSON.stringify({ error: `Unknown tool "${name}".` }),
       };
@@ -441,8 +585,302 @@ async function buildFallbackUserContext(
   context: AssistantPageContext,
 ): Promise<string> {
   const ctx = await executeClientTool("get_active_context", "{}", context);
-  const tables = await executeClientTool("list_tables", "{}", context);
-  return [`Active state: ${ctx.output}`, `Tables: ${tables.output}`].join("\n");
+  const tables = await executeClientTool("describe_tables", "{}", context);
+  return [`Active state: ${ctx.output}`, `Schema:\n${tables.output}`].join("\n\n");
+}
+
+function sanitizeHistoryMessages(messages: AgentMessage[]): AgentMessage[] {
+  const result: AgentMessage[] = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i]!;
+    if (msg.role === "assistant" && msg.toolCalls && msg.toolCalls.length > 0) {
+      const respondedIds = new Set<string>();
+      for (let j = i + 1; j < messages.length; j += 1) {
+        const next = messages[j]!;
+        if (next.role !== "tool") break;
+        if (next.toolCallId) respondedIds.add(next.toolCallId);
+      }
+      result.push(msg);
+      for (const call of msg.toolCalls) {
+        if (!respondedIds.has(call.id)) {
+          result.push({
+            role: "tool",
+            toolCallId: call.id,
+            toolName: call.name,
+            content: JSON.stringify({
+              interrupted: true,
+              message: "Execution paused before completion.",
+            }),
+          });
+        }
+      }
+      continue;
+    }
+    result.push(msg);
+  }
+  return result;
+}
+
+export async function runAgentSession(params: {
+  userText: string;
+  history: AgentMessage[];
+  context: AssistantPageContext;
+  modelId: string;
+  streamId?: string;
+  callMainTurn: (request: ChatTurnRequest) => Promise<ChatTurnResponse>;
+  onToolBadge?: (label: string) => void;
+  onToolStep?: (step: AgentToolStep) => void;
+  isCancelled: () => boolean;
+}): Promise<AgentTurnSessionResult> {
+  const {
+    userText,
+    history,
+    context,
+    modelId,
+    streamId,
+    callMainTurn,
+    onToolBadge,
+    onToolStep,
+    isCancelled,
+  } = params;
+  const header = compactContextHeader(context);
+  const baseHistory = sanitizeHistoryMessages(history);
+  const working: AgentMessage[] = [
+    ...baseHistory,
+    { role: "user", content: userText },
+  ];
+  const seenOutputs = new Map<string, string>();
+  const toolSteps: AgentToolStep[] = [];
+  let accumulatedThinking = "";
+  let latestThinkingSignature: string | undefined;
+  let accumulatedText = "";
+  let useTools = true;
+
+  const mergeThought = (
+    nextThinking?: string,
+    nextSignature?: string,
+  ): void => {
+    if (nextThinking) {
+      accumulatedThinking = accumulatedThinking
+        ? `${accumulatedThinking}\n\n${nextThinking}`
+        : nextThinking;
+    }
+    if (nextSignature) {
+      latestThinkingSignature = nextSignature;
+    }
+  };
+
+  while (true) {
+    if (isCancelled()) {
+      return {
+        status: "aborted",
+        text: accumulatedText,
+        thinking: accumulatedThinking,
+        thinkingSignature: latestThinkingSignature,
+        toolSteps,
+        messages: sanitizeHistoryMessages(working),
+      };
+    }
+
+    const response = await callMainTurn({
+      contextHeader: header,
+      messages: sanitizeHistoryMessages(working),
+      tools: useTools ? AGENT_TOOL_DEFINITIONS : [],
+      useTools,
+      modelId,
+      ...(streamId ? { streamId } : {}),
+    });
+
+    if (response.type === "aborted") {
+      mergeThought(response.thinking, response.thinkingSignature);
+      if (response.text) {
+        accumulatedText = accumulatedText
+          ? `${accumulatedText}${response.text}`
+          : response.text;
+      }
+      if (accumulatedText || accumulatedThinking) {
+        working.push({
+          role: "assistant",
+          content: response.text,
+          ...(response.thinking ? { thinking: response.thinking } : {}),
+          ...(response.thinkingSignature
+            ? { thinkingSignature: response.thinkingSignature }
+            : {}),
+        });
+      }
+      return {
+        status: "aborted",
+        text: accumulatedText,
+        thinking: accumulatedThinking,
+        thinkingSignature: latestThinkingSignature,
+        toolSteps,
+        messages: sanitizeHistoryMessages(working),
+      };
+    }
+
+    if (response.type === "tools_unsupported") {
+      useTools = false;
+      onToolBadge?.("compact fallback");
+      const fallbackBundle = await buildFallbackUserContext(context);
+      working[working.length - 1] = {
+        role: "user",
+        content: `${fallbackBundle}\n\nRequest: ${userText}`,
+      };
+      const fallbackResponse = await callMainTurn({
+        contextHeader: header,
+        messages: sanitizeHistoryMessages(working),
+        tools: [],
+        useTools: false,
+        modelId,
+        ...(streamId ? { streamId } : {}),
+      });
+      if (fallbackResponse.type === "aborted") {
+        mergeThought(fallbackResponse.thinking, fallbackResponse.thinkingSignature);
+        if (fallbackResponse.text) {
+          accumulatedText = fallbackResponse.text;
+          working.push({
+            role: "assistant",
+            content: fallbackResponse.text,
+            ...(fallbackResponse.thinking
+              ? { thinking: fallbackResponse.thinking }
+              : {}),
+            ...(fallbackResponse.thinkingSignature
+              ? { thinkingSignature: fallbackResponse.thinkingSignature }
+              : {}),
+          });
+        }
+        return {
+          status: "aborted",
+          text: accumulatedText,
+          thinking: accumulatedThinking,
+          thinkingSignature: latestThinkingSignature,
+          toolSteps,
+          messages: sanitizeHistoryMessages(working),
+        };
+      }
+      if (fallbackResponse.type === "final") {
+        mergeThought(fallbackResponse.thinking, fallbackResponse.thinkingSignature);
+        accumulatedText = fallbackResponse.text;
+        working.push({
+          role: "assistant",
+          content: fallbackResponse.text,
+          ...(fallbackResponse.thinking
+            ? { thinking: fallbackResponse.thinking }
+            : {}),
+          ...(fallbackResponse.thinkingSignature
+            ? { thinkingSignature: fallbackResponse.thinkingSignature }
+            : {}),
+        });
+        return {
+          status: "completed",
+          text: accumulatedText,
+          thinking: accumulatedThinking,
+          thinkingSignature: latestThinkingSignature,
+          toolSteps,
+          messages: sanitizeHistoryMessages(working),
+        };
+      }
+      throw new Error("Provider rejected assistant request.");
+    }
+
+    if (response.type === "final") {
+      mergeThought(response.thinking, response.thinkingSignature);
+      accumulatedText = accumulatedText
+        ? `${accumulatedText}\n\n${response.text}`
+        : response.text;
+      working.push({
+        role: "assistant",
+        content: response.text,
+        ...(response.thinking ? { thinking: response.thinking } : {}),
+        ...(response.thinkingSignature
+          ? { thinkingSignature: response.thinkingSignature }
+          : {}),
+      });
+      return {
+        status: "completed",
+        text: accumulatedText,
+        thinking: accumulatedThinking,
+        thinkingSignature: latestThinkingSignature,
+        toolSteps,
+        messages: sanitizeHistoryMessages(working),
+      };
+    }
+
+    mergeThought(response.thinking, response.thinkingSignature);
+    if (response.text) {
+      accumulatedText = accumulatedText
+        ? `${accumulatedText}\n\n${response.text}`
+        : response.text;
+    }
+    const toolCalls: AgentToolCall[] = response.calls;
+    working.push({
+      role: "assistant",
+      content: response.text,
+      ...(response.thinking ? { thinking: response.thinking } : {}),
+      ...(response.thinkingSignature
+        ? { thinkingSignature: response.thinkingSignature }
+        : {}),
+      toolCalls,
+    });
+
+    for (const call of toolCalls) {
+      if (isCancelled()) {
+        return {
+          status: "aborted",
+          text: accumulatedText,
+          thinking: accumulatedThinking,
+          thinkingSignature: latestThinkingSignature,
+          toolSteps,
+          messages: sanitizeHistoryMessages(working),
+        };
+      }
+      const signature = `${call.name}:${call.argumentsJson}`;
+      if (seenOutputs.has(signature)) {
+        const cached = seenOutputs.get(signature)!;
+        working.push({
+          role: "tool",
+          toolCallId: call.id,
+          toolName: call.name,
+          content: cached,
+        });
+        continue;
+      }
+
+      const runningStep: AgentToolStep = {
+        id: call.id,
+        name: call.name,
+        label: call.name,
+        output: "",
+        status: "running",
+      };
+      onToolStep?.(runningStep);
+
+      const { summaryLabel, output, ok } = await executeClientTool(
+        call.name,
+        call.argumentsJson,
+        context,
+      );
+      seenOutputs.set(signature, output);
+
+      const doneStep: AgentToolStep = {
+        id: call.id,
+        name: call.name,
+        label: summaryLabel,
+        output,
+        status: ok ? "done" : "error",
+      };
+      toolSteps.push(doneStep);
+      onToolStep?.(doneStep);
+      onToolBadge?.(summaryLabel);
+
+      working.push({
+        role: "tool",
+        toolCallId: call.id,
+        toolName: call.name,
+        content: output,
+      });
+    }
+  }
 }
 
 export async function runAgentTurn(params: {
@@ -454,96 +892,9 @@ export async function runAgentTurn(params: {
   onToolBadge: (label: string) => void;
   isCancelled: () => boolean;
 }): Promise<string> {
-  const { userText, history, context, modelId, callMainTurn, onToolBadge, isCancelled } = params;
-  const header = compactContextHeader(context);
-  const working: AgentMessage[] = [...history, { role: "user", content: userText }];
-  const seenSignatures = new Set<string>();
-  let useTools = true;
-
-  for (let step = 0; step <= MAX_TOOL_ITERATIONS; step++) {
-    if (isCancelled()) {
-      throw new Error("Cancelled");
-    }
-
-    const response = await callMainTurn({
-      contextHeader: header,
-      messages: working,
-      tools: useTools ? AGENT_TOOL_DEFINITIONS : [],
-      useTools,
-      modelId,
-    });
-
-    if (isCancelled()) {
-      throw new Error("Cancelled");
-    }
-
-    if (response.type === "tools_unsupported") {
-      useTools = false;
-      onToolBadge("compact fallback");
-      const fallbackBundle = await buildFallbackUserContext(context);
-      working[working.length - 1] = {
-        role: "user",
-        content: `${fallbackBundle}\n\nRequest: ${userText}`,
-      };
-      const fallbackResponse = await callMainTurn({
-        contextHeader: header,
-        messages: working,
-        tools: [],
-        useTools: false,
-        modelId,
-      });
-      if (fallbackResponse.type === "final") {
-        return fallbackResponse.text;
-      }
-      throw new Error("Provider rejected assistant request.");
-    }
-
-    if (response.type === "final") {
-      return response.text;
-    }
-
-    const toolCalls: AgentToolCall[] = response.calls;
-    working.push({
-      role: "assistant",
-      content: response.text,
-      toolCalls,
-    });
-
-    if (step === MAX_TOOL_ITERATIONS) {
-      useTools = false;
-      working.push({
-        role: "user",
-        content: "Summarize your final answer now using collected context.",
-      });
-      continue;
-    }
-
-    for (const call of toolCalls) {
-      const signature = `${call.name}:${call.argumentsJson}`;
-      if (seenSignatures.has(signature)) {
-        working.push({
-          role: "tool",
-          toolCallId: call.id,
-          toolName: call.name,
-          content: "Duplicate tool call skipped; reuse earlier output.",
-        });
-        continue;
-      }
-      seenSignatures.add(signature);
-      const { summaryLabel, output } = await executeClientTool(
-        call.name,
-        call.argumentsJson,
-        context,
-      );
-      onToolBadge(summaryLabel);
-      working.push({
-        role: "tool",
-        toolCallId: call.id,
-        toolName: call.name,
-        content: output,
-      });
-    }
+  const result = await runAgentSession(params);
+  if (result.status === "aborted" && !result.text) {
+    throw new Error("Cancelled");
   }
-
-  return "Unable to finish within tool step limit.";
+  return result.text;
 }

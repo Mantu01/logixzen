@@ -43,6 +43,20 @@ export const OFFICIAL_ADDONS_CATALOG_URL = `${OFFICIAL_ADDONS_BASE_URL}/catalog.
 
 export type SlotName = "ai.drawer";
 
+export interface AssistantModelOption {
+  id: string;
+  name: string;
+  providerName?: string;
+  isDefault?: boolean;
+}
+
+export interface AssistantReadQueryResult {
+  columns: string[];
+  rows: Record<string, unknown>[];
+  rowCount: number;
+  executionTimeMs: number;
+}
+
 export interface AssistantPageContext {
   page: "editor" | "schema" | "practice" | "notes";
   open: boolean;
@@ -51,12 +65,18 @@ export interface AssistantPageContext {
   engineName: string;
   databaseName: string | null;
   selectedModelId?: string;
+  models?: AssistantModelOption[];
+  onSelectModel?: (modelId: string) => void;
+  onOpenSettings?: () => void;
+  applySql?: (sql: string, mode?: "replace" | "insert" | "new-tab") => void;
+  runSqlInWorkspace?: (sql: string) => void;
   getSchemaSummary: () => TableInfo[];
   getProgressSummary?: () => { solved: number; points: number; streak: number };
   sampleTableRows?: (
     table: string,
     limit: number,
   ) => Promise<{ columns: string[]; rows: Record<string, unknown>[] }>;
+  runReadQuery?: (sql: string) => Promise<AssistantReadQueryResult>;
   listNotes?: () => AssistantNoteSnapshot[];
   editor?: {
     fileName: string;
@@ -127,12 +147,23 @@ export interface SlotRegistration {
   order?: number;
 }
 
+export interface AddonEvent {
+  id: string;
+  channel: string;
+  payload?: unknown;
+}
+
 export interface AddonHostGlobal {
   apiVersion: 1;
   react: unknown;
   jsxRuntime: unknown;
   ui: Record<string, unknown>;
   invoke: (id: string, channel: string, payload?: unknown) => Promise<unknown>;
+  onEvent?: (
+    id: string,
+    channel: string,
+    callback: (payload: unknown) => void,
+  ) => () => void;
   register: (
     id: string,
     reactVersion: string,

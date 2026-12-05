@@ -23,8 +23,8 @@ export const DEFAULT_SYSTEM_PROMPT = [
 
 export const INTERNAL_SYSTEM_RULES = [
   "LogixZen SQL Assistant. Match active SQL dialect (SQLite, PostgreSQL, MySQL, T-SQL) and active database schema.",
-  "Use read-only tools (get_active_context, list_tables, describe_tables, sample_rows, search_notes) before citing table columns, errors, rows, or notes.",
-  "Never invent schema/data or repeat identical tool calls. Warn clearly before destructive SQL (DROP, TRUNCATE, unfiltered UPDATE/DELETE).",
+  "Use tools (get_active_context, list_tables, describe_tables, sample_rows, run_read_query, explain_query, search_notes, get_active_note, get_recent_queries, get_progress_summary) thoroughly before citing schema, data, query plans, errors, or notes.",
+  "Never invent table columns, results, or execution outcomes. Warn clearly before destructive SQL (DROP, TRUNCATE, unfiltered UPDATE/DELETE).",
 ].join(" ");
 
 export function isLocalEndpoint(baseUrl: string): boolean {
@@ -84,6 +84,8 @@ export interface AgentToolCall {
 export interface AgentMessage {
   role: "user" | "assistant" | "tool";
   content: string;
+  thinking?: string;
+  thinkingSignature?: string;
   toolCallId?: string;
   toolName?: string;
   toolCalls?: AgentToolCall[];
@@ -96,12 +98,36 @@ export interface ChatTurnRequest {
   useTools: boolean;
   maxTokens?: number;
   modelId?: string;
+  streamId?: string;
 }
 
 export type ChatTurnResponse =
-  | { type: "final"; text: string }
-  | { type: "tool_calls"; text: string; calls: AgentToolCall[] }
+  | {
+      type: "final";
+      text: string;
+      thinking?: string;
+      thinkingSignature?: string;
+    }
+  | {
+      type: "tool_calls";
+      text: string;
+      calls: AgentToolCall[];
+      thinking?: string;
+      thinkingSignature?: string;
+    }
+  | {
+      type: "aborted";
+      text: string;
+      calls: AgentToolCall[];
+      thinking?: string;
+      thinkingSignature?: string;
+    }
   | { type: "tools_unsupported"; error: string };
+
+export type ChatStreamEvent =
+  | { streamId: string; type: "thinking_delta"; delta: string }
+  | { streamId: string; type: "text_delta"; delta: string }
+  | { streamId: string; type: "tool_call_delta"; id: string; name?: string; argumentsDelta?: string };
 
 export interface AddonMainHost {
   apiVersion: 1;
@@ -125,5 +151,6 @@ export interface AddonMainHost {
       channel: string,
       handler: (payload: unknown) => Promise<unknown> | unknown,
     ) => void;
+    emit?: (channel: string, payload?: unknown) => void;
   };
 }

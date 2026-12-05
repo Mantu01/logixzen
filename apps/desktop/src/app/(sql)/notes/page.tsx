@@ -1,14 +1,12 @@
 "use client";
 
 import {
-  Suspense,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import {
   Group,
   Panel as ResizablePanel,
@@ -60,7 +58,6 @@ import { Markdown } from "@/components/markdown";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useIsDesktop } from "@/hooks/use-media-query";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
-import { useWorkspaceParamSync } from "@/hooks/use-workspace-param-sync";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
 import {
@@ -149,11 +146,7 @@ function extractNoteOutline(note: Note): {
   return { sections, summary };
 }
 
-function NotesContent(): React.ReactElement {
-  const searchParams = useSearchParams();
-  const workspaceParam = searchParams.get("workspace");
-  useWorkspaceParamSync(workspaceParam);
-
+export default function NotesPage(): React.ReactElement {
   const workspaces = usePackStore((state) => state.workspaces);
   const activeWorkspaceId =
     usePackStore((state) => state.activeWorkspaceId) || DEFAULT_WORKSPACE_ID;
@@ -388,7 +381,7 @@ function NotesContent(): React.ReactElement {
     <div className="mx-auto min-h-full max-w-4xl border-x border-border bg-surface px-6 py-7 sm:px-12 sm:py-10">
       <div className="flex items-center justify-between border-b border-border pb-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-dim">
         <span>{activeWorkspace?.name ?? "SQL Notebook"}</span>
-        <span>Notebook // Table of Contents</span>
+        <span>Notebook / Table of Contents</span>
       </div>
 
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6 pt-6">
@@ -1109,13 +1102,5 @@ function NotesContent(): React.ReactElement {
         </Dialog>
       ) : null}
     </PageShell>
-  );
-}
-
-export default function NotesPage(): React.ReactElement {
-  return (
-    <Suspense fallback={<LoadingSpinner />}>
-      <NotesContent />
-    </Suspense>
   );
 }

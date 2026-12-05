@@ -23,7 +23,7 @@ import {
 } from "../../shared/engine-catalog";
 import { errorMessage } from "../../shared/format";
 import { currentSnapshot, refreshSnapshot } from "../platform/snapshot";
-import { deleteSecret } from "../secrets";
+import { deleteSecret, deleteSecretPrefix } from "../secrets";
 import {
   loadInstallState,
   mutateInstallState,
@@ -32,6 +32,7 @@ import {
   updateInstallationStatus,
 } from "../state/store";
 import { engineService } from "../engine/service";
+import { SqlServerDriver } from "../engine/drivers/sqlserver";
 import { getPackage } from "../engine/catalog";
 import {
   getInstanceDataDir,
@@ -426,6 +427,11 @@ class SetupService {
 
       const checkedAt = new Date().toISOString();
       const previousOptionId = engineService.activeEngineId();
+      const switchingAway =
+        previousOptionId !== null && previousOptionId !== optionId;
+      const previousDb = switchingAway
+        ? await engineService.currentDatabase().catch(() => null)
+        : null;
 
       try {
         await engineService.select(optionId);
@@ -441,7 +447,7 @@ class SetupService {
         };
         await updateInstallationStatus(
           optionId,
-          ok ? "ready" : "needs-repair",
+          ok ? (switchingAway ? "stopped" : "ready") : "needs-repair",
           verification,
         );
         if (ok && previousOptionId === null) {
@@ -454,11 +460,11 @@ class SetupService {
             }
           });
         }
-        if (previousOptionId !== null && previousOptionId !== optionId) {
+        if (switchingAway) {
           try {
             await engineService.select(previousOptionId);
-            if (ok) {
-              await updateInstallationStatus(optionId, "stopped");
+            if (previousDb) {
+              await engineService.useDatabase(previousDb);
             }
           } catch {}
         }
@@ -470,9 +476,12 @@ class SetupService {
           detail: errorMessage(error),
         };
         await updateInstallationStatus(optionId, "needs-repair", verification);
-        if (previousOptionId !== null && previousOptionId !== optionId) {
+        if (switchingAway) {
           try {
             await engineService.select(previousOptionId);
+            if (previousDb) {
+              await engineService.useDatabase(previousDb);
+            }
           } catch {}
         }
         return { ok: true, data: verification };
@@ -586,13 +595,22 @@ class SetupService {
           deleteSecret(record.secretRef);
         } catch {}
       }
+      try {
+        deleteSecretPrefix(`engine:${optionId}:`);
+      } catch {}
       if (optionId === "sqlite") {
         const dbDir = sqliteDatabasesDir();
         if (existsSync(dbDir)) {
           rmSync(dbDir, { recursive: true, force: true });
         }
       }
+      if (optionId === "sqlserver") {
+        try {
+          await SqlServerDriver.deletePracticeInstance();
+        } catch {}
+      }
       await engineService.removeInstance(optionId);
+      await engineService.removePack(optionId);
       await uninstallDriverAddonIfPresent(optionId);
     } else {
       await uninstallDriverAddonIfPresent(optionId);

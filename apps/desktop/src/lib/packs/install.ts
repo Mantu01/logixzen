@@ -73,17 +73,19 @@ export async function installResource(
     (topic) => topicFilter === null || topicFilter.has(topic.id),
   );
 
+  const sqlState = useSqlStore.getState();
   let dataset: Dataset | null = null;
   if (resource.includesDatabase && dbSql.trim().length > 0) {
     try {
-      const activeDialect = useSqlStore.getState().activeDialect;
       dataset = await buildDatasetFromSql(
         dbNameFromSql(dbSql, "school"),
         dbSql,
         {
-          dialect: activeDialect,
+          dialect: sqlState.activeDialect,
           sourceDialect: "sqlite",
           sharedAcrossEngines: true,
+          reset: false,
+          syncEngine: sqlState.engineInstalled,
         },
       );
     } catch (error) {
@@ -98,8 +100,8 @@ export async function installResource(
   });
   if (!outcome.ok) return { ...outcome, tables: 0 };
 
-  if (dataset) {
-    await useSqlStore.getState().activateDataset(dataset.id);
+  if (dataset && sqlState.engineInstalled) {
+    await sqlState.activateDataset(dataset.id, { reset: false });
   }
   store.markResourceInstalled(resource.id);
   return { ...outcome, tables: dataset ? dataset.tables.length : 0 };

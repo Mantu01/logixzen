@@ -3,7 +3,8 @@ import { splitStatements } from "@logixzen/shared/sql-engine";
 import type { TableInfo } from "@/shared/desktop-api";
 import { resolveAdaptedSetupSql } from "@/shared/dialect-sql";
 import type { EngineDialect, EngineOptionId } from "@/shared/engines";
-import { BRIDGE_ERROR, slugify } from "@/shared/format";
+import { slugify, unwrapCodeFence } from "@/shared/format";
+import { stripLeadingComments } from "@/shared/sql";
 
 export function normalizeDbKey(value: string): string {
   return value
@@ -28,11 +29,7 @@ function unquoteSqlIdent(raw: string): string {
 }
 
 export function unwrapSqlScript(rawSql: string): string {
-  const cleaned = rawSql.replace(/^\uFEFF/, "").trim();
-  const fence = /^```(?:sql|sqlite|postgres|postgresql|mysql|tsql)?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(
-    cleaned,
-  );
-  return fence ? fence[1]!.trim() : cleaned;
+  return unwrapCodeFence(rawSql);
 }
 
 const CREATE_DATABASE_RE =
@@ -68,20 +65,21 @@ export function prepareSqlScript(rawSql: string): {
 
   for (const entry of parsed) {
     const stmt = entry.sql.trim();
-    if (!stmt) continue;
-    const createDb = CREATE_DATABASE_RE.exec(stmt);
+    const head = stripLeadingComments(stmt).trim();
+    if (!head) continue;
+    const createDb = CREATE_DATABASE_RE.exec(head);
     if (createDb?.[1]) {
       controlDbName ??= unquoteSqlIdent(createDb[1]);
       strippedControl = true;
       continue;
     }
-    const useDb = USE_DATABASE_RE.exec(stmt);
+    const useDb = USE_DATABASE_RE.exec(head);
     if (useDb?.[1]) {
       controlDbName ??= unquoteSqlIdent(useDb[1]);
       strippedControl = true;
       continue;
     }
-    const createTable = CREATE_TABLE_RE.exec(stmt);
+    const createTable = CREATE_TABLE_RE.exec(head);
     if (createTable?.[1] && !firstTableName) {
       firstTableName = unquoteSqlIdent(createTable[1]);
     }
@@ -226,6 +224,234 @@ export function tablesFromDataset(dataset: Dataset): TableInfo[] {
   }));
 }
 
+const TABLE_IDENT_PATTERN = `(?:"[^"]+"|\`[^\`]+\`|\\[[^\\]]+\\]|[A-Za-z_][A-Za-z0-9_$-]*)`;
+const CREATE_TABLE_BODY_RE = new RegExp(
+  `^\\s*CREATE\\s+(?:TEMP(?:ORARY)?\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:${TABLE_IDENT_PATTERN}\\s*\\.\\s*)?(${TABLE_IDENT_PATTERN})\\s*\\(`,
+  "i",
+);
+
+const COLUMN_CONSTRAINT_RE =
+  /\b(?:PRIMARY\s+KEY|NOT\s+NULL|NULL|DEFAULT|REFERENCES|CHECK|UNIQUE|COLLATE|GENERATED|AUTO_INCREMENT|AUTOINCREMENT|IDENTITY|CONSTRAINT|ON\s+DELETE|ON\s+UPDATE|COMMENT|AS)\b/i;
+
+function scanQuotedOrComment(sql: string, index: number): number {
+  const ch = sql[index];
+  if (ch === "'" || ch === '"' || ch === "`") {
+    let i = index + 1;
+    while (i < sql.length) {
+      if (sql[i] === "\\" && ch === "'") {
+        i += 2;
+        continue;
+      }
+      if (sql[i] === ch) {
+        if (sql[i + 1] === ch) {
+          i += 2;
+          continue;
+        }
+        return i + 1;
+      }
+      i += 1;
+    }
+    return sql.length;
+  }
+  if (ch === "[") {
+    const close = sql.indexOf("]", index + 1);
+    return close === -1 ? sql.length : close + 1;
+  }
+  if (ch === "-" && sql[index + 1] === "-") {
+    const nl = sql.indexOf("\n", index + 2);
+    return nl === -1 ? sql.length : nl + 1;
+  }
+  if (ch === "/" && sql[index + 1] === "*") {
+    const end = sql.indexOf("*/", index + 2);
+    return end === -1 ? sql.length : end + 2;
+  }
+  return index;
+}
+
+function extractParenBody(sql: string, openParenIndex: number): string | null {
+  let depth = 0;
+  let i = openParenIndex;
+  while (i < sql.length) {
+    const next = scanQuotedOrComment(sql, i);
+    if (next !== i) {
+      i = next;
+      continue;
+    }
+    const ch = sql[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) return sql.slice(openParenIndex + 1, i);
+    }
+    i += 1;
+  }
+  return null;
+}
+
+function splitTopLevelCommas(body: string): string[] {
+  const items: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let i = 0;
+  while (i < body.length) {
+    const next = scanQuotedOrComment(body, i);
+    if (next !== i) {
+      i = next;
+      continue;
+    }
+    const ch = body[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")" && depth > 0) depth -= 1;
+    else if (ch === "," && depth === 0) {
+      items.push(body.slice(start, i));
+      start = i + 1;
+    }
+    i += 1;
+  }
+  items.push(body.slice(start));
+  return items;
+}
+
+function stripClauseComments(clause: string): string {
+  return clause
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/--[^\n]*/g, " ")
+    .trim();
+}
+
+export function extractTablesFromSql(sql: string): TableInfo[] {
+  const tables: TableInfo[] = [];
+  const parsed = splitStatements(sql);
+  for (const entry of parsed) {
+    const cleaned = stripLeadingComments(entry.sql).trim();
+    const match = CREATE_TABLE_BODY_RE.exec(cleaned);
+    if (!match?.[1]) continue;
+    const openParen = match[0].length - 1;
+    const body = extractParenBody(cleaned, openParen);
+    if (body === null) continue;
+
+    const tableName = unquoteSqlIdent(match[1]);
+    const columns: Array<{
+      cid: number;
+      name: string;
+      type: string;
+      notNull: boolean;
+      primaryKey: boolean;
+      autoIncrement: boolean;
+    }> = [];
+    const tablePk = new Set<string>();
+    const foreignKeys: TableInfo["foreignKeys"] = [];
+
+    for (const rawItem of splitTopLevelCommas(body)) {
+      let item = stripClauseComments(rawItem);
+      if (!item) continue;
+      item = item.replace(
+        new RegExp(`^CONSTRAINT\\s+${TABLE_IDENT_PATTERN}\\s+`, "i"),
+        "",
+      );
+
+      const pkTableMatch = /^PRIMARY\s+KEY\s*\(([^)]+)\)/i.exec(item);
+      if (pkTableMatch?.[1]) {
+        for (const col of pkTableMatch[1].split(",")) {
+          const colName = unquoteSqlIdent(col.replace(/\b(?:ASC|DESC)\b/gi, ""));
+          if (colName) tablePk.add(colName.toLowerCase());
+        }
+        continue;
+      }
+
+      const fkTableMatch = new RegExp(
+        `^FOREIGN\\s+KEY\\s*\\(([^)]+)\\)\\s*REFERENCES\\s+(?:${TABLE_IDENT_PATTERN}\\s*\\.\\s*)?(${TABLE_IDENT_PATTERN})\\s*\\(([^)]+)\\)`,
+        "i",
+      ).exec(item);
+      if (fkTableMatch?.[1] && fkTableMatch[2] && fkTableMatch[3]) {
+        const fromCols = fkTableMatch[1].split(",").map((c) => unquoteSqlIdent(c));
+        const toCols = fkTableMatch[3].split(",").map((c) => unquoteSqlIdent(c));
+        const refTable = unquoteSqlIdent(fkTableMatch[2]);
+        for (let idx = 0; idx < fromCols.length; idx += 1) {
+          const from = fromCols[idx];
+          if (!from) continue;
+          foreignKeys.push({
+            from,
+            table: refTable,
+            to: toCols[idx] ?? toCols[0] ?? from,
+          });
+        }
+        continue;
+      }
+
+      if (/^(?:UNIQUE|CHECK|INDEX|KEY|EXCLUDE|SPATIAL|FULLTEXT)\b/i.test(item)) {
+        continue;
+      }
+
+      const colMatch = new RegExp(`^(${TABLE_IDENT_PATTERN})\\s*([\\s\\S]*)$`).exec(
+        item,
+      );
+      if (!colMatch?.[1]) continue;
+      const colName = unquoteSqlIdent(colMatch[1]);
+      const rest = (colMatch[2] ?? "").trim();
+      const withoutStrings = rest.replace(/'(?:''|\\'|[^'])*'/g, "''");
+      const constraintPos = COLUMN_CONSTRAINT_RE.exec(withoutStrings);
+      const rawType = (
+        constraintPos ? rest.slice(0, constraintPos.index) : rest
+      )
+        .replace(/\s+/g, " ")
+        .trim();
+
+      const inlinePk = /\bPRIMARY\s+KEY\b/i.test(withoutStrings);
+      const notNull = inlinePk || /\bNOT\s+NULL\b/i.test(withoutStrings);
+      const autoIncrement =
+        /\b(?:AUTO_INCREMENT|AUTOINCREMENT|IDENTITY|SERIAL|BIGSERIAL|SMALLSERIAL)\b/i.test(
+          withoutStrings,
+        );
+      if (inlinePk) {
+        tablePk.add(colName.toLowerCase());
+      }
+
+      const inlineFkMatch = new RegExp(
+        `\\bREFERENCES\\s+(?:${TABLE_IDENT_PATTERN}\\s*\\.\\s*)?(${TABLE_IDENT_PATTERN})(?:\\s*\\(\\s*(${TABLE_IDENT_PATTERN})\\s*\\))?`,
+        "i",
+      ).exec(withoutStrings);
+      if (inlineFkMatch?.[1]) {
+        foreignKeys.push({
+          from: colName,
+          table: unquoteSqlIdent(inlineFkMatch[1]),
+          to: inlineFkMatch[2] ? unquoteSqlIdent(inlineFkMatch[2]) : colName,
+        });
+      }
+
+      columns.push({
+        cid: columns.length,
+        name: colName,
+        type: rawType || "text",
+        notNull,
+        primaryKey: inlinePk,
+        autoIncrement,
+      });
+    }
+
+    const finalColumns = columns.map((col) => ({
+      cid: col.cid,
+      name: col.name,
+      type: col.type,
+      notNull: col.notNull,
+      defaultValue: null,
+      primaryKey: col.primaryKey || tablePk.has(col.name.toLowerCase()),
+      ...(col.autoIncrement ? { autoIncrement: true } : {}),
+    }));
+
+    tables.push({
+      name: tableName,
+      columns: finalColumns,
+      sampleRows: [],
+      primaryKey: finalColumns
+        .filter((col) => col.primaryKey)
+        .map((col) => col.name),
+      foreignKeys,
+    });
+  }
+  return tables;
+}
+
 export async function buildDatasetFromSql(
   name: string,
   sql: string,
@@ -234,12 +460,10 @@ export async function buildDatasetFromSql(
     dialect?: EngineDialect;
     sourceDialect?: EngineDialect;
     sharedAcrossEngines?: boolean;
+    reset?: boolean;
+    syncEngine?: boolean;
   },
 ): Promise<Dataset> {
-  const bridge = window.logixzen?.database;
-  if (bridge === undefined) {
-    throw new Error(BRIDGE_ERROR);
-  }
   const { cleanSql, detectedName } = prepareSqlScript(sql);
   if (cleanSql.trim().length === 0) {
     throw new Error("No executable SQL statements found.");
@@ -247,9 +471,18 @@ export async function buildDatasetFromSql(
   const trimmed = name.trim() || detectedName || "custom_db";
   const sourceDialect = engine?.sourceDialect ?? "sqlite";
   const activeDialect = engine?.dialect ?? sourceDialect;
-  const initSql = resolveAdaptedSetupSql(cleanSql, sourceDialect, activeDialect);
-  await bridge.initialize(initSql, trimmed, true);
-  const tables = await bridge.getSchema();
+  const bridge =
+    typeof window !== "undefined" ? window.logixzen?.database : undefined;
+
+  let tables: TableInfo[];
+  if (bridge !== undefined && engine?.syncEngine !== false) {
+    const initSql = resolveAdaptedSetupSql(cleanSql, sourceDialect, activeDialect);
+    await bridge.initialize(initSql, trimmed, engine?.reset ?? true);
+    tables = await bridge.getSchema();
+  } else {
+    tables = extractTablesFromSql(cleanSql);
+  }
+
   if (tables.length === 0) {
     throw new Error(
       "SQL script did not create any tables. Include CREATE TABLE statements and seed rows.",

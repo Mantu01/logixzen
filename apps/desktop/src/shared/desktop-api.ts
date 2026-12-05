@@ -1,8 +1,10 @@
 import type {
+  AddonEvent,
   AddonInfo,
   AddonInstallProgress,
   AddonInstallResult,
 } from "./addons";
+import type { OfficialResourceKind } from "./resources";
 import type {
   BridgeResult,
   EngineCatalogEntry,
@@ -110,6 +112,7 @@ interface AddonsApi {
   onProgress: (
     callback: (progress: AddonInstallProgress) => void,
   ) => () => void;
+  onEvent: (callback: (event: AddonEvent) => void) => () => void;
 }
 
 export interface DesktopApi {
@@ -148,6 +151,9 @@ export interface DesktopApi {
   files: {
     readText: (filePath: string) => Promise<string>;
     writeText: (filePath: string, content: string) => Promise<void>;
+  };
+  resources: {
+    fetch: (kind: OfficialResourceKind) => Promise<string>;
   };
   setup: SetupApi;
   addons: AddonsApi;

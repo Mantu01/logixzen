@@ -1,9 +1,12 @@
 import { app } from "electron";
 import {
+  copyFileSync,
+  existsSync,
   mkdirSync,
   promises as fsPromises,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,6 +21,12 @@ interface CacheEntry {
 }
 
 const kvCache = new Map<string, CacheEntry>();
+let tempSeq = 0;
+
+function nextTempFile(file: string): string {
+  tempSeq += 1;
+  return `${file}.${process.pid}.${tempSeq}.tmp`;
+}
 
 function storageFile(): string {
   return join(app.getPath("userData"), "storage.json");
@@ -26,7 +35,7 @@ function storageFile(): string {
 function parseKvJson(raw: string): Record<string, string> {
   const parsed: unknown = JSON.parse(raw);
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return {};
+    throw new Error("Invalid key-value store structure.");
   }
   const entries: Record<string, string> = {};
   for (const [key, value] of Object.entries(parsed)) {
@@ -37,14 +46,24 @@ function parseKvJson(raw: string): Record<string, string> {
   return entries;
 }
 
+function backupCorruptFile(file: string): void {
+  try {
+    if (!existsSync(file)) return;
+    copyFileSync(file, `${file}.corrupt.${Date.now()}.bak`);
+  } catch {}
+}
+
 function getCacheEntry(file: string): CacheEntry {
   const existing = kvCache.get(file);
   if (existing !== undefined) return existing;
   let entries: Record<string, string> = {};
-  try {
-    entries = parseKvJson(readFileSync(file, "utf8"));
-  } catch {
-    entries = {};
+  if (existsSync(file)) {
+    try {
+      entries = parseKvJson(readFileSync(file, "utf8"));
+    } catch {
+      backupCorruptFile(file);
+      entries = {};
+    }
   }
   const created: CacheEntry = {
     entries,
@@ -59,9 +78,20 @@ function getCacheEntry(file: string): CacheEntry {
 
 function writeAtomicSync(file: string, payload: string, mode?: number): void {
   mkdirSync(dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.sync.tmp`;
-  writeFileSync(temp, payload, mode !== undefined ? { encoding: "utf8", mode } : "utf8");
-  renameSync(temp, file);
+  const temp = nextTempFile(file);
+  try {
+    writeFileSync(
+      temp,
+      payload,
+      mode !== undefined ? { encoding: "utf8", mode } : "utf8",
+    );
+    renameSync(temp, file);
+  } catch (error) {
+    try {
+      rmSync(temp, { force: true });
+    } catch {}
+    throw error;
+  }
 }
 
 function scheduleFlush(file: string, entry: CacheEntry): void {
@@ -74,21 +104,29 @@ function scheduleFlush(file: string, entry: CacheEntry): void {
     const mode = entry.mode;
     entry.writing = entry.writing.then(async () => {
       if (entry.flushingSync) return;
+      const temp = nextTempFile(file);
       try {
         await fsPromises.mkdir(dirname(file), { recursive: true });
-        const temp = `${file}.${process.pid}.tmp`;
         await fsPromises.writeFile(
           temp,
           payload,
           mode !== undefined ? { encoding: "utf8", mode } : "utf8",
         );
-        if (!entry.flushingSync) {
-          await fsPromises.rename(temp, file);
-          if (JSON.stringify(entry.entries) === payload) {
-            entry.dirty = false;
-          }
+        if (entry.flushingSync) {
+          await fsPromises.rm(temp, { force: true });
+          return;
         }
-      } catch {}
+        await fsPromises.rename(temp, file);
+        if (JSON.stringify(entry.entries) === payload) {
+          entry.dirty = false;
+        } else if (entry.dirty && entry.timer === null && !entry.flushingSync) {
+          scheduleFlush(file, entry);
+        }
+      } catch {
+        try {
+          await fsPromises.rm(temp, { force: true });
+        } catch {}
+      }
     });
   }, 50);
 }

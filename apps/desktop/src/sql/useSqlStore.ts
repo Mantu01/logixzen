@@ -1,5 +1,10 @@
 import { create } from "zustand";
 import { quoteIdent } from "@/lib/studio-sql";
+import {
+  deletePersistentValue,
+  readPersistentValue,
+  writePersistentValue,
+} from "@/lib/native-storage";
 import type { SqlResult, TableInfo } from "@/shared/desktop-api";
 import type { Dataset } from "@logixzen/shared/content";
 import type { EngineDialect, EngineOptionId } from "@/shared/engines";
@@ -46,6 +51,7 @@ interface SqlStoreActions {
   execute: (sql: string) => Promise<void>;
   refreshSchema: (force?: boolean) => Promise<void>;
   dropDatabase: (datasetId: string) => Promise<void>;
+  clearAllDatabases: () => Promise<void>;
   reseed: () => Promise<void>;
   clearError: () => void;
 }
@@ -80,10 +86,10 @@ async function waitForPackHydration(): Promise<void> {
   });
 }
 
-function readSavedDatasets(): Partial<Record<EngineOptionId, string>> {
+async function readSavedDatasets(): Promise<Partial<Record<EngineOptionId, string>>> {
   if (typeof window === "undefined") return {};
   try {
-    const raw = window.localStorage.getItem(ACTIVE_DATASET_BY_ENGINE_KEY);
+    const raw = await readPersistentValue(ACTIVE_DATASET_BY_ENGINE_KEY);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
@@ -94,16 +100,19 @@ function readSavedDatasets(): Partial<Record<EngineOptionId, string>> {
   }
 }
 
-function persistSavedDataset(
+async function persistSavedDataset(
   optionId: EngineOptionId,
   datasetId: string | null,
-): void {
+): Promise<void> {
   if (typeof window === "undefined") return;
-  const current = readSavedDatasets();
+  const current = await readSavedDatasets();
   if (datasetId === null) delete current[optionId];
   else current[optionId] = datasetId;
   try {
-    window.localStorage.setItem(ACTIVE_DATASET_BY_ENGINE_KEY, JSON.stringify(current));
+    await writePersistentValue(
+      ACTIVE_DATASET_BY_ENGINE_KEY,
+      JSON.stringify(current),
+    );
   } catch {}
 }
 
@@ -206,11 +215,11 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
           await waitForPackHydration();
           const reconciled = await reconcileDatabases({ skipSchema: true });
           let activeName = reconciled?.activeName ?? (await bridge.active());
+          const loadedNames = reconciled?.loadedNames ?? (await bridge.list());
 
           if (activeName === null) {
-            const savedId = readSavedDatasets()[optionId];
+            const savedId = (await readSavedDatasets())[optionId];
             if (savedId) {
-              const loadedNames = reconciled?.loadedNames ?? (await bridge.list());
               const savedDataset = usePackStore
                 .getState()
                 .databases.find((item) => item.id === savedId && isDatasetForEngine(item, optionId));
@@ -220,6 +229,29 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
               if (existingName !== undefined) {
                 await bridge.use(existingName);
                 activeName = existingName;
+              }
+            }
+          }
+
+          if (activeName === null) {
+            const loadedUserDbs = loadedNames.filter(
+              (name) => !SYSTEM_DATABASES.has(normalizeDbKey(name)),
+            );
+            if (loadedUserDbs.length === 0) {
+              const usable = usePackStore
+                .getState()
+                .databases.filter((item) => isDatasetForEngine(item, optionId) && item.setupSql.trim().length > 0);
+              const initial =
+                usable.find((item) => normalizeDbKey(item.name) === "school") ??
+                (usable.length === 1 ? usable[0] : undefined);
+              if (initial !== undefined) {
+                const initSql = resolveAdaptedSetupSql(
+                  initial.setupSql,
+                  initial.dialect,
+                  dialect,
+                );
+                await bridge.initialize(initSql, datasetSqlTargetName(initial), false);
+                activeName = await bridge.active();
               }
             }
           }
@@ -277,13 +309,13 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
       });
       try {
         if (dataset === null) {
-          persistSavedDataset(activeOptionId, null);
+          await persistSavedDataset(activeOptionId, null);
           set({ schema: [], isInitialized: true, isLoading: false });
           return;
         }
         const initSql = resolveAdaptedSetupSql(dataset.setupSql, dataset.dialect, get().activeDialect);
         await bridge.initialize(initSql, datasetSqlTargetName(dataset), options?.reset === true);
-        persistSavedDataset(activeOptionId, dataset.id);
+        await persistSavedDataset(activeOptionId, dataset.id);
         set({ isInitialized: true, isLoading: false });
         await get().refreshSchema();
       } catch (error: unknown) {
@@ -368,10 +400,38 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
       }
       store.removeDataset(datasetId);
       if (activeDatasetId === datasetId) {
-        persistSavedDataset(activeOptionId, null);
+        await persistSavedDataset(activeOptionId, null);
         set({ activeDatasetId: null, schema: [], lastResult: null });
       }
       await reconcileDatabases();
+    },
+
+    clearAllDatabases: async () => {
+      const bridge = window.logixzen?.database;
+      const { engineInstalled, activeDialect } = get();
+      if (bridge !== undefined && engineInstalled) {
+        try {
+          const loaded = await bridge.list();
+          for (const rawName of loaded) {
+            const normalized = normalizeDbKey(rawName);
+            if (!normalized || SYSTEM_DATABASES.has(normalized)) continue;
+            const quoted =
+              activeDialect === "sqlite"
+                ? rawName
+                : quoteIdent(rawName, activeDialect);
+            const dropSql =
+              activeDialect === "postgres"
+                ? `DROP DATABASE IF EXISTS ${quoted} WITH (FORCE)`
+                : `DROP DATABASE IF EXISTS ${quoted}`;
+            try {
+              await bridge.execute(dropSql);
+            } catch {}
+          }
+        } catch {}
+      }
+      usePackStore.getState().resetAll();
+      await deletePersistentValue(ACTIVE_DATASET_BY_ENGINE_KEY);
+      set({ activeDatasetId: null, schema: [], lastResult: null });
     },
 
     reseed: () => {
@@ -490,7 +550,7 @@ function syncActiveDataset(
         datasetMatchesEngineDb(item, activeName, activeOptionId),
     );
   if (dataset === undefined) return;
-  persistSavedDataset(activeOptionId, dataset.id);
+  void persistSavedDataset(activeOptionId, dataset.id);
   if (dataset.id !== useSqlStore.getState().activeDatasetId) {
     useSqlStore.setState({ activeDatasetId: dataset.id });
   }

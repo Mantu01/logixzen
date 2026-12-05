@@ -8,6 +8,7 @@ import { addonManager } from "./addons/manager";
 import { engineService } from "./engine/service";
 import { registerDialogHandlers } from "./dialogs";
 import { showBadgeNotification, showStreakNotification } from "./notifications";
+import { fetchOfficialResource } from "./resources";
 import { deleteSecret, retrieveSecret, storeSecret } from "./secrets";
 import { deleteStoredValue, getStoredValue, setStoredValue } from "./storage";
 import { setupService } from "./service/setup-service";
@@ -99,6 +100,9 @@ export function registerIpcHandlers(
   authHandle("files:write-text", (filePath: string, content: string) => {
     writeFileSync(assertSafeUserFilePath(filePath), content, "utf8");
   });
+  authHandle("resources:fetch", (kind: unknown) =>
+    fetchOfficialResource(kind),
+  );
 
   const guarded = <T>(handler: (...args: unknown[]) => Promise<T> | T) => {
     return async (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => {

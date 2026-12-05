@@ -152,7 +152,7 @@ export default function ProgressPage(): React.ReactElement {
           />
           <StatTile
             label="Best time"
-            value={bestTime === null ? "—" : `${(bestTime / 1000).toFixed(1)}s`}
+            value={formatSolveDuration(bestTime)}
             hint="fastest solve"
             icon={<Trophy className="size-3.5" />}
           />
@@ -397,4 +397,13 @@ function buildMonthlyCalendar(activity: Map<string, number>): {
   }
 
   return { months, totalCount, activeDays };
+}
+
+function formatSolveDuration(ms: number | null): string {
+  if (ms === null || !Number.isFinite(ms)) return "—";
+  const totalSeconds = Math.max(1, Math.round(ms / 1000));
+  if (totalSeconds < 60) return `${(ms / 1000).toFixed(1)}s`;
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
 }

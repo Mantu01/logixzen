@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePackStore } from "@/stores/usePackStore";
@@ -30,13 +31,17 @@ export function StatusBar(): React.ReactElement {
     (item) => item.id === activeDatasetId,
   )?.name;
 
+  const pathname = usePathname();
   const [activeJobEvent, setActiveJobEvent] = useState<ProgressEvent | null>(
     null,
   );
 
   useEffect(() => {
+    if (!pathname || pathname === "/" || pathname.startsWith("/setup")) {
+      return;
+    }
     void autoConnect();
-  }, [autoConnect]);
+  }, [pathname, autoConnect]);
 
   useEffect(() => {
     const bridge = window.logixzen?.setup;

@@ -80,6 +80,7 @@ export interface AddonMainHost {
       channel: string,
       handler: (payload: unknown) => Promise<unknown> | unknown,
     ) => void;
+    emit: (channel: string, payload?: unknown) => void;
   };
 }
 

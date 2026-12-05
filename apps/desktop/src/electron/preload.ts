@@ -56,6 +56,9 @@ const api: DesktopApi = {
     writeText: (filePath, content) =>
       ipcRenderer.invoke("files:write-text", filePath, content),
   },
+  resources: {
+    fetch: (kind) => ipcRenderer.invoke("resources:fetch", kind),
+  },
   setup: {
     snapshot: () => ipcRenderer.invoke("setup:snapshot"),
     catalog: () => ipcRenderer.invoke("setup:catalog"),
@@ -127,6 +130,18 @@ const api: DesktopApi = {
       ipcRenderer.on("addons:progress", listener);
       return () => {
         ipcRenderer.removeListener("addons:progress", listener);
+      };
+    },
+    onEvent: (callback) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        payload: Parameters<typeof callback>[0],
+      ): void => {
+        callback(payload);
+      };
+      ipcRenderer.on("addons:event", listener);
+      return () => {
+        ipcRenderer.removeListener("addons:event", listener);
       };
     },
   },

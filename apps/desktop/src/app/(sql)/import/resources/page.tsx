@@ -6,6 +6,7 @@ import { PageShell } from "@logixzen/ui/components/page-header";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { InstallReport } from "@/components/packs/install-report";
 import { usePackStore } from "@/stores/usePackStore";
+import { useSqlStore } from "@/sql/useSqlStore";
 import {
   OFFICIAL_RESOURCES,
   type OfficialResource,
@@ -26,6 +27,7 @@ const ZERO_COUNTS = { databases: 0, questions: 0, notes: 0 };
 
 export default function ResourcesPage(): React.ReactElement {
   const installed = usePackStore((state) => state.installedResources.length);
+  const engineInstalled = useSqlStore((state) => state.engineInstalled);
   const practiceTracks = OFFICIAL_RESOURCES.filter((r) => r.kind === "practice");
   const noteTracks = OFFICIAL_RESOURCES.filter((r) => r.kind === "notes");
 
@@ -44,7 +46,9 @@ export default function ResourcesPage(): React.ReactElement {
           <div>
             <h2 className="text-[13.5px] font-semibold">Practice &amp; Databases</h2>
             <p className="mt-0.5 max-w-2xl text-[12px] text-muted">
-              Seeded database scripts run against the active SQL engine and pair with validated practice topics.
+              {engineInstalled
+                ? "Seeded database scripts initialize on the active SQL engine and pair with validated practice topics."
+                : "Database schemas and practice questions save immediately and initialize automatically once you connect a SQL engine."}
             </p>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -174,9 +178,7 @@ function ResourceCard({
             <Download className="size-3.5" />
           )}
           {busy
-            ? resource.includesDatabase
-              ? "Validating…"
-              : "Installing…"
+            ? "Installing…"
             : installed
               ? "Reinstall"
               : "Download & install"}

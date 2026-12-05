@@ -71,6 +71,7 @@ import {
 } from "@/lib/dataset-from-sql";
 import { saveTextFile } from "@/lib/save-file";
 import { activeSubject } from "@/lib/subjects";
+import { unwrapCodeFence } from "@/shared/format";
 import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 import type { InstallCounts } from "@/lib/categories";
 
@@ -111,7 +112,7 @@ export default function ImportPage(): React.ReactElement {
               [{ name: "JSON", extensions: ["json"] }],
             )
           }
-          onClear={() => packState.resetAll()}
+          onClear={() => void useSqlStore.getState().clearAllDatabases()}
           canClear={
             packState.databases.length > 0 ||
             packState.questions.length > 0 ||
@@ -408,11 +409,13 @@ function ImportSection(): React.ReactElement {
                     dialect: sqlState.activeDialect,
                     sourceDialect: sqlState.activeDialect,
                     sharedAcrossEngines: false,
+                    syncEngine: sqlState.engineInstalled,
                   }
                 : {
                     dialect: sqlState.activeDialect,
                     sourceDialect: "sqlite",
                     sharedAcrossEngines: true,
+                    syncEngine: sqlState.engineInstalled,
                   },
             );
             databases.push(dataset);
@@ -439,9 +442,11 @@ function ImportSection(): React.ReactElement {
         if (!outcome.ok) {
           return false;
         }
-        if (databases.length > 0) {
+        if (databases.length > 0 && useSqlStore.getState().engineInstalled) {
           await useSqlStore.getState().activateDataset(databases[0]!.id);
           setMessage(`${describeCounts(outcome.counts)} — activated in the editor`);
+        } else if (databases.length > 0) {
+          setMessage(`${describeCounts(outcome.counts)} — connect an engine in Engines to query`);
         } else {
           setMessage(describeCounts(outcome.counts));
         }
@@ -892,12 +897,6 @@ function exportDatabasesSql(): void {
   void saveTextFile("logixzen-databases.sql", `${body}\n`, [
     { name: "SQL", extensions: ["sql"] },
   ]);
-}
-
-function unwrapCodeFence(text: string): string {
-  const cleaned = text.replace(/^\uFEFF/, "").trim();
-  const fence = /^```(?:[a-zA-Z0-9_-]+)?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(cleaned);
-  return fence ? fence[1]!.trim() : cleaned;
 }
 
 function looksLikeJson(text: string, fileName: string): boolean {

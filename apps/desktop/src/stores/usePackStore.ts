@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { nativeStorage } from "@/lib/native-storage";
+import { OFFICIAL_RESOURCES } from "@/lib/packs/official";
 import { mergeById, parsePackFile } from "@/lib/packs/packs";
 import type {
   BundlePack,
@@ -71,6 +72,7 @@ interface PackState {
   installContent: (content: ContentBundle) => InstallOutcome;
   addDataset: (dataset: Dataset) => void;
   removeDataset: (datasetId: string) => void;
+  removeDatasetsForEngine: (engineId: string) => void;
   syncEngineDatasets: (added: Dataset[], removedIds: string[]) => void;
   markResourceInstalled: (resourceId: string) => void;
   setActiveWorkspace: (workspaceId: string) => void;
@@ -218,18 +220,28 @@ export const usePackStore = create<PackState>()(
           activeWorkspaceId,
         );
 
+        const nextDatabases = content.databases
+          ? mergeById(state.databases, content.databases)
+          : state.databases;
+        const nextQuestions = questions.length
+          ? mergeById(state.questions, questions)
+          : state.questions;
+        const nextNotes = notes.length ? mergeById(state.notes, notes) : state.notes;
+
         set({
-          databases: content.databases
-            ? mergeById(state.databases, content.databases)
-            : state.databases,
-          questions: questions.length
-            ? mergeById(state.questions, questions)
-            : state.questions,
+          databases: nextDatabases,
+          questions: nextQuestions,
           topics,
-          notes: notes.length ? mergeById(state.notes, notes) : state.notes,
+          notes: nextNotes,
           noteCategories: categories,
           questionWorkspace: nextQuestionWorkspace,
           noteWorkspace: nextNoteWorkspace,
+          installedResources: reconcileInstalledResources({
+            installedResources: state.installedResources,
+            databases: nextDatabases,
+            questions: nextQuestions,
+            notes: nextNotes,
+          }),
         });
         return { ok: true, issues: [], counts: countsOf(content) };
       },
@@ -238,9 +250,34 @@ export const usePackStore = create<PackState>()(
         set((state) => ({ databases: mergeById(state.databases, [dataset]) })),
 
       removeDataset: (datasetId) =>
-        set((state) => ({
-          databases: state.databases.filter((item) => item.id !== datasetId),
-        })),
+        set((state) => {
+          const databases = state.databases.filter((item) => item.id !== datasetId);
+          return {
+            databases,
+            installedResources: reconcileInstalledResources({
+              installedResources: state.installedResources,
+              databases,
+              questions: state.questions,
+              notes: state.notes,
+            }),
+          };
+        }),
+
+      removeDatasetsForEngine: (engineId) =>
+        set((state) => {
+          const databases = state.databases.filter(
+            (item) => item.engineId !== engineId,
+          );
+          return {
+            databases,
+            installedResources: reconcileInstalledResources({
+              installedResources: state.installedResources,
+              databases,
+              questions: state.questions,
+              notes: state.notes,
+            }),
+          };
+        }),
 
       syncEngineDatasets: (added, removedIds) =>
         set((state) => {
@@ -249,17 +286,32 @@ export const usePackStore = create<PackState>()(
           const filtered = removed
             ? state.databases.filter((item) => !removed.has(item.id))
             : state.databases;
+          const databases = added.length > 0 ? mergeById(filtered, added) : filtered;
           return {
-            databases: added.length > 0 ? mergeById(filtered, added) : filtered,
+            databases,
+            installedResources: reconcileInstalledResources({
+              installedResources: state.installedResources,
+              databases,
+              questions: state.questions,
+              notes: state.notes,
+            }),
           };
         }),
 
       markResourceInstalled: (resourceId) =>
-        set((state) =>
-          state.installedResources.includes(resourceId)
-            ? state
-            : { installedResources: [...state.installedResources, resourceId] },
-        ),
+        set((state) => {
+          const added = state.installedResources.includes(resourceId)
+            ? state.installedResources
+            : [...state.installedResources, resourceId];
+          return {
+            installedResources: reconcileInstalledResources({
+              installedResources: added,
+              databases: state.databases,
+              questions: state.questions,
+              notes: state.notes,
+            }),
+          };
+        }),
 
       setActiveWorkspace: (workspaceId) =>
         set((state) =>
@@ -285,9 +337,16 @@ export const usePackStore = create<PackState>()(
         set((state) => {
           const nextWorkspaces = { ...state.questionWorkspace };
           delete nextWorkspaces[questionId];
+          const questions = state.questions.filter((item) => item.id !== questionId);
           return {
-            questions: state.questions.filter((item) => item.id !== questionId),
+            questions,
             questionWorkspace: nextWorkspaces,
+            installedResources: reconcileInstalledResources({
+              installedResources: state.installedResources,
+              databases: state.databases,
+              questions,
+              notes: state.notes,
+            }),
           };
         }),
 
@@ -409,9 +468,16 @@ export const usePackStore = create<PackState>()(
         set((state) => {
           const nextWorkspaces = { ...state.noteWorkspace };
           delete nextWorkspaces[noteId];
+          const notes = state.notes.filter((item) => item.id !== noteId);
           return {
-            notes: state.notes.filter((item) => item.id !== noteId),
+            notes,
             noteWorkspace: nextWorkspaces,
+            installedResources: reconcileInstalledResources({
+              installedResources: state.installedResources,
+              databases: state.databases,
+              questions: state.questions,
+              notes,
+            }),
           };
         }),
 
@@ -472,6 +538,16 @@ export const usePackStore = create<PackState>()(
           workspaces,
           activeWorkspaceId,
           noteCategories: categories,
+          installedResources: reconcileInstalledResources({
+            installedResources: Array.isArray(record.installedResources)
+              ? (record.installedResources as string[])
+              : [],
+            databases: Array.isArray(cleanRecord.databases)
+              ? (cleanRecord.databases as Dataset[])
+              : [],
+            questions: rawQuestions,
+            notes: rawNotes,
+          }),
         };
       },
       storage: createJSONStorage(() => nativeStorage),
@@ -570,4 +646,42 @@ function deriveTopics(existing: Topic[], questions: Question[]): Topic[] {
       order: existing.length + index + 1,
     })),
   ];
+}
+
+function reconcileInstalledResources(state: {
+  installedResources: string[];
+  databases: Dataset[];
+  questions: Question[];
+  notes: Note[];
+}): string[] {
+  const presentTopics = new Set(state.questions.map((q) => q.topicId));
+  const hasDatabase = state.databases.length > 0;
+  const current = new Set(state.installedResources);
+
+  if (current.has("sql-complete")) {
+    current.add("sql-basics");
+    current.add("sql-interview");
+  }
+  if (current.has("sql-basics") && current.has("sql-interview")) {
+    current.add("sql-complete");
+  }
+
+  return OFFICIAL_RESOURCES.filter((resource) => {
+    if (!current.has(resource.id)) return false;
+    if (resource.kind === "notes") return state.notes.length > 0;
+    if (resource.includesDatabase && !hasDatabase) return false;
+    if (resource.topics !== null) {
+      return resource.topics.some((topic) => presentTopics.has(topic));
+    }
+    const basicsResource = OFFICIAL_RESOURCES.find((r) => r.id === "sql-basics");
+    const interviewResource = OFFICIAL_RESOURCES.find(
+      (r) => r.id === "sql-interview",
+    );
+    const hasBasics =
+      basicsResource?.topics?.some((topic) => presentTopics.has(topic)) ?? false;
+    const hasInterview =
+      interviewResource?.topics?.some((topic) => presentTopics.has(topic)) ??
+      false;
+    return hasBasics && hasInterview;
+  }).map((resource) => resource.id);
 }

@@ -2,14 +2,14 @@
   {
     "id": "com.logixzen.ai-assistant",
     "name": "AI Assistant",
-    "description": "Contextual SQL assistant with multi-provider model profiles, custom system prompts, universal Markdown output, and OS-encrypted key storage.",
-    "version": "1.5.1",
+    "description": "Contextual SQL assistant with streaming responses, thinking traces, unlimited tools, thread persistence, and OS-encrypted keys.",
+    "version": "1.6.0",
     "kind": "feature",
     "minAppVersion": "0.1.0",
     "apiVersion": 1,
     "downloadUrl": "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/com.logixzen.ai-assistant.lzxaddon",
-    "sha256": "32acca8be859aec2c373ff84bc8fb73bd8eab2b57ca8f6ba3dfa4f3df88fcd1b",
-    "size": 13952,
+    "sha256": "56d1468aa29e3d7047ba62b7c80a7c117228d96f5b97a499a1a4dc0293e97ab4",
+    "size": 20481,
     "slots": [
       "ai.drawer"
     ],

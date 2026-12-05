@@ -1,3 +1,8 @@
+import {
+  OFFICIAL_RESOURCE_FILES,
+  PACK_BASE_URL,
+  type OfficialResourceKind,
+} from "@/shared/resources";
 import type { PackKind } from "./types";
 
 type ResourceLevel = "Beginner" | "Advanced" | "Complete";
@@ -14,19 +19,41 @@ export interface OfficialResource {
   noteCategories: string[] | null;
 }
 
-const PACK_BASE_URL =
-  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/data";
+export async function fetchResourceFile(
+  kind: Exclude<PackKind, "bundle">,
+): Promise<string> {
+  const resourceKind = kind as OfficialResourceKind;
+  if (typeof window !== "undefined" && window.logixzen?.resources?.fetch) {
+    try {
+      return await window.logixzen.resources.fetch(resourceKind);
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, ""),
+      );
+    }
+  }
+  const fileName = OFFICIAL_RESOURCE_FILES[resourceKind];
+  let response: Response;
+  try {
+    response = await fetch(`${PACK_BASE_URL}/${fileName}`, {
+      cache: "no-store",
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Could not download ${fileName}: ${detail}. Check your internet connection or import a local file.`,
+    );
+  }
+  if (!response.ok) {
+    throw new Error(
+      `Could not download ${fileName} (HTTP ${response.status}). Check your connection or import a local file.`,
+    );
+  }
+  return response.text();
+}
 
-const OFFLINE_ERROR_MESSAGE =
-  "Could not download resource pack. Check internet connection or import a local .sql/.json file below.";
-
-const RESOURCE_FILES: Record<Exclude<PackKind, "bundle">, string> = {
-  databases: "sample-databases.sql",
-  questions: "sample-questions.json",
-  notes: "sample-notes.json",
-};
-
-const BASICS_TOPICS = [
+export const BASICS_TOPICS = [
   "select-basics",
   "where-filters",
   "order-by",
@@ -40,7 +67,7 @@ const BASICS_TOPICS = [
   "ddl",
 ];
 
-const INTERVIEW_TOPICS = [
+export const INTERVIEW_TOPICS = [
   "subqueries",
   "set-operations",
   "window-functions",
@@ -100,21 +127,3 @@ export const OFFICIAL_RESOURCES: OfficialResource[] = [
     noteCategories: null,
   },
 ];
-
-export async function fetchResourceFile(
-  kind: Exclude<PackKind, "bundle">,
-): Promise<string> {
-  const fileName = RESOURCE_FILES[kind];
-  let response: Response;
-  try {
-    response = await fetch(`${PACK_BASE_URL}/${fileName}`, {
-      cache: "no-store",
-    });
-  } catch {
-    throw new Error(OFFLINE_ERROR_MESSAGE);
-  }
-  if (!response.ok) {
-    throw new Error(`${OFFLINE_ERROR_MESSAGE} (HTTP ${response.status})`);
-  }
-  return response.text();
-}

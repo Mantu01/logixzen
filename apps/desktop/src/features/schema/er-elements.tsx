@@ -207,7 +207,7 @@ const TableCard = memo(function TableCard({
               )}
               style={
                 isHoveredCol
-                  ? { boxShadow: `inset 2px 0 0 ${accent}` }
+                  ? { borderLeftWidth: 2, borderLeftColor: accent }
                   : undefined
               }
             >

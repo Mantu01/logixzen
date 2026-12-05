@@ -448,4 +448,11 @@ export class SqlServerDriver extends ServerDriverBase<SqlConnection> {
     }
     this.database = dbName;
   }
+
+  public static async deletePracticeInstance(): Promise<void> {
+    const exe = findLocalDbExecutable();
+    if (!exe) return;
+    await run(exe, ["stop", INSTANCE, "-k"]);
+    await run(exe, ["delete", INSTANCE]);
+  }
 }

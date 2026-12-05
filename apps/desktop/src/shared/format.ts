@@ -39,3 +39,11 @@ export function formatDate(isoString?: string): string {
     return isoString;
   }
 }
+
+export function unwrapCodeFence(text: string): string {
+  const cleaned = text.replace(/^\uFEFF/, "").trim();
+  const fence = /^```(?:[a-zA-Z0-9_-]+)?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(
+    cleaned,
+  );
+  return fence ? fence[1]!.trim() : cleaned;
+}

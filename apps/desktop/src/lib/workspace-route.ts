@@ -1,3 +1,8 @@
+import {
+  readPersistentValue,
+  writePersistentValue,
+} from "@/lib/native-storage";
+
 const LAST_ROUTE_KEY = "logixzen.lastRoute";
 export const DEFAULT_APP_ROUTE = "/playground";
 
@@ -34,11 +39,8 @@ function normalizeRestorableRoute(raw: string | null | undefined): string {
 export async function loadSavedRoute(): Promise<string> {
   if (typeof window === "undefined") return DEFAULT_APP_ROUTE;
   try {
-    const nativeValue = await window.logixzen?.storage?.get(LAST_ROUTE_KEY);
-    if (nativeValue) return normalizeRestorableRoute(nativeValue);
-  } catch {}
-  try {
-    return normalizeRestorableRoute(window.localStorage.getItem(LAST_ROUTE_KEY));
+    const value = await readPersistentValue(LAST_ROUTE_KEY);
+    return normalizeRestorableRoute(value);
   } catch {
     return DEFAULT_APP_ROUTE;
   }
@@ -47,10 +49,5 @@ export async function loadSavedRoute(): Promise<string> {
 export function saveLastRoute(route: string): void {
   if (typeof window === "undefined") return;
   const normalized = normalizeRestorableRoute(route);
-  try {
-    window.localStorage.setItem(LAST_ROUTE_KEY, normalized);
-  } catch {}
-  try {
-    void window.logixzen?.storage?.set(LAST_ROUTE_KEY, normalized);
-  } catch {}
+  void writePersistentValue(LAST_ROUTE_KEY, normalized).catch(() => undefined);
 }

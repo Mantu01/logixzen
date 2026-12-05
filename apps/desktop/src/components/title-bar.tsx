@@ -8,13 +8,11 @@ import {
   TooltipTrigger,
 } from "@logixzen/ui/components/ui/tooltip";
 import { useDesktopBridge } from "@/hooks/use-desktop-bridge";
-import { getSubjectDefaultHref } from "@/lib/navigation";
-import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
+import { getDefaultAppHref } from "@/lib/navigation";
 
 export function TitleBar() {
   const connected = useDesktopBridge();
-  const activeSubjectId = useWorkspaceStore((state) => state.activeSubjectId);
-  const homeHref = getSubjectDefaultHref(activeSubjectId);
+  const homeHref = getDefaultAppHref();
 
   const toggleMaximize = (): void => {
     if (connected) window.logixzen?.window.maximize();

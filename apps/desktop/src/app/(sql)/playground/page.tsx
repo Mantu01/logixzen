@@ -687,11 +687,39 @@ function PlaygroundInner(): React.ReactElement {
             engineName: activeEngineName,
             databaseName: activeDataset?.name ?? activeDatasetId ?? null,
             getSchemaSummary: () => schema,
+            applySql: (nextSql, mode = "replace") => {
+              if (mode === "new-tab" || activeFile === null) {
+                newFile(undefined, nextSql);
+              } else if (mode === "insert") {
+                const updated = sql.trim()
+                  ? `${sql.trimEnd()}\n\n${nextSql}`
+                  : nextSql;
+                setContent(activeFile.id, updated);
+              } else {
+                setContent(activeFile.id, nextSql);
+              }
+            },
+            runSqlInWorkspace: (nextSql) => {
+              if (activeFile !== null) {
+                setContent(activeFile.id, nextSql);
+              } else {
+                newFile(undefined, nextSql);
+              }
+              if (
+                /\bDROP\s+(DATABASE|TABLE)\b|\bTRUNCATE\s+(TABLE\s+)?\w/i.test(
+                  nextSql,
+                )
+              ) {
+                setPendingDestructive(nextSql);
+              } else {
+                void runSqlNow(nextSql);
+              }
+            },
             editor: {
               fileName: activeFile?.name ?? "untitled.sql",
               sql,
               lastError: current?.error ?? runError,
-              recentQueries: () => history.slice(0, 10).map((item) => item.query),
+              recentQueries: () => history.slice(0, 20).map((item) => item.query),
             },
           }}
         />

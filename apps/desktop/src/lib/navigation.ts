@@ -9,7 +9,7 @@ import {
   Settings,
   Terminal,
 } from "lucide-react";
-import { getSubjectById, type SubjectId } from "@/lib/subjects";
+import { activeSubject } from "@/lib/subjects";
 
 interface NavItem {
   href: string;
@@ -23,45 +23,31 @@ interface NavGroup {
   items: NavItem[];
 }
 
-export function getSubjectDefaultHref(subjectId: SubjectId): string {
-  const subject = getSubjectById(subjectId);
-  if (!subject) return "/playground";
-  return subject.features.editor ? subject.routePrefix : `/learn?workspace=${subject.id}`;
+export function getDefaultAppHref(): string {
+  return activeSubject.href;
 }
 
-export function getSubjectNavGroups(subjectId: SubjectId): NavGroup[] {
-  const subject = getSubjectById(subjectId) ?? getSubjectById("sql")!;
-  const editorHref = subject.routePrefix;
-
-  const subjectItems: NavItem[] = [];
-  if (subject.features.editor) {
-    subjectItems.push({ href: editorHref, activeMatch: editorHref, label: "Editor", icon: Terminal });
-  }
-  if (subject.features.databases) {
-    subjectItems.push({ href: "/databases", activeMatch: "/databases", label: "Databases", icon: Database });
-  }
-  if (subject.features.schema) {
-    subjectItems.push({ href: "/schema", activeMatch: "/schema", label: "Schema", icon: Network });
-  }
-  if (subject.features.engines) {
-    subjectItems.push({ href: "/engines", activeMatch: "/engines", label: "Engines", icon: Server });
-  }
-
-  const learnItems: NavItem[] = [
-    { href: `/learn?workspace=${subject.id}`, activeMatch: "/learn", label: "Practice", icon: GraduationCap },
-    { href: `/notes?workspace=${subject.id}`, activeMatch: "/notes", label: "Notes", icon: BookOpen },
-    { href: "/progress", activeMatch: "/progress", label: "Progress", icon: BarChart3 },
+export function getSqlNavGroups(): NavGroup[] {
+  return [
+    {
+      label: activeSubject.shortLabel,
+      items: [
+        { href: "/playground", activeMatch: "/playground", label: "Editor", icon: Terminal },
+        { href: "/databases", activeMatch: "/databases", label: "Databases", icon: Database },
+        { href: "/schema", activeMatch: "/schema", label: "Schema", icon: Network },
+        { href: "/engines", activeMatch: "/engines", label: "Engines", icon: Server },
+      ],
+    },
+    {
+      label: "Learn",
+      items: [
+        { href: "/learn", activeMatch: "/learn", label: "Practice", icon: GraduationCap },
+        { href: "/notes", activeMatch: "/notes", label: "Notes", icon: BookOpen },
+        { href: "/progress", activeMatch: "/progress", label: "Progress", icon: BarChart3 },
+        { href: "/import", activeMatch: "/import", label: "Data Hub", icon: Import },
+      ],
+    },
   ];
-  if (subject.features.dataHub) {
-    learnItems.push({ href: "/import", activeMatch: "/import", label: "Data Hub", icon: Import });
-  }
-
-  const groups: NavGroup[] = [];
-  if (subjectItems.length > 0) {
-    groups.push({ label: subject.shortLabel, items: subjectItems });
-  }
-  groups.push({ label: "Learn", items: learnItems });
-  return groups;
 }
 
 export const SETTINGS_NAV: NavItem = {

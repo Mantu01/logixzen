@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@logixzen/shared", "@logixzen/ui"],
   trailingSlash: false,
   poweredByHeader: false,
+  productionBrowserSourceMaps: false,
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
   },
@@ -15,9 +16,17 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: [
       "@logixzen/ui",
+      "@logixzen/shared",
       "lucide-react",
       "@xyflow/react",
       "react-resizable-panels",
+      "@codemirror/lang-sql",
+      "@codemirror/language",
+      "@codemirror/state",
+      "@codemirror/view",
+      "@uiw/react-codemirror",
+      "react-markdown",
+      "zustand",
     ],
   },
   turbopack: {

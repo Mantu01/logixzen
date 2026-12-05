@@ -1,24 +1,15 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Bot,
   Download,
   Loader2,
-  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { Button } from "@logixzen/ui/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@logixzen/ui/components/ui/select";
 import {
   Tooltip,
   TooltipContent,
@@ -48,6 +39,11 @@ import {
 } from "@/shared/addons";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/categories";
 import { quoteIdent } from "@/lib/studio-sql";
+import {
+  splitScript,
+  stripLeadingComments,
+  stripSqlStringsAndComments,
+} from "@/shared/sql";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
@@ -118,11 +114,16 @@ export function ContextualAssistantDrawer({
 }: {
   context: AssistantPageContext;
 }): React.ReactNode {
+  const router = useRouter();
   const slotEntries = useAddonSlot("ai.drawer");
   const installed = useHasAddon(ASSISTANT_ADDON_ID);
   const [drawerWidth, setDrawerWidth] = useState<number>(readSavedDrawerWidth);
   const [maxDrawerWidth, setMaxDrawerWidth] = useState<number>(560);
   const [resizing, setResizing] = useState(false);
+  const [hasOpened, setHasOpened] = useState(context.open);
+  if (context.open && !hasOpened) {
+    setHasOpened(true);
+  }
   const [chosenModelId, setChosenModelId] = useState<string>(() =>
     readSelectedChatModelId(),
   );
@@ -172,7 +173,7 @@ export function ContextualAssistantDrawer({
     void syncDesktopAiToAddon(config, true);
   }, [context.open, installed, slotEntries.length, config, views.length]);
 
-  if (!context.open) {
+  if (!hasOpened && !context.open) {
     return null;
   }
 
@@ -220,6 +221,17 @@ export function ContextualAssistantDrawer({
   const enrichedContext: AssistantPageContext = {
     ...context,
     selectedModelId: activeChatModelId || undefined,
+    models: views.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      providerName: entry.providerName,
+      isDefault: entry.isDefault,
+    })),
+    onSelectModel: (nextId) => {
+      setChosenModelId(nextId);
+      writeSelectedChatModelId(nextId);
+    },
+    onOpenSettings: () => router.push("/settings?tab=assistant"),
     getProgressSummary:
       context.getProgressSummary ??
       (() => {
@@ -240,7 +252,7 @@ export function ContextualAssistantDrawer({
         if (!exact || !window.logixzen) {
           return { columns: [], rows: [] };
         }
-        const n = Math.max(1, Math.min(5, Math.floor(limit)));
+        const n = Math.max(1, Math.floor(limit));
         const ident = quoteIdent(exact.name, sqlState.activeDialect);
         const query =
           sqlState.activeDialect === "tsql"
@@ -254,6 +266,57 @@ export function ContextualAssistantDrawer({
           return { columns: [], rows: [] };
         }
         return { columns: ok.columns, rows: ok.rows };
+      }),
+    runReadQuery:
+      context.runReadQuery ??
+      (async (rawSql) => {
+        const sqlState = useSqlStore.getState();
+        if (!window.logixzen || !sqlState.engineInstalled) {
+          throw new Error("No active SQL engine connected.");
+        }
+        const split = splitScript(rawSql, sqlState.activeDialect);
+        if (split.error) {
+          throw new Error(split.error);
+        }
+        if (split.statements.length === 0) {
+          throw new Error("SQL query is empty.");
+        }
+        for (const stmt of split.statements) {
+          const head = stripLeadingComments(stmt).trim().toUpperCase();
+          const cleaned = stripSqlStringsAndComments(stmt, sqlState.activeDialect);
+          const allowedStart =
+            /^(SELECT|WITH|VALUES|SHOW|PRAGMA|EXPLAIN|DESCRIBE|DESC)\b/.test(head);
+          const hasMutation =
+            /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|MERGE|GRANT|REVOKE|ATTACH|DETACH|VACUUM|COPY|INTO\s+OUTFILE)\b/i.test(
+              cleaned,
+            );
+          if (!allowedStart || hasMutation) {
+            throw new Error(
+              "Only read-only SELECT, WITH, PRAGMA, SHOW, and EXPLAIN queries are allowed from assistant tools.",
+            );
+          }
+        }
+        const results = await window.logixzen.database.execute(rawSql);
+        const failed = results.find((r) => r.error !== undefined);
+        if (failed?.error) {
+          throw new Error(failed.error);
+        }
+        const target =
+          results.filter((r) => r.isSelect || r.columns.length > 0).at(-1) ??
+          results.at(-1);
+        const rows = target?.rows ?? [];
+        const columns =
+          target?.columns && target.columns.length > 0
+            ? target.columns
+            : rows[0]
+              ? Object.keys(rows[0])
+              : [];
+        return {
+          columns,
+          rows,
+          rowCount: rows.length,
+          executionTimeMs: target?.executionTimeMs ?? 0,
+        };
       }),
     listNotes:
       context.listNotes ??
@@ -276,11 +339,13 @@ export function ContextualAssistantDrawer({
   return (
     <aside
       ref={asideRef}
+      aria-hidden={!context.open}
       aria-label={!addonReady ? "AI Assistant setup drawer" : "AI Assistant drawer"}
       style={{ width: drawerWidth, maxWidth: "50%" }}
       className={cn(
         "relative flex h-full shrink-0 flex-col border-l border-border bg-surface max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:!w-full max-md:!max-w-[360px]",
         resizing && "select-none",
+        !context.open && "hidden",
       )}
     >
       <div
@@ -310,64 +375,11 @@ export function ContextualAssistantDrawer({
       {!addonReady ? (
         <QuickAssistantInstallCard onClose={context.onClose} />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-alt px-2.5">
-            {views.length > 0 ? (
-              <Select
-                value={activeChatModelId}
-                onValueChange={(nextId) => {
-                  setChosenModelId(nextId);
-                  writeSelectedChatModelId(nextId);
-                }}
-              >
-                <SelectTrigger
-                  aria-label="Chat model"
-                  className="h-6 min-w-0 flex-1 border-border bg-surface px-2 font-mono text-[11px]"
-                >
-                  <SelectValue placeholder="Choose model" />
-                </SelectTrigger>
-                <SelectContent align="start">
-                  <SelectGroup>
-                    {views.map((entry) => (
-                      <SelectItem
-                        key={entry.id}
-                        value={entry.id}
-                        className="font-mono text-[11px]"
-                      >
-                        {entry.name} · {entry.providerName}
-                        {entry.isDefault ? " (Default)" : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            ) : (
-              <Link
-                href="/settings?tab=assistant"
-                className="truncate font-mono text-[11px] text-primary hover:underline"
-              >
-                Add an AI provider in Settings
-              </Link>
-            )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Link
-                  href="/settings?tab=assistant"
-                  aria-label="Manage AI providers"
-                  className="flex size-6 shrink-0 items-center justify-center border border-border bg-surface text-muted hover:border-primary/50 hover:text-foreground"
-                >
-                  <SlidersHorizontal className="size-3" />
-                </Link>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Manage AI providers</TooltipContent>
-            </Tooltip>
-          </div>
-          <div className="min-h-0 flex-1">
-            <AddonSlot
-              name="ai.drawer"
-              context={enrichedContext as unknown as Record<string, unknown>}
-            />
-          </div>
+        <div className="min-h-0 flex-1">
+          <AddonSlot
+            name="ai.drawer"
+            context={enrichedContext as unknown as Record<string, unknown>}
+          />
         </div>
       )}
     </aside>

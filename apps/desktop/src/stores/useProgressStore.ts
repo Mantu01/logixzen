@@ -37,6 +37,7 @@ interface ProgressExportFile {
 }
 
 interface ProgressState {
+  hydrated: boolean;
   solvedQuestions: Map<string, QuestionResult>;
   totalPoints: number;
   streak: StreakState;
@@ -99,6 +100,7 @@ function safeMap<T>(
 export const useProgressStore = create<ProgressStore>()(
   persist(
     (set, get) => ({
+      hydrated: false,
       solvedQuestions: new Map(),
       totalPoints: 0,
       streak: EMPTY_STREAK,
@@ -244,6 +246,9 @@ export const useProgressStore = create<ProgressStore>()(
         };
       },
       migrate: (persisted) => persisted,
+      onRehydrateStorage: () => () => {
+        useProgressStore.setState({ hydrated: true });
+      },
     },
   ),
 );

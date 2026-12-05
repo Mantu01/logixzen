@@ -125,6 +125,7 @@ function QuestionWorkspace({
   const router = useRouter();
   const questions = usePackStore((state) => state.questions);
   const solvedMap = useProgressStore((state) => state.solvedQuestions);
+  const progressHydrated = useProgressStore((state) => state.hydrated);
   const schema = useSqlStore((state) => state.schema);
   const dialect = useSqlStore((state) => state.activeDialect);
   const activeEngineName = useSqlStore((state) => state.activeEngineName);
@@ -175,10 +176,16 @@ function QuestionWorkspace({
   const [showSolution, setShowSolution] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [attemptCount, setAttemptCount] = useState(0);
+  const startedAtRef = useRef<number>(0);
 
   useEffect(() => {
+    startedAtRef.current = Date.now();
+  }, [question.id]);
+
+  useEffect(() => {
+    if (!progressHydrated) return;
     saveProgressPosition(topicId, question.id);
-  }, [topicId, question.id]);
+  }, [progressHydrated, topicId, question.id]);
 
   const alreadySolved = solvedMap.has(question.id);
 
@@ -224,7 +231,11 @@ function QuestionWorkspace({
 
     const progress = useProgressStore.getState();
     const firstSolve = !progress.solvedQuestions.has(question.id);
-    progress.markSolved(question.id, result.totalTimeMs, hintsRevealed);
+    const solveTimeMs =
+      startedAtRef.current > 0
+        ? Math.max(1000, Date.now() - startedAtRef.current)
+        : 1000;
+    progress.markSolved(question.id, solveTimeMs, hintsRevealed);
     if (firstSolve) {
       progress.addPoints(result.pointsEarned);
     }
@@ -679,6 +690,20 @@ function QuestionWorkspace({
               engineName: activeEngineName,
               databaseName: activeDatasetId ?? question.datasetId,
               getSchemaSummary: () => schema,
+              applySql: (nextSql, mode = "replace") => {
+                setAnswer((prev) =>
+                  mode === "insert" && prev.trim()
+                    ? `${prev.trimEnd()}\n\n${nextSql}`
+                    : nextSql,
+                );
+              },
+              runSqlInWorkspace: (nextSql) => {
+                setAnswer(nextSql);
+                expandDrawer();
+                setDrawerTab("output");
+                setAttemptCount((prev) => prev + 1);
+                void runAnswer(nextSql).then(setRunResults);
+              },
               practice: {
                 question,
                 answer,

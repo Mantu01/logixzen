@@ -25,6 +25,7 @@ import { AvailableEnginesSection } from "@/components/databases/available-engine
 import { ConfirmActionDialog } from "@/components/databases/confirm-action-dialog";
 import { DeleteDataDialog } from "@/components/databases/delete-data-dialog";
 import { EngineDetailsDialog } from "@/components/databases/engine-details-dialog";
+import { usePackStore } from "@/stores/usePackStore";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 import {
@@ -276,6 +277,7 @@ export default function EnginesPage(): React.ReactElement {
         setError(result.failure.cause);
         return;
       }
+      usePackStore.getState().removeDatasetsForEngine(record.optionId);
       await loadData();
       await refreshStorage();
       await useSqlStore.getState().autoConnect();

@@ -1,29 +1,12 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Layers } from "lucide-react";
+import { Terminal } from "lucide-react";
 import { usePackStore } from "@/stores/usePackStore";
-import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/categories";
-import {
-  getSubjectDefaultHref,
-  getSubjectNavGroups,
-  SETTINGS_NAV,
-} from "@/lib/navigation";
-import {
-  getSubjectById,
-  SUBJECT_REGISTRY,
-  type SubjectId,
-} from "@/lib/subjects";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@logixzen/ui/components/ui/select";
+import { getSqlNavGroups, SETTINGS_NAV } from "@/lib/navigation";
+import { activeSubject } from "@/lib/subjects";
 import { WorkspaceSidebar } from "@logixzen/ui/components/workspace-shell";
 
 const STORAGE_KEY = "logixzen.sidebar.collapsed";
@@ -31,35 +14,22 @@ const COMPACT_BREAKPOINT = 960;
 
 export function AppSidebar(): React.ReactElement {
   const pathname = usePathname();
-  const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
-  const activeSubjectId = useWorkspaceStore((state) => state.activeSubjectId);
-  const setActiveSubject = useWorkspaceStore((state) => state.setActiveSubject);
   const workspaces = usePackStore((state) => state.workspaces);
   const activeWorkspaceId = usePackStore((state) => state.activeWorkspaceId);
-  const setActiveWorkspace = usePackStore((state) => state.setActiveWorkspace);
   const questions = usePackStore((state) => state.questions);
   const questionWorkspace = usePackStore((state) => state.questionWorkspace);
   const datasetCount = usePackStore((state) => state.databases.length);
   const notes = usePackStore((state) => state.notes);
   const noteWorkspace = usePackStore((state) => state.noteWorkspace);
 
-  const activeSubject = useMemo(
-    () => getSubjectById(activeSubjectId) ?? SUBJECT_REGISTRY[0],
-    [activeSubjectId],
-  );
-
-  const rawGroups = useMemo(
-    () => getSubjectNavGroups(activeSubject.id),
-    [activeSubject.id],
-  );
+  const rawGroups = useMemo(() => getSqlNavGroups(), []);
 
   const currentWorkspaceId = useMemo(() => {
     const active = workspaces.find((w) => w.id === activeWorkspaceId);
-    if (active && active.subjectId === activeSubject.id) return active.id;
-    const match = workspaces.find((w) => w.subjectId === activeSubject.id);
-    return match?.id ?? activeWorkspaceId ?? DEFAULT_WORKSPACE_ID;
-  }, [workspaces, activeWorkspaceId, activeSubject.id]);
+    if (active) return active.id;
+    return workspaces[0]?.id ?? DEFAULT_WORKSPACE_ID;
+  }, [workspaces, activeWorkspaceId]);
 
   const questionCount = questions.filter(
     (q) =>
@@ -110,19 +80,6 @@ export function AppSidebar(): React.ReactElement {
     return () => window.removeEventListener("resize", sync);
   }, []);
 
-  const handleSubjectChange = (nextId: string): void => {
-    const subject = getSubjectById(nextId);
-    if (subject === undefined || subject.state !== "available") return;
-    setActiveSubject(subject.id as SubjectId);
-    const matchingWorkspace = workspaces.find(
-      (w) => w.subjectId === subject.id,
-    );
-    if (matchingWorkspace !== undefined) {
-      setActiveWorkspace(matchingWorkspace.id);
-    }
-    router.push(getSubjectDefaultHref(subject.id as SubjectId));
-  };
-
   const isActive = (matchPath: string): boolean =>
     pathname === matchPath || pathname.startsWith(`${matchPath}/`);
 
@@ -136,7 +93,7 @@ export function AppSidebar(): React.ReactElement {
     return rawGroups.map((group) => ({
       label: group.label,
       items: group.items.map((item) => {
-        const matchPath = item.activeMatch ?? item.href.split("?")[0]!;
+        const matchPath = item.activeMatch ?? item.href;
         return {
           href: item.href,
           activeMatch: item.activeMatch,
@@ -151,42 +108,15 @@ export function AppSidebar(): React.ReactElement {
   return (
     <WorkspaceSidebar
       ariaLabel={`${activeSubject.shortLabel} workspace sidebar`}
-      navAriaLabel={`${activeSubject.shortLabel} Workspace`}
+      navAriaLabel={activeSubject.label}
       collapsed={collapsed}
       onToggle={toggle}
       shortLabel={activeSubject.shortLabel}
       headerSlot={
-        <Select value={activeSubject.id} onValueChange={handleSubjectChange}>
-          <SelectTrigger
-            size="sm"
-            aria-label="Workspace selector"
-            className="h-7 min-w-0 flex-1 border-sidebar-border bg-surface-alt px-2 text-[11px] font-medium"
-          >
-            <Layers className="size-3 shrink-0 text-primary" />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            <SelectGroup>
-              {SUBJECT_REGISTRY.map((subject) => (
-                <SelectItem
-                  key={subject.id}
-                  value={subject.id}
-                  disabled={subject.state !== "available"}
-                  className="text-[11.5px]"
-                >
-                  <span className="flex w-full items-center justify-between gap-3">
-                    <span className="truncate">{subject.label}</span>
-                    {subject.state !== "available" ? (
-                      <span className="font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
-                        Soon
-                      </span>
-                    ) : null}
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        <div className="flex h-7 min-w-0 flex-1 items-center gap-2 border border-sidebar-border bg-surface-alt px-2 text-[11px] font-medium text-foreground">
+          <Terminal className="size-3 shrink-0 text-primary" />
+          <span className="truncate">{activeSubject.label}</span>
+        </div>
       }
       groups={groups}
       settingsHref={SETTINGS_NAV.href}

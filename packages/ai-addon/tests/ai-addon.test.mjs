@@ -480,3 +480,301 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
     server.close();
   }
 });
+
+test("AI assistant supports unlimited steps/history, streaming thinking/text, Anthropic tool_result grouping, abort & resume, and threads", async () => {
+  const { runAgentSession, executeClientTool } = req("esbuild").buildSync
+    ? (() => {
+        const esbuild = req("esbuild");
+        const bundled = esbuild.buildSync({
+          entryPoints: [path.join(REPO_ROOT, "packages/ai-addon/src/agent/tools.ts")],
+          bundle: true,
+          platform: "node",
+          format: "cjs",
+          write: false,
+        });
+        const mod = { exports: {} };
+        new Function("module", "exports", "require", bundled.outputFiles[0].text)(
+          mod,
+          mod.exports,
+          req,
+        );
+        return mod.exports;
+      })()
+    : {};
+
+  const anthropicPayloads = [];
+  let streamCallCount = 0;
+  let holdSecondStreamRes = null;
+  let notifySecondStreamStarted = null;
+  const secondStreamStarted = new Promise((resolve) => {
+    notifySecondStreamStarted = resolve;
+  });
+
+  const server = http.createServer((incoming, outgoing) => {
+    let body = "";
+    incoming.on("data", (chunk) => {
+      body += chunk.toString("utf8");
+    });
+    incoming.on("end", () => {
+      const parsed = JSON.parse(body);
+
+      if (incoming.url === "/v1/messages") {
+        anthropicPayloads.push(parsed);
+        outgoing.setHeader("content-type", "text/event-stream");
+        outgoing.write(
+          `event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "thinking" } })}\n\n`,
+        );
+        outgoing.write(
+          `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Checking tables carefully." } })}\n\n`,
+        );
+        outgoing.write(
+          `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig-xyz" } })}\n\n`,
+        );
+        outgoing.write(
+          `event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`,
+        );
+
+        const hasResults = parsed.messages.some(
+          (m) => m.role === "user" && Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result"),
+        );
+        if (!hasResults) {
+          outgoing.write(
+            `event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "tu-1", name: "list_tables" } })}\n\n`,
+          );
+          outgoing.write(
+            `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: "{}" } })}\n\n`,
+          );
+          outgoing.write(
+            `event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 1 })}\n\n`,
+          );
+          outgoing.write(
+            `event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "tu-2", name: "get_progress_summary" } })}\n\n`,
+          );
+          outgoing.write(
+            `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: "{}" } })}\n\n`,
+          );
+          outgoing.write(
+            `event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 2 })}\n\n`,
+          );
+          outgoing.end();
+          return;
+        }
+
+        outgoing.write(
+          `event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 1, content_block: { type: "text" } })}\n\n`,
+        );
+        outgoing.write(
+          `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Done via Claude stream." } })}\n\n`,
+        );
+        outgoing.write(
+          `event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 1 })}\n\n`,
+        );
+        outgoing.end();
+        return;
+      }
+
+      streamCallCount += 1;
+      if (parsed.stream) {
+        outgoing.setHeader("content-type", "text/event-stream");
+        const lastUserMsg = [...parsed.messages].reverse().find((m) => m.role === "user");
+        const lastUserText = String(lastUserMsg?.content ?? "");
+        if (lastUserText.includes("Continue cleanly")) {
+          outgoing.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: "and second half." } }] })}\n\n`,
+          );
+          outgoing.write("data: [DONE]\n\n");
+          outgoing.end();
+          return;
+        }
+        if (parsed.messages.length > 20 && lastUserText.includes("ABORT_ME")) {
+          outgoing.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: "Partial thought. ", content: "First half " } }] })}\n\n`,
+          );
+          holdSecondStreamRes = outgoing;
+          notifySecondStreamStarted?.();
+          return;
+        }
+        const toolResultsCount = parsed.messages.filter((m) => m.role === "tool").length;
+        if (toolResultsCount < 7) {
+          outgoing.write(
+            `data: ${JSON.stringify({
+              choices: [
+                {
+                  delta: {
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: `step-${toolResultsCount}`,
+                        function: {
+                          name: "describe_tables",
+                          arguments: JSON.stringify({ names: [`tbl_${toolResultsCount}`] }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            })}\n\n`,
+          );
+          outgoing.write("data: [DONE]\n\n");
+          outgoing.end();
+          return;
+        }
+        outgoing.write(
+          `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: "Analyzed all 7 tables.", content: "Unlimited loop finished." } }] })}\n\n`,
+        );
+        outgoing.write("data: [DONE]\n\n");
+        outgoing.end();
+        return;
+      }
+
+      outgoing.setHeader("content-type", "application/json");
+      outgoing.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}/v1`;
+
+  try {
+    const manager = new AddonManager();
+    await manager.initialize();
+    const packPath = path.join(REPO_ROOT, "packages/ai-addon/build/com.logixzen.ai-assistant.lzxaddon");
+    await manager.installFromFile(packPath);
+
+    const longHistory = [];
+    for (let i = 0; i < 16; i += 1) {
+      longHistory.push({ role: "user", content: `Old msg ${i} ${"x".repeat(700)}` });
+      longHistory.push({ role: "assistant", content: `Old reply ${i}` });
+    }
+
+    await manager.invoke(ADDON_ID, "config.set", {
+      defaultModelId: "openai-stream",
+      models: [
+        { id: "openai-stream", name: "OpenAI Stream", model: "gpt-4.1", baseUrl },
+        {
+          id: "anthropic-stream",
+          name: "Claude Stream",
+          model: "claude-sonnet-4",
+          baseUrl: `http://127.0.0.1:${addr.port}/v1/messages`,
+        },
+      ],
+    });
+    await manager.invoke(ADDON_ID, "key.set", { apiKey: "sk-test", modelId: "openai-stream" });
+    await manager.invoke(ADDON_ID, "key.set", { apiKey: "ak-test", modelId: "anthropic-stream" });
+
+    const tables = Array.from({ length: 8 }, (_, idx) => ({
+      name: `tbl_${idx}`,
+      columns: [{ name: "id", type: "INTEGER", primaryKey: true }],
+      foreignKeys: [],
+    }));
+    let executedQuery = "";
+    const richContext = {
+      page: "editor",
+      open: true,
+      onClose: () => {},
+      dialect: "sqlite",
+      engineName: "SQLite",
+      databaseName: "demo",
+      getSchemaSummary: () => tables,
+      getProgressSummary: () => ({ solved: 4, points: 80, streak: 2 }),
+      runReadQuery: async (sql) => {
+        executedQuery = sql;
+        return { columns: ["cnt"], rows: [{ cnt: 10 }], rowCount: 1, executionTimeMs: 2 };
+      },
+    };
+
+    const qRes = JSON.parse(
+      (await executeClientTool("run_read_query", '{"sql":"SELECT COUNT(*) AS cnt FROM tbl_0;"}', richContext)).output,
+    );
+    assert.equal(qRes.rowCount, 1);
+    assert.equal(executedQuery, "SELECT COUNT(*) AS cnt FROM tbl_0;");
+
+    const expRes = JSON.parse(
+      (await executeClientTool("explain_query", '{"sql":"SELECT * FROM tbl_0;"}', richContext)).output,
+    );
+    assert.equal(executedQuery, "EXPLAIN QUERY PLAN SELECT * FROM tbl_0");
+    assert.equal(expRes.rowCount, 1);
+
+    const sessionRes = await runAgentSession({
+      userText: "Inspect all 7+ tables cleanly",
+      history: longHistory,
+      context: richContext,
+      modelId: "openai-stream",
+      streamId: "stream-unlimited",
+      callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
+      isCancelled: () => false,
+    });
+    assert.equal(sessionRes.status, "completed");
+    assert.equal(sessionRes.toolSteps.length, 7);
+    assert.equal(sessionRes.text, "Unlimited loop finished.");
+    assert.ok(sessionRes.thinking.includes("Analyzed all 7 tables."));
+    assert.ok(sessionRes.messages.length > 32);
+
+    const abortedPromise = runAgentSession({
+      userText: "ABORT_ME please",
+      history: sessionRes.messages,
+      context: richContext,
+      modelId: "openai-stream",
+      streamId: "stream-abort-1",
+      callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
+      isCancelled: () => false,
+    });
+    await secondStreamStarted;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await manager.invoke(ADDON_ID, "chat.abort", { streamId: "stream-abort-1" });
+    if (holdSecondStreamRes) holdSecondStreamRes.end();
+    const abortedRes = await abortedPromise;
+    assert.equal(abortedRes.status, "aborted");
+    assert.equal(abortedRes.text, "First half ");
+    assert.ok(abortedRes.thinking.includes("Partial thought."));
+
+    const resumedRes = await runAgentSession({
+      userText: "Continue cleanly",
+      history: abortedRes.messages,
+      context: richContext,
+      modelId: "openai-stream",
+      streamId: "stream-resume-1",
+      callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
+      isCancelled: () => false,
+    });
+    assert.equal(resumedRes.status, "completed");
+    assert.equal(resumedRes.text, "and second half.");
+
+    const claudeRes = await runAgentSession({
+      userText: "Test multi tool grouping",
+      history: [],
+      context: richContext,
+      modelId: "anthropic-stream",
+      streamId: "stream-claude",
+      callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
+      isCancelled: () => false,
+    });
+    assert.equal(claudeRes.status, "completed");
+    assert.equal(claudeRes.text, "Done via Claude stream.");
+    assert.ok(claudeRes.thinking.includes("Checking tables carefully."));
+    assert.equal(anthropicPayloads.length, 2);
+    const secondAnthropicUser = anthropicPayloads[1].messages[2];
+    assert.equal(secondAnthropicUser.role, "user");
+    assert.equal(secondAnthropicUser.content.length, 2);
+    assert.equal(secondAnthropicUser.content[0].type, "tool_result");
+    assert.equal(secondAnthropicUser.content[1].type, "tool_result");
+    const firstAnthropicAssistant = anthropicPayloads[1].messages[1];
+    assert.equal(firstAnthropicAssistant.content[0].type, "thinking");
+    assert.equal(firstAnthropicAssistant.content[0].signature, "sig-xyz");
+
+    await manager.invoke(ADDON_ID, "threads.set", {
+      activeId: "t1",
+      threads: [{ id: "t1", title: "Saved", updatedAt: 1, items: [], history: claudeRes.messages }],
+    });
+    const loadedThreads = await manager.invoke(ADDON_ID, "threads.get");
+    assert.equal(loadedThreads.activeId, "t1");
+    assert.equal(loadedThreads.threads.length, 1);
+
+    await manager.uninstall(ADDON_ID, true);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});

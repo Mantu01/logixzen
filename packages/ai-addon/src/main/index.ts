@@ -13,6 +13,7 @@ import { clearApiKey, getApiKey, setApiKey, type SecretKind } from "./secrets";
 import { resolveEndpoint, runChatTurn, testConnection } from "./providers";
 
 const CONFIG_STORAGE_KEY = "config.json";
+const THREADS_STORAGE_KEY = "threads.v1";
 const EMPTY_CONFIG: AiConfig = {
   defaultModelId: "",
   models: [],
@@ -106,11 +107,11 @@ function resolveKeyTarget(obj: Record<string, unknown>): {
 
 async function readConfig(host: AddonMainHost): Promise<AiConfig> {
   const raw = await host.storage.get(CONFIG_STORAGE_KEY);
-  if (raw === null) return EMPTY_CONFIG;
+  if (raw === null) return { ...EMPTY_CONFIG };
   try {
     return sanitizeConfig(JSON.parse(raw));
   } catch {
-    return EMPTY_CONFIG;
+    return { ...EMPTY_CONFIG };
   }
 }
 
@@ -126,7 +127,8 @@ async function buildConfigView(
     })),
   );
   return {
-    ...config,
+    defaultModelId: config.defaultModelId,
+    models: config.models,
     systemPrompt: config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
     modelViews,
   };
@@ -145,6 +147,9 @@ function activeProfile(
     null
   );
 }
+
+const activeStreams = new Map<string, AbortController>();
+const preAbortedStreams = new Set<string>();
 
 export async function activate(host: AddonMainHost): Promise<void> {
   host.ipc.handle("config.get", async (): Promise<AiConfigView> => {
@@ -211,19 +216,77 @@ export async function activate(host: AddonMainHost): Promise<void> {
     },
   );
 
+  host.ipc.handle("chat.abort", async (payload): Promise<{ aborted: boolean }> => {
+    const streamId = asRecord(payload).streamId;
+    if (typeof streamId === "string" && streamId.length > 0) {
+      preAbortedStreams.add(streamId);
+      activeStreams.get(streamId)?.abort();
+      return { aborted: true };
+    }
+    return { aborted: false };
+  });
+
   host.ipc.handle("chat.turn", async (payload) => {
     const request = payload as ChatTurnRequest;
     if (request === null || typeof request !== "object") {
       throw new Error("Invalid chat request payload.");
     }
-    const config = await readConfig(host);
-    const profile = activeProfile(config, request.modelId);
-    if (profile === null) {
-      throw new Error("Add an AI provider and model in Settings first.");
+    const streamId =
+      typeof request.streamId === "string" && request.streamId.length > 0
+        ? request.streamId
+        : "";
+    if (streamId && preAbortedStreams.has(streamId)) {
+      preAbortedStreams.delete(streamId);
+      return { type: "aborted", text: "", calls: [] };
     }
-    const key = await resolveProfileKey(host, profile);
-    return runChatTurn(host, profile, request, key, config.systemPrompt);
+    const controller = streamId ? new AbortController() : null;
+    if (streamId && controller) {
+      activeStreams.set(streamId, controller);
+    }
+    try {
+      const config = await readConfig(host);
+      const profile = activeProfile(config, request.modelId);
+      if (profile === null) {
+        throw new Error("Add an AI provider and model in Settings first.");
+      }
+      const key = await resolveProfileKey(host, profile);
+      if (controller?.signal.aborted) {
+        return { type: "aborted", text: "", calls: [] };
+      }
+      return await runChatTurn(host, profile, request, key, config.systemPrompt, {
+        ...(controller ? { signal: controller.signal } : {}),
+        onStream: (event) => {
+          host.ipc.emit?.("chat.stream", event);
+        },
+      });
+    } finally {
+      if (streamId) {
+        activeStreams.delete(streamId);
+        preAbortedStreams.delete(streamId);
+      }
+    }
+  });
+
+  host.ipc.handle("threads.get", async (): Promise<unknown> => {
+    const raw = await host.storage.get(THREADS_STORAGE_KEY);
+    if (raw === null) return null;
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return null;
+    }
+  });
+
+  host.ipc.handle("threads.set", async (payload): Promise<{ ok: boolean }> => {
+    await host.storage.set(THREADS_STORAGE_KEY, JSON.stringify(payload ?? {}));
+    return { ok: true };
   });
 }
 
-export function deactivate(): void {}
+export function deactivate(): void {
+  for (const controller of activeStreams.values()) {
+    controller.abort();
+  }
+  activeStreams.clear();
+  preAbortedStreams.clear();
+}

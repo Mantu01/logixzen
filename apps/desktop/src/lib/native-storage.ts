@@ -1,12 +1,24 @@
 import type { StateStorage } from "zustand/middleware";
 
-async function getNative(key: string): Promise<string | null> {
-  const bridge = typeof window !== "undefined" ? window.logixzen : undefined;
+export async function readPersistentValue(key: string): Promise<string | null> {
+  const bridge = typeof window !== "undefined" ? window.logixzen?.storage : undefined;
   if (bridge !== undefined) {
+    const value = await bridge.get(key);
+    if (value !== null) {
+      try {
+        if (typeof localStorage !== "undefined") localStorage.removeItem(key);
+      } catch {}
+      return value;
+    }
     try {
-      const value = await bridge.storage.get(key);
-      if (value !== null) return value;
+      const legacy = typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
+      if (legacy !== null) {
+        await bridge.set(key, legacy);
+        localStorage.removeItem(key);
+        return legacy;
+      }
     } catch {}
+    return null;
   }
   try {
     return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
@@ -15,28 +27,39 @@ async function getNative(key: string): Promise<string | null> {
   }
 }
 
+export async function writePersistentValue(
+  key: string,
+  value: string,
+): Promise<void> {
+  const bridge = typeof window !== "undefined" ? window.logixzen?.storage : undefined;
+  if (bridge !== undefined) {
+    await bridge.set(key, value);
+    try {
+      if (typeof localStorage !== "undefined") localStorage.removeItem(key);
+    } catch {}
+    return;
+  }
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(key, value);
+  } catch {}
+}
+
+export async function deletePersistentValue(key: string): Promise<void> {
+  const bridge = typeof window !== "undefined" ? window.logixzen?.storage : undefined;
+  if (bridge !== undefined) {
+    await bridge.delete(key);
+    try {
+      if (typeof localStorage !== "undefined") localStorage.removeItem(key);
+    } catch {}
+    return;
+  }
+  try {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(key);
+  } catch {}
+}
+
 export const nativeStorage: StateStorage = {
-  getItem: async (name) => getNative(name),
-  setItem: async (name, value) => {
-    const bridge = typeof window !== "undefined" ? window.logixzen : undefined;
-    if (bridge !== undefined) {
-      try {
-        await bridge.storage.set(name, value);
-      } catch {}
-    }
-    try {
-      if (typeof localStorage !== "undefined") localStorage.setItem(name, value);
-    } catch {}
-  },
-  removeItem: async (name) => {
-    const bridge = typeof window !== "undefined" ? window.logixzen : undefined;
-    if (bridge !== undefined) {
-      try {
-        await bridge.storage.delete(name);
-      } catch {}
-    }
-    try {
-      if (typeof localStorage !== "undefined") localStorage.removeItem(name);
-    } catch {}
-  },
+  getItem: (name) => readPersistentValue(name),
+  setItem: (name, value) => writePersistentValue(name, value),
+  removeItem: (name) => deletePersistentValue(name),
 };

@@ -318,7 +318,7 @@ class EngineService {
     });
   }
 
-  private async ensureDriver(): Promise<EngineDriver> {
+  private async ensureDriverUnlocked(): Promise<EngineDriver> {
     if (this.driver !== null) {
       return this.driver;
     }
@@ -331,93 +331,105 @@ class EngineService {
         "No database engine is selected. Install one from Setup.",
       );
     }
-    await this.select(this.activeId);
+    await this.selectUnlocked(this.activeId);
     if (this.driver === null) {
       throw new Error("The selected engine could not be started.");
     }
     return this.driver;
   }
 
-  public async runSql(sql: string): Promise<SqlResult[]> {
-    const started = performance.now();
-    try {
-      const driver = await this.ensureDriver();
-      const results = await driver.execute(sql, { maxRows: 10000, timeoutMs: 30000 });
-      if (/^\s*\\c\b|\b(CREATE|ALTER|DROP|RENAME|USE|CONNECT|TRUNCATE|ATTACH|DETACH)\b/i.test(sql)) {
-        this.invalidateSchema();
+  public runSql(sql: string): Promise<SqlResult[]> {
+    return this.withLifecycleLock(async () => {
+      const started = performance.now();
+      try {
+        const driver = await this.ensureDriverUnlocked();
+        const results = await driver.execute(sql, { maxRows: 10000, timeoutMs: 30000 });
+        if (/^\s*\\c\b|\b(CREATE|ALTER|DROP|RENAME|USE|CONNECT|TRUNCATE|ATTACH|DETACH)\b/i.test(sql)) {
+          this.invalidateSchema();
+        }
+        return results;
+      } catch (error) {
+        return [
+          emptyResult(
+            0,
+            started,
+            errorMessage(error),
+          ),
+        ];
       }
-      return results;
-    } catch (error) {
-      return [
-        emptyResult(
-          0,
-          started,
-          errorMessage(error),
-        ),
-      ];
-    }
+    });
   }
 
-  public async getSchema(force = false): Promise<TableInfo[]> {
-    const driver = await this.ensureDriver();
-    const key = `${this.activeId ?? ""}:${driver.currentDatabase() ?? ""}`;
-    if (!force && this.schemaCache && this.schemaCache.key === key) {
-      return this.schemaCache.tables;
-    }
-    if (!force && this.schemaInFlight && this.schemaInFlight.key === key) {
-      return this.schemaInFlight.promise;
-    }
-    const promise = driver
-      .getSchema()
-      .then((tables) => {
-        if (`${this.activeId ?? ""}:${driver.currentDatabase() ?? ""}` === key) {
-          this.schemaCache = { key, tables };
-        }
-        return tables;
-      })
-      .finally(() => {
-        if (this.schemaInFlight?.key === key) {
-          this.schemaInFlight = null;
-        }
-      });
-    this.schemaInFlight = { key, promise };
-    return promise;
+  public getSchema(force = false): Promise<TableInfo[]> {
+    return this.withLifecycleLock(async () => {
+      const driver = await this.ensureDriverUnlocked();
+      const key = `${this.activeId ?? ""}:${driver.currentDatabase() ?? ""}`;
+      if (!force && this.schemaCache && this.schemaCache.key === key) {
+        return this.schemaCache.tables;
+      }
+      if (!force && this.schemaInFlight && this.schemaInFlight.key === key) {
+        return this.schemaInFlight.promise;
+      }
+      const promise = driver
+        .getSchema()
+        .then((tables) => {
+          if (`${this.activeId ?? ""}:${driver.currentDatabase() ?? ""}` === key) {
+            this.schemaCache = { key, tables };
+          }
+          return tables;
+        })
+        .finally(() => {
+          if (this.schemaInFlight?.key === key) {
+            this.schemaInFlight = null;
+          }
+        });
+      this.schemaInFlight = { key, promise };
+      return promise;
+    });
   }
 
-  public async listDatabases(): Promise<string[]> {
-    const driver = await this.ensureDriver();
-    return driver.listDatabases();
+  public listDatabases(): Promise<string[]> {
+    return this.withLifecycleLock(async () => {
+      const driver = await this.ensureDriverUnlocked();
+      return driver.listDatabases();
+    });
   }
 
-  public async useDatabase(name: string): Promise<void> {
-    const driver = await this.ensureDriver();
-    await driver.useDatabase(name);
-    this.invalidateSchema();
+  public useDatabase(name: string): Promise<void> {
+    return this.withLifecycleLock(async () => {
+      const driver = await this.ensureDriverUnlocked();
+      await driver.useDatabase(name);
+      this.invalidateSchema();
+    });
   }
 
-  public async currentDatabase(): Promise<string | null> {
-    if (this.driver === null) {
-      return null;
-    }
-    return this.driver.currentDatabase();
+  public currentDatabase(): Promise<string | null> {
+    return this.withLifecycleLock(async () => {
+      if (this.driver === null) {
+        return null;
+      }
+      return this.driver.currentDatabase();
+    });
   }
 
-  public async initializeDatabase(
+  public initializeDatabase(
     setupSql?: string,
     name?: string,
     reset = false,
   ): Promise<void> {
-    const driver = await this.ensureDriver();
-    this.invalidateSchema();
-    const resolvedSql =
-      setupSql !== undefined
-        ? resolveAdaptedSetupSql(
-            setupSql,
-            looksLikeSqliteSchema(setupSql) ? "sqlite" : driver.dialect,
-            driver.dialect,
-          )
-        : undefined;
-    await driver.initializeDatabase(resolvedSql, name, reset);
+    return this.withLifecycleLock(async () => {
+      const driver = await this.ensureDriverUnlocked();
+      this.invalidateSchema();
+      const resolvedSql =
+        setupSql !== undefined
+          ? resolveAdaptedSetupSql(
+              setupSql,
+              looksLikeSqliteSchema(setupSql) ? "sqlite" : driver.dialect,
+              driver.dialect,
+            )
+          : undefined;
+      await driver.initializeDatabase(resolvedSql, name, reset);
+    });
   }
 
   public async activePort(): Promise<number | null> {
@@ -440,37 +452,39 @@ class EngineService {
     }
   }
 
-  public async runIsolatedSql(setupSql: string, sql: string): Promise<SqlResult[]> {
-    const started = performance.now();
-    try {
-      const driver = await this.ensureDriver();
-      const resolvedSetup = resolveAdaptedSetupSql(
-        setupSql,
-        looksLikeSqliteSchema(setupSql) ? "sqlite" : driver.dialect,
-        driver.dialect,
-      );
-      if (driver instanceof SqliteDriver) {
-        return isolatedSqliteRun(resolvedSetup, sql);
+  public runIsolatedSql(setupSql: string, sql: string): Promise<SqlResult[]> {
+    return this.withLifecycleLock(async () => {
+      const started = performance.now();
+      try {
+        const driver = await this.ensureDriverUnlocked();
+        const resolvedSetup = resolveAdaptedSetupSql(
+          setupSql,
+          looksLikeSqliteSchema(setupSql) ? "sqlite" : driver.dialect,
+          driver.dialect,
+        );
+        if (driver instanceof SqliteDriver) {
+          return isolatedSqliteRun(resolvedSetup, sql);
+        }
+        if (driver.isolatedRun !== undefined) {
+          return await driver.isolatedRun(resolvedSetup, sql);
+        }
+        return [
+          emptyResult(
+            0,
+            started,
+            `Isolated execution is not supported for ${driver.dialect}.`,
+          ),
+        ];
+      } catch (error) {
+        return [
+          emptyResult(
+            0,
+            started,
+            errorMessage(error),
+          ),
+        ];
       }
-      if (driver.isolatedRun !== undefined) {
-        return await driver.isolatedRun(resolvedSetup, sql);
-      }
-      return [
-        emptyResult(
-          0,
-          started,
-          `Isolated execution is not supported for ${driver.dialect}.`,
-        ),
-      ];
-    } catch (error) {
-      return [
-        emptyResult(
-          0,
-          started,
-          errorMessage(error),
-        ),
-      ];
-    }
+    });
   }
 }
 

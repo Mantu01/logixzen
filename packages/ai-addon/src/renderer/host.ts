@@ -15,6 +15,11 @@ export interface AddonHostGlobal {
   jsxRuntime: unknown;
   ui: HostUiPrimitives;
   invoke: <T = unknown>(id: string, channel: string, payload?: unknown) => Promise<T>;
+  onEvent?: (
+    id: string,
+    channel: string,
+    callback: (payload: unknown) => void,
+  ) => () => void;
   register: (
     id: string,
     reactVersion: string,
@@ -42,4 +47,15 @@ export function invokeAi<T = unknown>(
   payload?: unknown,
 ): Promise<T> {
   return getAddonHost().invoke<T>(ADDON_ID, channel, payload);
+}
+
+export function onAiEvent<T = unknown>(
+  channel: string,
+  callback: (payload: T) => void,
+): () => void {
+  const host = getAddonHost();
+  if (typeof host.onEvent !== "function") {
+    return () => {};
+  }
+  return host.onEvent(ADDON_ID, channel, (payload) => callback(payload as T));
 }
