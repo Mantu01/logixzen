@@ -44,6 +44,7 @@ import {
   type TableData,
   type TableNode,
 } from "./er-types";
+import { readUiPref, removeUiPref, writeUiPref } from "@/lib/native-storage";
 
 const LAYOUT_STORAGE_PREFIX = "logixzen.er.positions.";
 
@@ -52,7 +53,7 @@ type SavedPositions = Record<string, { x: number; y: number }>;
 function loadSavedPositions(storageKey?: string): SavedPositions {
   if (!storageKey || typeof window === "undefined") return {};
   try {
-    const raw = window.localStorage.getItem(`${LAYOUT_STORAGE_PREFIX}${storageKey}`);
+    const raw = readUiPref(`${LAYOUT_STORAGE_PREFIX}${storageKey}`);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object") return {};
@@ -82,7 +83,7 @@ function savePositions(storageKey: string | undefined, nodes: TableNode[]): void
     for (const node of nodes) {
       map[node.id] = { x: Math.round(node.position.x), y: Math.round(node.position.y) };
     }
-    window.localStorage.setItem(
+    writeUiPref(
       `${LAYOUT_STORAGE_PREFIX}${storageKey}`,
       JSON.stringify(map),
     );
@@ -92,10 +93,7 @@ function savePositions(storageKey: string | undefined, nodes: TableNode[]): void
 
 function clearSavedPositions(storageKey?: string): void {
   if (!storageKey || typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(`${LAYOUT_STORAGE_PREFIX}${storageKey}`);
-  } catch {
-  }
+  removeUiPref(`${LAYOUT_STORAGE_PREFIX}${storageKey}`);
 }
 
 function applySavedPositions(nodes: TableNode[], storageKey?: string): TableNode[] {

@@ -10,8 +10,12 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Database,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
+  Table2,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
@@ -22,9 +26,10 @@ import {
   type PanelSize,
 } from "react-resizable-panels";
 import type { Question } from "@/lib/packs/types";
-import type { SqlResult } from "@/shared/desktop-api";
-import { dialectLabel, resolveQuestionSql } from "@/shared/dialect-sql";
+import type { SqlResult, SqlRow, TableInfo } from "@/shared/desktop-api";
+import { dialectLabel, resolveAdaptedSetupSql, resolveQuestionSql } from "@/shared/dialect-sql";
 import { useIsDesktop } from "@/hooks/use-media-query";
+import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -34,6 +39,7 @@ import {
   SolutionPanel,
 } from "@logixzen/ui/components/practice-blocks";
 import { PlaygroundResultPanel } from "@logixzen/ui/components/result-panel";
+import { TableInspector } from "@logixzen/ui/components/table-inspector";
 import {
   AddonAssistantControl,
   ContextualAssistantDrawer,
@@ -53,6 +59,7 @@ import {
   findDatasetByReference,
   tablesFromDataset,
 } from "@/lib/dataset-from-sql";
+import { quoteIdent } from "@/lib/studio-sql";
 import { exportResultHandlers } from "@/lib/save-file";
 import { Markdown } from "@/components/markdown";
 import { tableMapFrom } from "@/lib/sql-editor";
@@ -64,12 +71,15 @@ const SqlCodeEditor = dynamic(
   { ssr: false, loading: () => <LoadingSpinner /> },
 );
 
+const PROMPT_COLLAPSED_KEY = "logixzen.promptPanel.collapsed";
+
 interface QuestionDetailProps {
   topicId: string;
   questionId: string;
 }
 
 type DrawerTab = "output" | "tests";
+type PromptTab = "prompt" | "inspect";
 
 export function QuestionDetailContent({
   topicId,
@@ -130,6 +140,9 @@ function QuestionWorkspace({
   const dialect = useSqlStore((state) => state.activeDialect);
   const activeEngineName = useSqlStore((state) => state.activeEngineName);
   const activeDatasetId = useSqlStore((state) => state.activeDatasetId);
+  const engineInstalled = useSqlStore((state) => state.engineInstalled);
+  const isInitialized = useSqlStore((state) => state.isInitialized);
+  const activateDataset = useSqlStore((state) => state.activateDataset);
   const editorFontSize = useProgressStore(
     (state) => state.settings.editorFontSize,
   );
@@ -142,26 +155,48 @@ function QuestionWorkspace({
     [questions, topicId],
   );
 
+  const isSqlQuestion =
+    question.type === "query" ||
+    question.type === "debug-query" ||
+    question.type === "predict-output" ||
+    question.type === "dml-check";
+
   const databases = usePackStore((state) => state.databases);
   const resolvedDataset = useMemo(
-    () => findDatasetByReference(databases, question.datasetId),
+    () => findDatasetByReference(databases, question.datasetId) ?? null,
     [databases, question.datasetId],
   );
-  const tableMap = useMemo(() => {
-    const activeMatches =
-      resolvedDataset?.id === activeDatasetId && schema.length > 0;
-    if (activeMatches || (!resolvedDataset && schema.length > 0)) {
-      return tableMapFrom(schema);
-    }
-    return resolvedDataset
-      ? tableMapFrom(tablesFromDataset(resolvedDataset))
-      : tableMapFrom(schema);
-  }, [resolvedDataset, activeDatasetId, schema]);
+  const isTargetDbLoaded =
+    engineInstalled &&
+    resolvedDataset !== null &&
+    isInitialized &&
+    activeDatasetId === resolvedDataset.id;
+
+  const displayTables = useMemo<TableInfo[]>(() => {
+    if (isTargetDbLoaded && schema.length > 0) return schema;
+    if (resolvedDataset) return tablesFromDataset(resolvedDataset);
+    return [];
+  }, [isTargetDbLoaded, schema, resolvedDataset]);
+
+  const tableMap = useMemo(() => tableMapFrom(displayTables), [displayTables]);
 
   const index = topicQuestions.findIndex((item) => item.id === question.id);
   const { grade, isGrading, runAnswer } = useGrading(question);
 
   const isDesktop = useIsDesktop();
+  const {
+    panelRef: promptRef,
+    collapsed: promptCollapsed,
+    toggle: togglePrompt,
+    handleResize: handlePromptResize,
+  } = usePanelCollapse(PROMPT_COLLAPSED_KEY, false);
+  const [promptTab, setPromptTab] = useState<PromptTab>("prompt");
+  const [inspectTable, setInspectTable] = useState<string | null>(null);
+  const [inspectSearch, setInspectSearch] = useState("");
+  const [sampleRowsByKey, setSampleRowsByKey] = useState<Record<string, SqlRow[]>>({});
+  const [loadingDb, setLoadingDb] = useState(false);
+  const [loadDbError, setLoadDbError] = useState<string | null>(null);
+
   const [answer, setAnswer] = useState(() =>
     question.type === "debug-query" ? question.brokenQuery : "",
   );
@@ -186,6 +221,102 @@ function QuestionWorkspace({
     if (!progressHydrated) return;
     saveProgressPosition(topicId, question.id);
   }, [progressHydrated, topicId, question.id]);
+
+  const activeInspectTable = useMemo(() => {
+    if (promptTab !== "inspect" || displayTables.length === 0) return null;
+    if (inspectTable && displayTables.some((t) => t.name === inspectTable)) {
+      return inspectTable;
+    }
+    return displayTables[0]?.name ?? null;
+  }, [promptTab, displayTables, inspectTable]);
+
+  const sampleCacheKey =
+    promptTab === "inspect" &&
+    engineInstalled &&
+    resolvedDataset !== null &&
+    activeInspectTable
+      ? `${resolvedDataset.id}:${dialect}:${activeInspectTable}`
+      : null;
+
+  useEffect(() => {
+    if (!sampleCacheKey || !activeInspectTable || !resolvedDataset) return;
+    const targetTable = displayTables.find((t) => t.name === activeInspectTable);
+    if (
+      !targetTable ||
+      targetTable.sampleRows.length > 0 ||
+      sampleCacheKey in sampleRowsByKey
+    ) {
+      return;
+    }
+    const bridge = window.logixzen?.database;
+    if (!bridge) return;
+    let cancelled = false;
+    const ident = quoteIdent(activeInspectTable, dialect);
+    const sampleSql =
+      dialect === "tsql"
+        ? `SELECT TOP 5 * FROM ${ident};`
+        : `SELECT * FROM ${ident} LIMIT 5;`;
+    const runPromise = isTargetDbLoaded
+      ? bridge.execute(sampleSql)
+      : bridge.isolatedRun(
+          resolveAdaptedSetupSql(
+            resolvedDataset.setupSql,
+            resolvedDataset.dialect,
+            dialect,
+          ),
+          sampleSql,
+        );
+    void runPromise
+      .then((res) => {
+        if (cancelled) return;
+        const rows = res.at(-1)?.rows ?? [];
+        setSampleRowsByKey((prev) =>
+          sampleCacheKey in prev ? prev : { ...prev, [sampleCacheKey]: rows },
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    sampleCacheKey,
+    activeInspectTable,
+    resolvedDataset,
+    displayTables,
+    dialect,
+    isTargetDbLoaded,
+    sampleRowsByKey,
+  ]);
+
+  const inspectorTables = useMemo(() => {
+    if (!sampleCacheKey || !activeInspectTable) return displayTables;
+    const cached = sampleRowsByKey[sampleCacheKey];
+    if (!cached) return displayTables;
+    return displayTables.map((table) =>
+      table.name === activeInspectTable && table.sampleRows.length === 0
+        ? { ...table, sampleRows: cached }
+        : table,
+    );
+  }, [displayTables, sampleCacheKey, activeInspectTable, sampleRowsByKey]);
+
+  const handleLoadTargetDb = useCallback(async (): Promise<void> => {
+    if (!resolvedDataset) return;
+    setLoadingDb(true);
+    setLoadDbError(null);
+    try {
+      await activateDataset(resolvedDataset.id, { reset: false });
+    } catch (error) {
+      setLoadDbError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLoadingDb(false);
+    }
+  }, [resolvedDataset, activateDataset]);
+
+  const openInspector = useCallback((): void => {
+    if (isDesktop && promptCollapsed) togglePrompt();
+    if (!isDesktop) setMobilePane("prompt");
+    setPromptTab((prev) => (prev === "inspect" ? "prompt" : "inspect"));
+  }, [isDesktop, promptCollapsed, togglePrompt]);
 
   const alreadySolved = solvedMap.has(question.id);
 
@@ -280,12 +411,6 @@ function QuestionWorkspace({
     [router, topicQuestions, index, topicId],
   );
 
-  const isSqlQuestion =
-    question.type === "query" ||
-    question.type === "debug-query" ||
-    question.type === "predict-output" ||
-    question.type === "dml-check";
-
   const lastRun = runResults[runResults.length - 1] ?? null;
   const practiceErrorMessage =
     lastRun?.error ??
@@ -296,98 +421,226 @@ function QuestionWorkspace({
 
   const resultExport = useMemo(() => exportResultHandlers("practice-result"), []);
 
-  const promptContent = (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <SemanticBadge
-              variant={
-                question.difficulty === "easy"
-                  ? "success"
-                  : question.difficulty === "medium"
-                    ? "warning"
-                    : "error"
-              }
+  const promptContent =
+    isDesktop && promptCollapsed ? (
+      <div className="flex h-full w-full flex-col items-center bg-surface py-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={togglePrompt}
+          title="Expand prompt panel"
+          aria-label="Expand prompt panel"
+          className="text-muted-dim hover:text-foreground"
+        >
+          <PanelLeftOpen className="size-3.5" />
+        </Button>
+        <span className="mt-3 select-none font-mono text-[10px] uppercase tracking-[0.2em] text-muted-dim [writing-mode:vertical-rl]">
+          {promptTab === "inspect" ? "Inspect" : "Prompt"}
+        </span>
+      </div>
+    ) : (
+      <div className="flex h-full min-h-0 flex-col bg-surface">
+        <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setPromptTab("prompt")}
+              className={cn(
+                "h-6 border px-2 font-mono text-[10.5px] uppercase tracking-wider transition-colors",
+                promptTab === "prompt"
+                  ? "border-primary/40 bg-accent text-accent-foreground"
+                  : "border-transparent text-muted-dim hover:text-foreground",
+              )}
             >
-              {question.difficulty}
-            </SemanticBadge>
-            <span className="numeric border border-border bg-surface-alt px-1.5 py-0.5 font-mono text-[10px] text-muted">
-              {question.points} pts
-            </span>
+              Prompt
+            </button>
+            {isSqlQuestion ? (
+              <button
+                type="button"
+                onClick={() => setPromptTab("inspect")}
+                className={cn(
+                  "flex h-6 items-center gap-1 border px-2 font-mono text-[10.5px] uppercase tracking-wider transition-colors",
+                  promptTab === "inspect"
+                    ? "border-primary/40 bg-accent text-accent-foreground"
+                    : "border-transparent text-muted-dim hover:text-foreground",
+                )}
+              >
+                <Table2 className="size-3" />
+                <span>Inspect</span>
+              </button>
+            ) : null}
           </div>
-
-          <Markdown text={question.description} />
-
-          {question.type === "debug-query" ? (
-            <div className="border border-error/30 bg-error/5 p-3">
-              <div className="section-label mb-1 text-error">Query to fix</div>
-              <pre className="overflow-x-auto font-mono text-[12px] text-foreground">
-                {question.brokenQuery}
-              </pre>
-            </div>
-          ) : null}
-
-          {question.type === "dml-check" ? (
-            <div className="border border-border bg-surface-alt p-3">
-              <div className="section-label mb-1">Write &amp; verify DML</div>
-              <p className="text-[11.5px] text-muted">
-                Write the SQL statement in the editor and submit to test row changes and resulting database state.
-              </p>
-              <p className="mt-1.5 text-[11px] text-muted-dim">
-                Expected rows affected:{" "}
-                <span className="numeric font-mono text-foreground">
-                  {question.expectedChanges}
-                </span>
-              </p>
-            </div>
-          ) : null}
-
-          {question.type === "predict-output" &&
-          question.expectedOutput.length > 0 ? (
-            <div className="border border-border bg-surface-alt p-3">
-              <div className="section-label mb-1">Expected shape</div>
-              <p className="font-mono text-[11.5px] text-muted">
-                {Object.keys(question.expectedOutput[0]).join(" · ")} —{" "}
-                {question.expectedOutput.length} rows
-              </p>
-            </div>
-          ) : null}
-
-          <HintPanel
-            hints={question.hints}
-            revealed={hintsRevealed}
-            onReveal={() => setHintsRevealed((value) => value + 1)}
-          />
-
-          {gradeResult?.passed === true || showSolution ? (
-            <SolutionPanel
-              question={{
-                explanation: question.explanation,
-                solutionSql:
-                  question.type === "dml-check"
-                    ? resolveQuestionSql(
-                        question.dmlStatement,
-                        question.dialects,
-                        dialect,
-                      )
-                    : "solutionSql" in question && question.solutionSql
-                      ? resolveQuestionSql(
-                          question.solutionSql,
-                          question.dialects,
-                          dialect,
-                        )
-                      : undefined,
-              }}
-              open={showSolution}
-              onOpen={() => setShowSolution(true)}
-              renderExplanation={(text) => <Markdown text={text} />}
-            />
+          {isDesktop ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={togglePrompt}
+              title="Collapse prompt panel"
+              aria-label="Collapse prompt panel"
+              className="text-muted-dim hover:text-foreground"
+            >
+              <PanelLeftClose className="size-3.5" />
+            </Button>
           ) : null}
         </div>
+
+        {promptTab === "inspect" && isSqlQuestion ? (
+          resolvedDataset === null ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+              <Database className="size-5 text-muted-dim" />
+              <div className="max-w-sm space-y-1">
+                <p className="text-[12.5px] font-medium text-foreground">
+                  Database &quot;{question.datasetId}&quot; is not installed
+                </p>
+                <p className="text-[11.5px] text-muted">
+                  Install the matching resource pack or import its .sql file to inspect tables and rows.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button asChild size="sm" className="h-7 text-[11px]">
+                  <Link href="/import/resources">Browse Resources</Link>
+                </Button>
+                <Button asChild size="sm" variant="outline" className="h-7 text-[11px]">
+                  <Link href="/import">Import .sql</Link>
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <TableInspector
+              tables={inspectorTables}
+              selected={activeInspectTable}
+              search={inspectSearch}
+              onSearch={setInspectSearch}
+              onSelect={setInspectTable}
+              headerAction={
+                engineInstalled && !isTargetDbLoaded ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    onClick={() => void handleLoadTargetDb()}
+                    disabled={loadingDb}
+                  >
+                    {loadingDb ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <Database className="size-3" />
+                    )}
+                    Load {resolvedDataset.name}
+                  </Button>
+                ) : (
+                  <span className="border border-success/40 bg-success/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-success">
+                    {isTargetDbLoaded ? "Loaded" : "Schema"}
+                  </span>
+                )
+              }
+            />
+          )
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <SemanticBadge
+                  variant={
+                    question.difficulty === "easy"
+                      ? "success"
+                      : question.difficulty === "medium"
+                        ? "warning"
+                        : "error"
+                  }
+                >
+                  {question.difficulty}
+                </SemanticBadge>
+                <span className="numeric border border-border bg-surface-alt px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                  {question.points} pts
+                </span>
+                {isSqlQuestion ? (
+                  <span className="border border-border bg-surface-alt px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                    db: {resolvedDataset?.name ?? question.datasetId}
+                  </span>
+                ) : null}
+              </div>
+
+              <Markdown text={question.description} />
+
+              {question.type === "debug-query" ? (
+                <div className="border border-error/30 bg-error/5 p-3">
+                  <div className="section-label mb-1 text-error">Query to fix</div>
+                  <pre className="overflow-x-auto font-mono text-[12px] text-foreground">
+                    {question.brokenQuery}
+                  </pre>
+                </div>
+              ) : null}
+
+              {question.type === "dml-check" ? (
+                <div className="border border-border bg-surface-alt p-3">
+                  <div className="section-label mb-1">Write &amp; verify DML</div>
+                  <p className="text-[11.5px] text-muted">
+                    Write the SQL statement in the editor and submit to test row changes and resulting database state.
+                  </p>
+                  <p className="mt-1.5 text-[11px] text-muted-dim">
+                    Expected rows affected:{" "}
+                    <span className="numeric font-mono text-foreground">
+                      {question.expectedChanges}
+                    </span>
+                  </p>
+                </div>
+              ) : null}
+
+              {question.type === "predict-output" &&
+              question.expectedOutput.length > 0 ? (
+                <div className="border border-border bg-surface-alt p-3">
+                  <div className="section-label mb-1">Expected shape</div>
+                  <p className="font-mono text-[11.5px] text-muted">
+                    {Object.keys(question.expectedOutput[0]).join(" · ")} —{" "}
+                    {question.expectedOutput.length} rows
+                  </p>
+                </div>
+              ) : null}
+
+              <HintPanel
+                hints={question.hints}
+                revealed={hintsRevealed}
+                onReveal={() => setHintsRevealed((value) => value + 1)}
+              />
+
+              {gradeResult?.passed === true || showSolution ? (
+                <SolutionPanel
+                  question={{
+                    explanation: question.explanation,
+                    solutionSql:
+                      question.type === "dml-check"
+                        ? resolveQuestionSql(
+                            question.dmlStatement,
+                            question.dialects,
+                            dialect,
+                          )
+                        : "solutionSql" in question && question.solutionSql
+                          ? resolveQuestionSql(
+                              question.solutionSql,
+                              question.dialects,
+                              dialect,
+                            )
+                          : undefined,
+                  }}
+                  open={showSolution}
+                  onOpen={() => setShowSolution(true)}
+                  renderMarkdown={(text) => <Markdown text={text} />}
+                />
+              ) : null}
+            </div>
+          </div>
+        )}
       </div>
-    </div>
-  );
+    );
+
+  const dbMissing = isSqlQuestion && resolvedDataset === null;
+  const dbNeedsLoad =
+    isSqlQuestion &&
+    engineInstalled &&
+    resolvedDataset !== null &&
+    !isTargetDbLoaded;
 
   const workspaceContent = (
     <Group orientation="vertical" id="practice-workspace-vertical">
@@ -405,6 +658,18 @@ function QuestionWorkspace({
               ) : null}
             </div>
             <div className="flex items-center gap-1.5">
+              {isSqlQuestion ? (
+                <Button
+                  type="button"
+                  variant={promptTab === "inspect" && !promptCollapsed ? "secondary" : "outline"}
+                  size="sm"
+                  className="h-7 border-border text-[11px]"
+                  onClick={openInspector}
+                >
+                  <Table2 data-icon="inline-start" />
+                  Inspect
+                </Button>
+              ) : null}
               <AddonAssistantControl
                 open={assistantOpen}
                 onToggle={() => setAssistantOpen((prev) => !prev)}
@@ -416,7 +681,7 @@ function QuestionWorkspace({
                   size="sm"
                   className="h-7 border-border text-[11px]"
                   onClick={() => void run()}
-                  disabled={isGrading || answer.trim().length === 0}
+                  disabled={isGrading || dbMissing || answer.trim().length === 0}
                 >
                   {isGrading ? (
                     <Loader2
@@ -434,7 +699,7 @@ function QuestionWorkspace({
                 size="sm"
                 className="h-7 text-[11px]"
                 onClick={() => void submit()}
-                disabled={isGrading || answer.trim().length === 0}
+                disabled={isGrading || dbMissing || answer.trim().length === 0}
               >
                 {isGrading ? (
                   <Loader2
@@ -448,6 +713,48 @@ function QuestionWorkspace({
               </Button>
             </div>
           </div>
+
+          {dbMissing ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/40 bg-warning/10 px-3 py-1.5 text-[11.5px]">
+              <span className="text-foreground">
+                Database <span className="font-mono font-semibold">{question.datasetId}</span> is required for this question.
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button asChild variant="outline" size="xs">
+                  <Link href="/import/resources">Browse Resources</Link>
+                </Button>
+                <Button asChild variant="outline" size="xs">
+                  <Link href="/import">Import .sql</Link>
+                </Button>
+              </div>
+            </div>
+          ) : dbNeedsLoad && resolvedDataset ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-alt px-3 py-1.5 text-[11.5px]">
+              <div className="min-w-0">
+                <span className="text-muted">
+                  Target DB <span className="font-mono font-semibold text-foreground">{resolvedDataset.name}</span> is not active on {activeEngineName}
+                  {activeDatasetId ? ` (active: ${activeDatasetId})` : ""}.
+                </span>
+                {loadDbError ? (
+                  <span className="ml-2 font-mono text-[10.5px] text-error">{loadDbError}</span>
+                ) : null}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => void handleLoadTargetDb()}
+                disabled={loadingDb}
+              >
+                {loadingDb ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <Database className="size-3" />
+                )}
+                Load {resolvedDataset.name}
+              </Button>
+            </div>
+          ) : null}
 
           <div className="min-h-0 flex-1 overflow-auto">
             {isSqlQuestion ? (
@@ -656,7 +963,11 @@ function QuestionWorkspace({
                     : "text-muted-dim hover:text-foreground",
                 )}
               >
-                {tab === "prompt" ? "Prompt" : isSqlQuestion ? "Editor & Results" : "Answer & Tests"}
+                {tab === "prompt"
+                  ? "Prompt"
+                  : isSqlQuestion
+                    ? "Editor & Results"
+                    : "Answer & Tests"}
               </button>
             ))}
           </div>
@@ -672,7 +983,16 @@ function QuestionWorkspace({
               id="practice-split"
               className="min-h-0 min-w-0 flex-1"
             >
-              <Panel id="prompt" defaultSize="42%" minSize="26%" maxSize="60%">
+              <Panel
+                id="prompt"
+                panelRef={promptRef}
+                defaultSize="42%"
+                minSize="24%"
+                maxSize="60%"
+                collapsible
+                collapsedSize={32}
+                onResize={handlePromptResize}
+              >
                 {promptContent}
               </Panel>
               <Separator className="w-px bg-border transition-colors hover:bg-primary/60" />

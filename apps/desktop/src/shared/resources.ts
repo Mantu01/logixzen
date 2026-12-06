@@ -1,18 +1,21 @@
-export type OfficialResourceKind = "databases" | "questions" | "notes";
-
 export const PACK_BASE_URL =
-  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/data";
+  "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/data/sql";
 
-export const OFFICIAL_RESOURCE_FILES: Record<OfficialResourceKind, string> = {
-  databases: "sample-databases.sql",
-  questions: "sample-questions.json",
-  notes: "sample-notes.json",
-};
+export const OFFICIAL_RESOURCE_FILES = [
+  "school-db.sql",
+  "company-db.sql",
+  "sql-basics.json",
+  "sql-advanced.json",
+  "sql-notes.json",
+] as const;
 
-export function isOfficialResourceKind(
+export type OfficialResourceFile = (typeof OFFICIAL_RESOURCE_FILES)[number];
+
+export function isOfficialResourceFile(
   value: unknown,
-): value is OfficialResourceKind {
+): value is OfficialResourceFile {
   return (
-    value === "databases" || value === "questions" || value === "notes"
+    typeof value === "string" &&
+    (OFFICIAL_RESOURCE_FILES as readonly string[]).includes(value)
   );
 }

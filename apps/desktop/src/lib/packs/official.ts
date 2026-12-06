@@ -1,12 +1,16 @@
 import {
-  OFFICIAL_RESOURCE_FILES,
   PACK_BASE_URL,
-  type OfficialResourceKind,
+  type OfficialResourceFile,
 } from "@/shared/resources";
-import type { PackKind } from "./types";
 
 type ResourceLevel = "Beginner" | "Advanced" | "Complete";
 export type ResourceTrackKind = "practice" | "notes";
+
+export interface PracticeResourcePair {
+  databaseFile: OfficialResourceFile;
+  datasetId: string;
+  questionsFile: OfficialResourceFile;
+}
 
 export interface OfficialResource {
   id: string;
@@ -14,18 +18,20 @@ export interface OfficialResource {
   kind: ResourceTrackKind;
   level: ResourceLevel;
   summary: string;
-  includesDatabase: boolean;
+  databaseCount: number;
+  questionCount: number;
+  tracks: PracticeResourcePair[] | null;
+  notesFile?: OfficialResourceFile;
+  requiredDatasetIds: string[];
   topics: string[] | null;
-  noteCategories: string[] | null;
 }
 
 export async function fetchResourceFile(
-  kind: Exclude<PackKind, "bundle">,
+  file: OfficialResourceFile,
 ): Promise<string> {
-  const resourceKind = kind as OfficialResourceKind;
   if (typeof window !== "undefined" && window.logixzen?.resources?.fetch) {
     try {
-      return await window.logixzen.resources.fetch(resourceKind);
+      return await window.logixzen.resources.fetch(file);
     } catch (error) {
       const raw = error instanceof Error ? error.message : String(error);
       throw new Error(
@@ -33,52 +39,37 @@ export async function fetchResourceFile(
       );
     }
   }
-  const fileName = OFFICIAL_RESOURCE_FILES[resourceKind];
   let response: Response;
   try {
-    response = await fetch(`${PACK_BASE_URL}/${fileName}`, {
+    response = await fetch(`${PACK_BASE_URL}/${file}`, {
       cache: "no-store",
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `Could not download ${fileName}: ${detail}. Check your internet connection or import a local file.`,
+      `Could not download ${file} from GitHub: ${detail}. Check your internet connection or import a local file.`,
     );
   }
   if (!response.ok) {
     throw new Error(
-      `Could not download ${fileName} (HTTP ${response.status}). Check your connection or import a local file.`,
+      `Could not download ${file} from GitHub (HTTP ${response.status}). Check your connection or import a local file.`,
     );
   }
   return response.text();
 }
 
 export const BASICS_TOPICS = [
-  "select-basics",
-  "where-filters",
-  "order-by",
-  "aggregate-functions",
-  "group-by",
-  "joins",
-  "string-functions",
-  "date-functions",
-  "null-handling",
-  "dml",
-  "ddl",
+  "select-filtering",
+  "joins-aggregates",
+  "null-semantics",
+  "data-modification",
 ];
 
-export const INTERVIEW_TOPICS = [
-  "subqueries",
-  "set-operations",
+export const ADVANCED_TOPICS = [
   "window-functions",
-  "cte",
-  "index-constraints",
-  "transactions",
-  "advanced-select",
-  "performance",
-  "database-design",
-  "real-world",
-  "challenge",
+  "subqueries-ctes",
+  "self-joins",
+  "set-operations",
 ];
 
 export const OFFICIAL_RESOURCES: OfficialResource[] = [
@@ -88,21 +79,37 @@ export const OFFICIAL_RESOURCES: OfficialResource[] = [
     kind: "practice",
     level: "Beginner",
     summary:
-      "School database + beginner practice tracks from SELECT basics and filtering through joins, dates, DML, and DDL.",
-    includesDatabase: true,
+      "Installs the single School SQL database (`school-db.sql`) and 6 beginner exercises built specifically on its schema.",
+    databaseCount: 1,
+    questionCount: 6,
+    tracks: [
+      {
+        databaseFile: "school-db.sql",
+        datasetId: "school",
+        questionsFile: "sql-basics.json",
+      },
+    ],
+    requiredDatasetIds: ["school"],
     topics: BASICS_TOPICS,
-    noteCategories: null,
   },
   {
-    id: "sql-interview",
-    title: "Interview SQL",
+    id: "sql-advanced",
+    title: "Advanced & Interview SQL",
     kind: "practice",
     level: "Advanced",
     summary:
-      "School database + advanced subqueries, window functions, CTEs, performance optimization, and interview challenges.",
-    includesDatabase: true,
-    topics: INTERVIEW_TOPICS,
-    noteCategories: null,
+      "Installs the single Company SQL database (`company-db.sql`) and 6 window, CTE, self-join, and set-operation challenges.",
+    databaseCount: 1,
+    questionCount: 6,
+    tracks: [
+      {
+        databaseFile: "company-db.sql",
+        datasetId: "company",
+        questionsFile: "sql-advanced.json",
+      },
+    ],
+    requiredDatasetIds: ["company"],
+    topics: ADVANCED_TOPICS,
   },
   {
     id: "sql-complete",
@@ -110,10 +117,23 @@ export const OFFICIAL_RESOURCES: OfficialResource[] = [
     kind: "practice",
     level: "Complete",
     summary:
-      "Full School database paired with every SQL topic and all 171 graded practice exercises.",
-    includesDatabase: true,
+      "Installs both School and Company databases (one `.sql` per DB) together with all 12 curated SQL practice questions.",
+    databaseCount: 2,
+    questionCount: 12,
+    tracks: [
+      {
+        databaseFile: "school-db.sql",
+        datasetId: "school",
+        questionsFile: "sql-basics.json",
+      },
+      {
+        databaseFile: "company-db.sql",
+        datasetId: "company",
+        questionsFile: "sql-advanced.json",
+      },
+    ],
+    requiredDatasetIds: ["school", "company"],
     topics: null,
-    noteCategories: null,
   },
   {
     id: "sql-notes",
@@ -121,9 +141,12 @@ export const OFFICIAL_RESOURCES: OfficialResource[] = [
     kind: "notes",
     level: "Complete",
     summary:
-      "Standalone reference notes organized into categories covering syntax, joins, window functions, schema design, and query tuning.",
-    includesDatabase: false,
+      "6 concise reference guides covering query execution order, NULL logic, joins, CTEs, window ranking, and constraints.",
+    databaseCount: 0,
+    questionCount: 0,
+    tracks: null,
+    notesFile: "sql-notes.json",
+    requiredDatasetIds: [],
     topics: null,
-    noteCategories: null,
   },
 ];

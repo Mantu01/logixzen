@@ -11,6 +11,7 @@ import {
   type AgentMessage,
   type AiConfigView,
   type AiModelProfileView,
+  type AiProcessStep,
   type ChatStreamEvent,
   type ChatTurnRequest,
   type ChatTurnResponse,
@@ -23,6 +24,7 @@ interface ThreadItem {
   text: string;
   thinking?: string;
   tools: AgentToolStep[];
+  steps?: AiProcessStep[];
   aborted?: boolean;
 }
 
@@ -36,6 +38,7 @@ interface StoredThread {
 
 interface ThreadStorePayload {
   activeId: string;
+  deepThinking?: boolean;
   threads: StoredThread[];
 }
 
@@ -56,7 +59,7 @@ function createId(prefix: string): string {
 function emptyThread(): StoredThread {
   return {
     id: createId("thread"),
-    title: "New thread",
+    title: "New conversation",
     updatedAt: Date.now(),
     items: [],
     history: [],
@@ -76,7 +79,7 @@ function sanitizeStoredThreads(raw: unknown): ThreadStorePayload | null {
     }
     threads.push({
       id: t.id,
-      title: typeof t.title === "string" && t.title.trim() ? t.title : "New thread",
+      title: typeof t.title === "string" && t.title.trim() ? t.title : "New conversation",
       updatedAt: typeof t.updatedAt === "number" ? t.updatedAt : Date.now(),
       items: t.items as ThreadItem[],
       history: t.history as AgentMessage[],
@@ -87,19 +90,37 @@ function sanitizeStoredThreads(raw: unknown): ThreadStorePayload | null {
     typeof obj.activeId === "string" && threads.some((t) => t.id === obj.activeId)
       ? obj.activeId
       : threads[0]!.id;
-  return { activeId, threads };
+  return {
+    activeId,
+    deepThinking: obj.deepThinking === true,
+    threads,
+  };
 }
 
-function extractSqlBlocks(markdown: string): string[] {
-  const blocks: string[] = [];
-  const re = /```(?:sql|sqlite|postgres|postgresql|mysql|tsql)?\s*\r?\n([\s\S]*?)```/gi;
-  let match: RegExpExecArray | null = re.exec(markdown);
-  while (match !== null) {
-    const code = match[1]?.trim();
-    if (code) blocks.push(code);
-    match = re.exec(markdown);
+function legacyStepsFromItem(item: ThreadItem): AiProcessStep[] {
+  if (Array.isArray(item.steps) && item.steps.length > 0) {
+    return item.steps;
   }
-  return blocks;
+  const steps: AiProcessStep[] = [];
+  if (item.thinking) {
+    steps.push({
+      id: `${item.id}:thinking`,
+      kind: "thinking",
+      title: "Reasoning",
+      status: "done",
+      detail: item.thinking,
+    });
+  }
+  for (const tool of item.tools) {
+    steps.push({
+      id: tool.id,
+      kind: "tool",
+      title: tool.label,
+      status: tool.status,
+      ...(tool.output ? { output: tool.output } : {}),
+    });
+  }
+  return steps;
 }
 
 function quickPrompts(context: AssistantPageContext): QuickPrompt[] {
@@ -185,6 +206,176 @@ function openAssistantSettings(context: AssistantPageContext): void {
   );
 }
 
+function PlusIcon(): React.ReactElement {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+function CloseIcon(): React.ReactElement {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+function HistoryIcon(): React.ReactElement {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+function SettingsIcon(): React.ReactElement {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9L11 5M5 11l-1.1 1.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+function DotsIcon(): React.ReactElement {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <circle cx="3.5" cy="8" r="1.2" />
+      <circle cx="8" cy="8" r="1.2" />
+      <circle cx="12.5" cy="8" r="1.2" />
+    </svg>
+  );
+}
+
+function ChevronIcon({ down }: { down: boolean }): React.ReactElement {
+  return (
+    <svg
+      width="11"
+      height="11"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      style={{ transform: down ? "rotate(90deg)" : "none", transition: "transform 120ms ease" }}
+    >
+      <path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+function stepKindLabel(kind: AiProcessStep["kind"]): string {
+  if (kind === "tool") return "TOOL";
+  if (kind === "observation") return "CHECK";
+  return "THOUGHT";
+}
+
+function ProcessAccordion({
+  scopeId,
+  steps,
+  streaming,
+  open,
+  onToggleOpen,
+  expandedStepIds,
+  onToggleStep,
+}: {
+  scopeId: string;
+  steps: AiProcessStep[];
+  streaming: boolean;
+  open: boolean;
+  onToggleOpen: () => void;
+  expandedStepIds: Set<string>;
+  onToggleStep: (key: string) => void;
+}): React.ReactElement | null {
+  if (steps.length === 0) return null;
+
+  const hasError = steps.some((s) => s.status === "error");
+  const isRunning = streaming || steps.some((s) => s.status === "running");
+  const label = streaming
+    ? `Thinking · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`
+    : `Thinking · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
+
+  return (
+    <div className="ai-process">
+      <button
+        type="button"
+        className="ai-process-toggle"
+        aria-expanded={open}
+        onClick={onToggleOpen}
+      >
+        <span className="ai-process-left">
+          {isRunning ? (
+            <span className="ai-spinner" aria-hidden="true" />
+          ) : (
+            <span
+              className={`ai-step-dot ${hasError ? "is-error" : "is-ok"}`}
+              aria-hidden="true"
+            />
+          )}
+          <span className="ai-process-title">{label}</span>
+        </span>
+        <ChevronIcon down={open} />
+      </button>
+
+      {open ? (
+        <div className="ai-steps-list">
+          {steps.map((step, index) => {
+            const stepKey = `${scopeId}:${step.id}:${index}`;
+            const hasBody = Boolean(step.detail || step.input || step.output);
+            const stepOpen = expandedStepIds.has(stepKey);
+
+            return (
+              <div key={stepKey} className="ai-step-card">
+                <button
+                  type="button"
+                  className="ai-step-row"
+                  disabled={!hasBody}
+                  aria-expanded={hasBody ? stepOpen : undefined}
+                  onClick={() => hasBody && onToggleStep(stepKey)}
+                >
+                  <span
+                    className={`ai-step-dot ${
+                      step.status === "running"
+                        ? "is-running"
+                        : step.status === "error"
+                          ? "is-error"
+                          : "is-ok"
+                    }`}
+                  />
+                  <span className="ai-step-kind">{stepKindLabel(step.kind)}</span>
+                  <span className="ai-step-title">{step.title}</span>
+                  {hasBody ? (
+                    <span className="ai-step-chevron">{stepOpen ? "−" : "+"}</span>
+                  ) : null}
+                </button>
+                {hasBody && stepOpen ? (
+                  <div className="ai-step-body">
+                    {step.detail ? (
+                      <pre className="ai-step-pre">{step.detail}</pre>
+                    ) : null}
+                    {step.input ? (
+                      <div className="ai-step-section">
+                        <span className="ai-step-label">Arguments</span>
+                        <pre className="ai-step-pre">{step.input}</pre>
+                      </div>
+                    ) : null}
+                    {step.output ? (
+                      <div className="ai-step-section">
+                        <span className="ai-step-label">Result</span>
+                        <pre className="ai-step-pre">{step.output}</pre>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function AiDrawer({
   context,
 }: {
@@ -196,27 +387,32 @@ export function AiDrawer({
   const [threads, setThreads] = useState<StoredThread[]>(() => [emptyThread()]);
   const [activeThreadId, setActiveThreadId] = useState<string>("");
   const [threadsLoaded, setThreadsLoaded] = useState(false);
-  const [threadsOpen, setThreadsOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openMenuThreadId, setOpenMenuThreadId] = useState<string | null>(null);
+  const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [deepThinking, setDeepThinking] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
 
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [liveThinking, setLiveThinking] = useState("");
   const [liveText, setLiveText] = useState("");
-  const [liveTools, setLiveTools] = useState<AgentToolStep[]>([]);
-  const [showLiveThinking, setShowLiveThinking] = useState(true);
-  const [expandedThinkingIds, setExpandedThinkingIds] = useState<Set<string>>(
+  const [liveSteps, setLiveSteps] = useState<AiProcessStep[]>([]);
+  const [liveProcessOpen, setLiveProcessOpen] = useState(true);
+  const [expandedProcessIds, setExpandedProcessIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [expandedToolIds, setExpandedToolIds] = useState<Set<string>>(
+  const [expandedStepIds, setExpandedStepIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const cancelledRef = useRef(false);
   const activeStreamIdRef = useRef<string | null>(null);
   const liveThinkingRef = useRef("");
   const liveTextRef = useRef("");
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const modelDropdownRef = useRef<HTMLDivElement | null>(null);
 
   const activeThread = useMemo(
     () => threads.find((t) => t.id === activeThreadId) ?? threads[0]!,
@@ -224,13 +420,18 @@ export function AiDrawer({
   );
 
   const persistThreads = useCallback(
-    (nextThreads: StoredThread[], nextActiveId: string) => {
+    (
+      nextThreads: StoredThread[],
+      nextActiveId: string,
+      nextDeepThinking = deepThinking,
+    ) => {
       void invokeAi("threads.set", {
         activeId: nextActiveId,
+        deepThinking: nextDeepThinking,
         threads: nextThreads,
       }).catch(() => undefined);
     },
-    [],
+    [deepThinking],
   );
 
   useEffect(() => {
@@ -240,6 +441,7 @@ export function AiDrawer({
         if (parsed !== null) {
           setThreads(parsed.threads);
           setActiveThreadId(parsed.activeId);
+          setDeepThinking(parsed.deepThinking === true);
         } else {
           const fresh = emptyThread();
           setThreads([fresh]);
@@ -267,6 +469,27 @@ export function AiDrawer({
   }, [refreshConfig, context.open]);
 
   useEffect(() => {
+    if (!modelMenuOpen) return;
+    const onPointerDown = (event: MouseEvent): void => {
+      if (
+        modelDropdownRef.current &&
+        !modelDropdownRef.current.contains(event.target as Node)
+      ) {
+        setModelMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setModelMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [modelMenuOpen]);
+
+  useEffect(() => {
     return onAiEvent<ChatStreamEvent>("chat.stream", (event) => {
       if (!event || event.streamId !== activeStreamIdRef.current) return;
       if (event.type === "thinking_delta") {
@@ -281,7 +504,7 @@ export function AiDrawer({
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ block: "end" });
-  }, [activeThread.items.length, liveTools.length, liveText, liveThinking]);
+  }, [activeThread.items.length, liveSteps.length, liveText, liveThinking]);
 
   const modelOptions: AssistantModelOption[] = useMemo(() => {
     if (context.models && context.models.length > 0) return context.models;
@@ -331,6 +554,13 @@ export function AiDrawer({
     }
   }, []);
 
+  const toggleDeepThinking = (): void => {
+    if (running) return;
+    const next = !deepThinking;
+    setDeepThinking(next);
+    persistThreads(threads, activeThread.id, next);
+  };
+
   const runTurn = async (
     promptText: string,
     options?: { resumeIndex?: number },
@@ -351,8 +581,8 @@ export function AiDrawer({
     setRunning(true);
     setLiveThinking("");
     setLiveText("");
-    setLiveTools([]);
-    setShowLiveThinking(true);
+    setLiveSteps([]);
+    setLiveProcessOpen(true);
     if (!isResume) {
       setInput("");
       const userItem: ThreadItem = {
@@ -369,8 +599,10 @@ export function AiDrawer({
       }));
     }
 
+    let latestSteps: AiProcessStep[] = [];
     const collectedTools: AgentToolStep[] = [];
     const baseTools = baseItem?.tools ?? [];
+    const baseSteps = baseItem ? legacyStepsFromItem(baseItem) : [];
 
     try {
       const outcome = await runAgentSession({
@@ -379,13 +611,17 @@ export function AiDrawer({
         context,
         modelId: activeModel.id,
         streamId,
+        deepThinking,
         callMainTurn: (request: ChatTurnRequest) =>
           invokeAi<ChatTurnResponse>("chat.turn", request),
         onToolStep: (step) => {
           const existingIdx = collectedTools.findIndex((s) => s.id === step.id);
           if (existingIdx >= 0) collectedTools[existingIdx] = step;
           else collectedTools.push(step);
-          setLiveTools([...collectedTools]);
+        },
+        onProcessStep: (steps) => {
+          latestSteps = steps;
+          setLiveSteps(steps);
         },
         isCancelled: () => cancelledRef.current,
       });
@@ -403,15 +639,19 @@ export function AiDrawer({
       const mergedTools = isResume
         ? [...baseTools, ...outcome.toolSteps]
         : outcome.toolSteps;
+      const finalSteps =
+        outcome.processSteps.length > 0 ? outcome.processSteps : latestSteps;
+      const mergedSteps = isResume ? [...baseSteps, ...finalSteps] : finalSteps;
       const wasAborted = outcome.status === "aborted";
 
-      if (mergedText || mergedThinking || mergedTools.length > 0 || !wasAborted) {
+      if (mergedText || mergedThinking || mergedSteps.length > 0 || !wasAborted) {
         const assistantItem: ThreadItem = {
           id: baseItem?.id ?? createId("a"),
           role: "assistant",
           text: mergedText || (wasAborted ? "(Paused before output)" : "(Empty response)"),
           ...(mergedThinking ? { thinking: mergedThinking } : {}),
           tools: mergedTools,
+          ...(mergedSteps.length > 0 ? { steps: mergedSteps } : {}),
           ...(wasAborted ? { aborted: true } : {}),
         };
 
@@ -437,6 +677,7 @@ export function AiDrawer({
               role: "error",
               text: message,
               tools: collectedTools,
+              ...(latestSteps.length > 0 ? { steps: latestSteps } : {}),
             },
           ],
         }));
@@ -447,18 +688,8 @@ export function AiDrawer({
       liveTextRef.current = "";
       setLiveThinking("");
       setLiveText("");
-      setLiveTools([]);
+      setLiveSteps([]);
       setRunning(false);
-    }
-  };
-
-  const copyText = async (text: string, key: string): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey(null), 1500);
-    } catch {
-      setCopiedKey(null);
     }
   };
 
@@ -468,8 +699,21 @@ export function AiDrawer({
     const next = [fresh, ...threads.filter((t) => t.items.length > 0)];
     setThreads(next);
     setActiveThreadId(fresh.id);
-    setThreadsOpen(false);
+    setSidebarOpen(false);
+    setOpenMenuThreadId(null);
+    setRenamingThreadId(null);
     persistThreads(next, fresh.id);
+  };
+
+  const commitRename = (id: string): void => {
+    const trimmed = renameDraft.trim();
+    if (trimmed.length > 0) {
+      const next = threads.map((t) => (t.id === id ? { ...t, title: trimmed } : t));
+      setThreads(next);
+      persistThreads(next, activeThread.id);
+    }
+    setRenamingThreadId(null);
+    setRenameDraft("");
   };
 
   const deleteThread = (id: string): void => {
@@ -481,11 +725,12 @@ export function AiDrawer({
       : next[0]!.id;
     setThreads(next);
     setActiveThreadId(nextActive);
+    setOpenMenuThreadId(null);
     persistThreads(next, nextActive);
   };
 
-  const toggleThinking = (id: string): void => {
-    setExpandedThinkingIds((prev) => {
+  const toggleProcess = (id: string): void => {
+    setExpandedProcessIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -493,8 +738,8 @@ export function AiDrawer({
     });
   };
 
-  const toggleToolDetail = (key: string): void => {
-    setExpandedToolIds((prev) => {
+  const toggleStep = (key: string): void => {
+    setExpandedStepIds((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -503,106 +748,204 @@ export function AiDrawer({
   };
 
   const prompts = quickPrompts(context);
-  const contextLabel = `${context.page} · ${context.dialect.toUpperCase()}`;
   const lastItem = activeThread.items[activeThread.items.length - 1];
   const lastPausedIndex =
     !running && lastItem?.role === "assistant" && lastItem.aborted
       ? activeThread.items.length - 1
       : -1;
 
+  const liveStreamingSteps = useMemo<AiProcessStep[]>(() => {
+    if (!liveThinking) return liveSteps;
+    const hasStreamingThought = liveSteps.some(
+      (s) => s.kind === "thinking" && s.detail === liveThinking,
+    );
+    if (hasStreamingThought) return liveSteps;
+    return [
+      ...liveSteps,
+      {
+        id: "live-thought",
+        kind: "thinking",
+        title: "Reasoning",
+        status: "running",
+        detail: liveThinking,
+      },
+    ];
+  }, [liveSteps, liveThinking]);
+
   return (
     <div className="ai-root">
       <header className="ai-head">
         <div className="ai-head-identity">
+          <button
+            type="button"
+            className={`ai-icon-btn ${sidebarOpen ? "is-active" : ""}`}
+            onClick={() => {
+              setSidebarOpen((prev) => !prev);
+              setOpenMenuThreadId(null);
+            }}
+            aria-label="Conversation history"
+            title="History"
+          >
+            <HistoryIcon />
+          </button>
           <span className="ai-title">Assistant</span>
-          <span className="ai-context">{contextLabel}</span>
-          {context.databaseName ? (
-            <span className="ai-db-tag" title={context.databaseName}>
-              {context.databaseName}
-            </span>
-          ) : null}
         </div>
         <div className="ai-head-actions">
           <button
             type="button"
-            className="ai-text-btn"
-            onClick={() => setThreadsOpen((prev) => !prev)}
-          >
-            History ({threads.filter((t) => t.items.length > 0).length})
-          </button>
-          <button
-            type="button"
-            className="ai-text-btn"
+            className="ai-icon-btn"
             onClick={createNewThread}
             disabled={running}
+            aria-label="New conversation"
+            title="New conversation"
           >
-            New
+            <PlusIcon />
           </button>
           <button
             type="button"
-            className="ai-text-btn"
-            onClick={() => openAssistantSettings(context)}
-          >
-            Settings
-          </button>
-          <button
-            type="button"
-            className="ai-text-btn"
+            className="ai-icon-btn"
             onClick={() => context.onClose()}
             aria-label="Close assistant"
+            title="Close"
           >
-            Close
+            <CloseIcon />
           </button>
         </div>
       </header>
 
-      {threadsOpen ? (
-        <div className="ai-threads-drawer">
-          <div className="ai-threads-head">
-            <span>Saved conversations</span>
-            <button
-              type="button"
-              className="ai-text-btn"
-              onClick={() => setThreadsOpen(false)}
-            >
-              Done
-            </button>
-          </div>
-          <div className="ai-threads-list">
-            {threads.map((t) => (
-              <div
-                key={t.id}
-                className={`ai-thread-row ${t.id === activeThread.id ? "is-active" : ""}`}
+      {sidebarOpen ? (
+        <div
+          className="ai-sidebar-backdrop"
+          onClick={() => {
+            setSidebarOpen(false);
+            setOpenMenuThreadId(null);
+            setRenamingThreadId(null);
+          }}
+        >
+          <aside
+            className="ai-sidebar"
+            onClick={(event) => event.stopPropagation()}
+            aria-label="Assistant navigation"
+          >
+            <div className="ai-sidebar-head">
+              <span>History</span>
+              <button
+                type="button"
+                className="ai-icon-btn"
+                onClick={() => setSidebarOpen(false)}
+                aria-label="Close history sidebar"
               >
-                <button
-                  type="button"
-                  className="ai-thread-select"
-                  disabled={running}
-                  onClick={() => {
-                    setActiveThreadId(t.id);
-                    setThreadsOpen(false);
-                    persistThreads(threads, t.id);
-                  }}
-                >
-                  <span className="ai-thread-name">{t.title}</span>
-                  <span className="ai-thread-meta">
-                    {t.items.length} msg
-                  </span>
-                </button>
-                {threads.length > 1 || t.items.length > 0 ? (
-                  <button
-                    type="button"
-                    className="ai-text-btn"
-                    disabled={running}
-                    onClick={() => deleteThread(t.id)}
-                    aria-label={`Delete ${t.title}`}
+                <CloseIcon />
+              </button>
+            </div>
+            <div className="ai-sidebar-actions">
+              <button
+                type="button"
+                className="ai-sidebar-action"
+                onClick={createNewThread}
+                disabled={running}
+              >
+                <PlusIcon />
+                <span>New conversation</span>
+              </button>
+              <button
+                type="button"
+                className="ai-sidebar-action"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  openAssistantSettings(context);
+                }}
+              >
+                <SettingsIcon />
+                <span>Settings</span>
+              </button>
+            </div>
+            <div className="ai-threads-list">
+              {threads.map((t) => {
+                const menuOpen = openMenuThreadId === t.id;
+                const renaming = renamingThreadId === t.id;
+                return (
+                  <div
+                    key={t.id}
+                    className={`ai-thread-row ${t.id === activeThread.id ? "is-active" : ""}`}
                   >
-                    Del
-                  </button>
-                ) : null}
-              </div>
-            ))}
-          </div>
+                    {renaming ? (
+                      <input
+                        autoFocus
+                        className="ai-thread-rename"
+                        value={renameDraft}
+                        onChange={(event) => setRenameDraft(event.target.value)}
+                        onBlur={() => commitRename(t.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            commitRename(t.id);
+                          } else if (event.key === "Escape") {
+                            setRenamingThreadId(null);
+                            setRenameDraft("");
+                          }
+                        }}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="ai-thread-select"
+                        disabled={running}
+                        onClick={() => {
+                          setActiveThreadId(t.id);
+                          setSidebarOpen(false);
+                          setOpenMenuThreadId(null);
+                          persistThreads(threads, t.id);
+                        }}
+                      >
+                        <span className="ai-thread-name">{t.title}</span>
+                      </button>
+                    )}
+
+                    {!renaming ? (
+                      <div className="ai-thread-menu-wrap">
+                        <button
+                          type="button"
+                          className="ai-icon-btn"
+                          disabled={running}
+                          aria-label={`Thread actions for ${t.title}`}
+                          onClick={() =>
+                            setOpenMenuThreadId((prev) =>
+                              prev === t.id ? null : t.id,
+                            )
+                          }
+                        >
+                          <DotsIcon />
+                        </button>
+                        {menuOpen ? (
+                          <div className="ai-thread-popover">
+                            <button
+                              type="button"
+                              className="ai-popover-item"
+                              onClick={() => {
+                                setOpenMenuThreadId(null);
+                                setRenamingThreadId(t.id);
+                                setRenameDraft(t.title);
+                              }}
+                            >
+                              Rename
+                            </button>
+                            <button
+                              type="button"
+                              className="ai-popover-item is-danger"
+                              onClick={() => deleteThread(t.id)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
         </div>
       ) : null}
 
@@ -655,7 +998,7 @@ export function AiDrawer({
             <p className="ai-empty-title">SQL Assistant</p>
             <p className="ai-empty-text">
               {context.databaseName !== null
-                ? `Active DB: ${context.databaseName}. Inspects tables, plans, read queries, errors, and notes with no step limits.`
+                ? `Active DB: ${context.databaseName}. Inspects schema, query plans, sample rows, errors, and notes.`
                 : "Ask about SQL, errors, schema design, or study notes."}
             </p>
           </div>
@@ -676,8 +1019,8 @@ export function AiDrawer({
                   </div>
                 );
               }
-              const thinkingOpen = expandedThinkingIds.has(item.id);
-              const sqlBlocks = extractSqlBlocks(item.text);
+              const steps = legacyStepsFromItem(item);
+              const processOpen = expandedProcessIds.has(item.id);
 
               return (
                 <article key={item.id} className="ai-message">
@@ -700,116 +1043,20 @@ export function AiDrawer({
                           Continue
                         </button>
                       ) : null}
-                      <button
-                        type="button"
-                        className="ai-text-btn"
-                        onClick={() => void copyText(item.text, item.id)}
-                      >
-                        {copiedKey === item.id ? "Copied" : "Copy"}
-                      </button>
                     </div>
                   </div>
 
-                  {item.thinking ? (
-                    <div className="ai-thinking">
-                      <button
-                        type="button"
-                        className="ai-thinking-toggle"
-                        onClick={() => toggleThinking(item.id)}
-                      >
-                        <span>
-                          Thinking ({item.thinking.length} chars)
-                        </span>
-                        <span>{thinkingOpen ? "Hide" : "Show"}</span>
-                      </button>
-                      {thinkingOpen ? (
-                        <pre className="ai-thinking-body">{item.thinking}</pre>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {item.tools.length > 0 ? (
-                    <div className="ai-tools-list">
-                      {item.tools.map((tool, tIdx) => {
-                        const key = `${item.id}:${tool.id}:${tIdx}`;
-                        const open = expandedToolIds.has(key);
-                        return (
-                          <div key={key} className="ai-tool-card">
-                            <button
-                              type="button"
-                              className="ai-tool-row"
-                              onClick={() => toggleToolDetail(key)}
-                            >
-                              <span
-                                className={`ai-tool-dot ${
-                                  tool.status === "error" ? "is-error" : "is-ok"
-                                }`}
-                              />
-                              <span className="ai-tool-name">{tool.label}</span>
-                              <span className="ai-tool-chevron">
-                                {open ? "−" : "+"}
-                              </span>
-                            </button>
-                            {open && tool.output ? (
-                              <pre className="ai-tool-output">{tool.output}</pre>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : null}
+                  <ProcessAccordion
+                    scopeId={item.id}
+                    steps={steps}
+                    streaming={false}
+                    open={processOpen}
+                    onToggleOpen={() => toggleProcess(item.id)}
+                    expandedStepIds={expandedStepIds}
+                    onToggleStep={toggleStep}
+                  />
 
                   <Markdown text={item.text} />
-
-                  {sqlBlocks.length > 0 &&
-                  (context.applySql || context.runSqlInWorkspace) ? (
-                    <div className="ai-sql-actions">
-                      {sqlBlocks.map((sql, sIdx) => {
-                        const labelSuffix =
-                          sqlBlocks.length > 1 ? ` #${sIdx + 1}` : "";
-                        const copyId = `${item.id}:sql:${sIdx}`;
-                        return (
-                          <div key={copyId} className="ai-sql-action-row">
-                            <span className="ai-sql-tag">{`SQL${labelSuffix}`}</span>
-                            {context.applySql ? (
-                              <button
-                                type="button"
-                                className="ai-action-btn"
-                                onClick={() => context.applySql?.(sql, "replace")}
-                              >
-                                Apply
-                              </button>
-                            ) : null}
-                            {context.applySql && context.page === "editor" ? (
-                              <button
-                                type="button"
-                                className="ai-action-btn"
-                                onClick={() => context.applySql?.(sql, "new-tab")}
-                              >
-                                New tab
-                              </button>
-                            ) : null}
-                            {context.runSqlInWorkspace ? (
-                              <button
-                                type="button"
-                                className="ai-action-btn is-accent"
-                                onClick={() => context.runSqlInWorkspace?.(sql)}
-                              >
-                                Run
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="ai-action-btn"
-                              onClick={() => void copyText(sql, copyId)}
-                            >
-                              {copiedKey === copyId ? "Copied" : "Copy SQL"}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : null}
                 </article>
               );
             })}
@@ -823,48 +1070,21 @@ export function AiDrawer({
                   </span>
                 </div>
 
-                {liveThinking ? (
-                  <div className="ai-thinking">
-                    <button
-                      type="button"
-                      className="ai-thinking-toggle"
-                      onClick={() => setShowLiveThinking((prev) => !prev)}
-                    >
-                      <span>Thinking ({liveThinking.length} chars)</span>
-                      <span>{showLiveThinking ? "Hide" : "Show"}</span>
-                    </button>
-                    {showLiveThinking ? (
-                      <pre className="ai-thinking-body">{liveThinking}</pre>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {liveTools.length > 0 ? (
-                  <div className="ai-tools-list">
-                    {liveTools.map((tool) => (
-                      <div key={tool.id} className="ai-tool-card">
-                        <div className="ai-tool-row">
-                          <span
-                            className={`ai-tool-dot ${
-                              tool.status === "running"
-                                ? "is-running"
-                                : tool.status === "error"
-                                  ? "is-error"
-                                  : "is-ok"
-                            }`}
-                          />
-                          <span className="ai-tool-name">{tool.label}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
+                <ProcessAccordion
+                  scopeId="live"
+                  steps={liveStreamingSteps}
+                  streaming
+                  open={liveProcessOpen}
+                  onToggleOpen={() => setLiveProcessOpen((prev) => !prev)}
+                  expandedStepIds={expandedStepIds}
+                  onToggleStep={toggleStep}
+                />
 
                 {liveText ? (
                   <div className="ai-streaming-markdown">
                     <Markdown text={liveText} />
                   </div>
-                ) : liveTools.length === 0 && !liveThinking ? (
+                ) : liveStreamingSteps.length === 0 ? (
                   <div className="ai-pending-inline">Waiting for response…</div>
                 ) : null}
               </article>
@@ -908,30 +1128,67 @@ export function AiDrawer({
           }}
         />
         <div className="ai-composer-bar">
-          {modelOptions.length > 0 && context.onSelectModel ? (
-            <select
-              aria-label="Active model"
-              className="ai-model-select"
-              value={activeModel?.id ?? ""}
+          <div className="ai-composer-left">
+            {modelOptions.length > 0 && context.onSelectModel ? (
+              <div className="ai-model-dropdown" ref={modelDropdownRef}>
+                <button
+                  type="button"
+                  aria-label="Active model"
+                  aria-expanded={modelMenuOpen}
+                  className="ai-model-trigger"
+                  disabled={running}
+                  onClick={() => setModelMenuOpen((prev) => !prev)}
+                >
+                  <span className="ai-model-trigger-name">
+                    {activeModel?.name ?? "Select model"}
+                  </span>
+                  <ChevronIcon down={modelMenuOpen} />
+                </button>
+                {modelMenuOpen ? (
+                  <div className="ai-model-menu" role="listbox">
+                    {modelOptions.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        role="option"
+                        aria-selected={m.id === activeModel?.id}
+                        className={`ai-model-option ${
+                          m.id === activeModel?.id ? "is-selected" : ""
+                        }`}
+                        onClick={() => {
+                          context.onSelectModel?.(m.id);
+                          setModelMenuOpen(false);
+                        }}
+                      >
+                        <span className="ai-model-option-name">{m.name}</span>
+                        {m.providerName ? (
+                          <span className="ai-model-option-provider">
+                            {m.providerName}
+                          </span>
+                        ) : null}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <span className="ai-model-label">
+                {activeModel === null ? "No model" : activeModel.name}
+              </span>
+            )}
+
+            <button
+              type="button"
+              aria-pressed={deepThinking}
               disabled={running}
-              onChange={(event) => context.onSelectModel?.(event.target.value)}
+              onClick={toggleDeepThinking}
+              className={`ai-deep-btn ${deepThinking ? "is-active" : ""}`}
+              title="Enable deep verification and multi-step reasoning"
             >
-              {modelOptions.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.providerName ? ` · ${m.providerName}` : ""}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="ai-model-label">
-              {activeModel === null
-                ? "No model"
-                : activeModel.providerName
-                  ? `${activeModel.providerName} · ${activeModel.name}`
-                  : activeModel.name}
-            </span>
-          )}
+              Deep Think: {deepThinking ? "On" : "Off"}
+            </button>
+          </div>
+
           <div className="ai-composer-buttons">
             {lastPausedIndex >= 0 && input.trim().length === 0 ? (
               <Button

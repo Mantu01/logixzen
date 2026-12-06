@@ -44,7 +44,9 @@ import {
   stripLeadingComments,
   stripSqlStringsAndComments,
 } from "@/shared/sql";
+import { MarkdownSqlActionsProvider } from "@/components/markdown";
 import { useSqlStore } from "@/sql/useSqlStore";
+import { readUiPref, writeUiPref } from "@/lib/native-storage";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { cn, errorMessage } from "@logixzen/ui/lib/utils";
@@ -55,7 +57,7 @@ const MIN_DRAWER_WIDTH = 280;
 
 function readSavedDrawerWidth(): number {
   if (typeof window === "undefined") return DEFAULT_DRAWER_WIDTH;
-  const raw = Number(window.localStorage.getItem(DRAWER_WIDTH_KEY));
+  const raw = Number(readUiPref(DRAWER_WIDTH_KEY));
   if (!Number.isFinite(raw) || raw < MIN_DRAWER_WIDTH) {
     return DEFAULT_DRAWER_WIDTH;
   }
@@ -187,9 +189,7 @@ export function ContextualAssistantDrawer({
   const commitWidth = (next: number): void => {
     const clamped = Math.max(MIN_DRAWER_WIDTH, Math.min(maxAllowedWidth(), Math.round(next)));
     setDrawerWidth(clamped);
-    try {
-      window.localStorage.setItem(DRAWER_WIDTH_KEY, String(clamped));
-    } catch {}
+    writeUiPref(DRAWER_WIDTH_KEY, String(clamped));
   };
 
   const startResize = (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -376,10 +376,22 @@ export function ContextualAssistantDrawer({
         <QuickAssistantInstallCard onClose={context.onClose} />
       ) : (
         <div className="min-h-0 flex-1">
-          <AddonSlot
-            name="ai.drawer"
-            context={enrichedContext as unknown as Record<string, unknown>}
-          />
+          <MarkdownSqlActionsProvider
+            value={
+              context.page === "editor" || context.page === "practice"
+                ? {
+                    canNewTab: context.page === "editor",
+                    onApply: context.applySql,
+                    onRun: context.runSqlInWorkspace,
+                  }
+                : null
+            }
+          >
+            <AddonSlot
+              name="ai.drawer"
+              context={enrichedContext as unknown as Record<string, unknown>}
+            />
+          </MarkdownSqlActionsProvider>
         </div>
       )}
     </aside>

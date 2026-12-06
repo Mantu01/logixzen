@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Terminal } from "lucide-react";
+import { readUiPref, UI_PREF_EVENT, writeUiPref } from "@/lib/native-storage";
 import { usePackStore } from "@/stores/usePackStore";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/categories";
 import { getSqlNavGroups, SETTINGS_NAV } from "@/lib/navigation";
@@ -42,9 +43,7 @@ export function AppSidebar(): React.ReactElement {
   const toggle = useCallback((): void => {
     setCollapsed((previous) => {
       const next = !previous;
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(STORAGE_KEY, String(next));
-      }
+      writeUiPref(STORAGE_KEY, String(next));
       return next;
     });
   }, []);
@@ -68,16 +67,24 @@ export function AppSidebar(): React.ReactElement {
 
   useEffect(() => {
     const sync = (): void => {
-      const stored = window.localStorage.getItem(STORAGE_KEY);
+      const stored = readUiPref(STORAGE_KEY);
       if (stored !== null) {
         setCollapsed(stored === "true");
         return;
       }
       setCollapsed(window.innerWidth < COMPACT_BREAKPOINT);
     };
+    const onPref = (event: Event): void => {
+      const custom = event as CustomEvent<string>;
+      if (custom.detail === "*" || custom.detail === STORAGE_KEY) sync();
+    };
     sync();
     window.addEventListener("resize", sync);
-    return () => window.removeEventListener("resize", sync);
+    window.addEventListener(UI_PREF_EVENT, onPref);
+    return () => {
+      window.removeEventListener("resize", sync);
+      window.removeEventListener(UI_PREF_EVENT, onPref);
+    };
   }, []);
 
   const isActive = (matchPath: string): boolean =>

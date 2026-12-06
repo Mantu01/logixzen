@@ -10,7 +10,12 @@ import { registerDialogHandlers } from "./dialogs";
 import { showBadgeNotification, showStreakNotification } from "./notifications";
 import { fetchOfficialResource } from "./resources";
 import { deleteSecret, retrieveSecret, storeSecret } from "./secrets";
-import { deleteStoredValue, getStoredValue, setStoredValue } from "./storage";
+import {
+  deleteStoredValue,
+  getStoredValue,
+  listStoredPrefix,
+  setStoredValue,
+} from "./storage";
 import { setupService } from "./service/setup-service";
 import { jobManager } from "./service/jobs";
 import {
@@ -58,6 +63,7 @@ export function registerIpcHandlers(
   authHandle("storage:get", (key: string) => getStoredValue(key));
   authHandle("storage:set", (key: string, value: string) => setStoredValue(key, value));
   authHandle("storage:delete", (key: string) => deleteStoredValue(key));
+  authHandle("storage:list-prefix", (prefix: string) => listStoredPrefix(prefix));
 
   authHandle("secrets:store", (key: string, value: string) => storeSecret(key, value));
   authHandle("secrets:retrieve", (key: string) => retrieveSecret(key));
@@ -100,8 +106,8 @@ export function registerIpcHandlers(
   authHandle("files:write-text", (filePath: string, content: string) => {
     writeFileSync(assertSafeUserFilePath(filePath), content, "utf8");
   });
-  authHandle("resources:fetch", (kind: unknown) =>
-    fetchOfficialResource(kind),
+  authHandle("resources:fetch", (file: unknown) =>
+    fetchOfficialResource(file),
   );
 
   const guarded = <T>(handler: (...args: unknown[]) => Promise<T> | T) => {

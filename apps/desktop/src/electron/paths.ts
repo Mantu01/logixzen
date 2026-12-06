@@ -28,6 +28,10 @@ export function dataDir(): string {
   return join(userDataPath(), "data");
 }
 
+export function appDbFile(): string {
+  return join(dataDir(), "app.db");
+}
+
 export function sqliteDatabasesDir(): string {
   return join(dataDir(), "sqlite");
 }
@@ -46,4 +50,12 @@ export function stateFile(): string {
 
 export function stateBackupFile(): string {
   return `${stateFile()}.bak`;
+}
+
+export function legacyStorageFile(): string {
+  return join(userDataPath(), "storage.json");
+}
+
+export function legacySecretsFile(): string {
+  return join(userDataPath(), "secrets.json");
 }

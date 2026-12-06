@@ -1,7 +1,6 @@
 import { z } from 'zod'
 
-export const CURRENT_FORMAT_VERSION = 2
-
+export const CURRENT_FORMAT_VERSION = 3
 
 export const ColumnMetaSchema = z.object({
   name: z.string().min(1).max(100),
@@ -31,7 +30,6 @@ export const DatasetSchema = z.object({
 
 export type Dataset = z.infer<typeof DatasetSchema>
 
-
 export const TopicSchema = z.object({
   id: z.string().min(1).max(100),
   title: z.string().min(1).max(200),
@@ -41,6 +39,53 @@ export const TopicSchema = z.object({
 
 export type Topic = z.infer<typeof TopicSchema>
 
+export const ExplanationExampleSchema = z
+  .object({
+    title: z.string().min(1).max(200).optional(),
+    input: z.string().max(4000).optional(),
+    output: z.string().max(4000).optional(),
+    explanation: z.string().max(4000).optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      Boolean(v.title?.trim()) ||
+      Boolean(v.input?.trim()) ||
+      Boolean(v.output?.trim()) ||
+      Boolean(v.explanation?.trim()),
+    { message: 'Each example must include at least one non-empty field' }
+  )
+
+export type ExplanationExample = z.infer<typeof ExplanationExampleSchema>
+
+export const ExplanationComplexitySchema = z
+  .object({
+    time: z.string().min(1).max(200).optional(),
+    space: z.string().min(1).max(200).optional(),
+    notes: z.string().min(1).max(1000).optional(),
+  })
+  .strict()
+  .refine(
+    (v) => Boolean(v.time?.trim()) || Boolean(v.space?.trim()) || Boolean(v.notes?.trim()),
+    { message: 'Complexity must define time, space, or notes' }
+  )
+
+export type ExplanationComplexity = z.infer<typeof ExplanationComplexitySchema>
+
+export const QuestionExplanationSchema = z
+  .object({
+    summary: z.string().trim().min(1).max(4000),
+    intuition: z.string().trim().min(1).max(4000).optional(),
+    approach: z.string().trim().min(1).max(6000).optional(),
+    steps: z.array(z.string().trim().min(1).max(1000)).min(1).max(20).optional(),
+    examples: z.array(ExplanationExampleSchema).min(1).max(10),
+    complexity: ExplanationComplexitySchema.optional(),
+    commonMistakes: z.array(z.string().trim().min(1).max(1000)).min(1).max(15).optional(),
+    keyConcepts: z.array(z.string().trim().min(1).max(200)).min(1).max(20),
+  })
+  .strict()
+
+export type QuestionExplanation = z.infer<typeof QuestionExplanationSchema>
 
 const BaseQuestionSchema = z.object({
   id: z.string().min(1).max(100),
@@ -50,7 +95,7 @@ const BaseQuestionSchema = z.object({
   description: z.string().min(1).max(8000),
   datasetId: z.string().min(1).max(100),
   hints: z.array(z.string()).min(1).max(10),
-  explanation: z.string().max(12000).optional().default(''),
+  explanation: QuestionExplanationSchema,
   tags: z.array(z.string()).max(10),
   points: z.number().min(1).max(100),
 })
@@ -174,7 +219,6 @@ export const QuestionSchema = z.discriminatedUnion('type', [
 
 export type Question = z.infer<typeof QuestionSchema>
 export type QuestionType = Question['type']
-
 
 export const ValidationReportSchema = z.object({
   version: z.number(),

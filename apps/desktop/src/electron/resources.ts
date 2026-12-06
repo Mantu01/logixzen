@@ -1,19 +1,17 @@
 import { net } from "electron";
 import { errorMessage } from "../shared/format";
 import {
-  isOfficialResourceKind,
-  OFFICIAL_RESOURCE_FILES,
+  isOfficialResourceFile,
   PACK_BASE_URL,
 } from "../shared/resources";
 
 const FETCH_TIMEOUT_MS = 30000;
 
-export async function fetchOfficialResource(kind: unknown): Promise<string> {
-  if (!isOfficialResourceKind(kind)) {
-    throw new Error("Invalid resource pack kind.");
+export async function fetchOfficialResource(file: unknown): Promise<string> {
+  if (!isOfficialResourceFile(file)) {
+    throw new Error("Invalid official GitHub resource file.");
   }
-  const fileName = OFFICIAL_RESOURCE_FILES[kind];
-  const url = `${PACK_BASE_URL}/${fileName}`;
+  const url = `${PACK_BASE_URL}/${file}`;
   const fetcher =
     typeof net?.fetch === "function" ? net.fetch.bind(net) : fetch;
 
@@ -28,23 +26,23 @@ export async function fetchOfficialResource(kind: unknown): Promise<string> {
     const detail = errorMessage(error);
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
       throw new Error(
-        `Timed out downloading ${fileName}. Check your internet connection or import a local file.`,
+        `Timed out downloading ${file} from GitHub. Check your internet connection or import a local file.`,
       );
     }
     throw new Error(
-      `Could not download ${fileName}: ${detail}. Check your internet connection or import a local file.`,
+      `Could not download ${file} from GitHub: ${detail}. Check your internet connection or import a local file.`,
     );
   }
 
   if (!response.ok) {
     throw new Error(
-      `Could not download ${fileName} (HTTP ${response.status}). Check your connection or import a local file.`,
+      `Could not download ${file} from GitHub (HTTP ${response.status}). Check your connection or import a local file.`,
     );
   }
 
   const text = await response.text();
   if (text.trim().length === 0) {
-    throw new Error(`Downloaded ${fileName} was empty.`);
+    throw new Error(`Downloaded ${file} was empty.`);
   }
   return text;
 }

@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { usePanelRef, type PanelSize } from "react-resizable-panels";
-
-const PANEL_EVENT = "logixzen:panel-collapse-change";
+import { readUiPref, UI_PREF_EVENT, writeUiPref } from "@/lib/native-storage";
 
 export function usePanelCollapse(
   storageKey: string,
@@ -14,30 +13,23 @@ export function usePanelCollapse(
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
-      const onStorage = (event: StorageEvent): void => {
-        if (event.key === null || event.key === storageKey) onStoreChange();
-      };
       const onCustom = (event: Event): void => {
         const custom = event as CustomEvent<string>;
-        if (custom.detail === storageKey) onStoreChange();
+        if (custom.detail === "*" || custom.detail === storageKey) {
+          onStoreChange();
+        }
       };
-      window.addEventListener("storage", onStorage);
-      window.addEventListener(PANEL_EVENT, onCustom);
+      window.addEventListener(UI_PREF_EVENT, onCustom);
       return () => {
-        window.removeEventListener("storage", onStorage);
-        window.removeEventListener(PANEL_EVENT, onCustom);
+        window.removeEventListener(UI_PREF_EVENT, onCustom);
       };
     },
     [storageKey],
   );
 
   const getSnapshot = useCallback((): boolean => {
-    try {
-      const stored = window.localStorage.getItem(storageKey);
-      return stored === null ? defaultCollapsed : stored === "true";
-    } catch {
-      return defaultCollapsed;
-    }
+    const stored = readUiPref(storageKey);
+    return stored === null ? defaultCollapsed : stored === "true";
   }, [storageKey, defaultCollapsed]);
 
   const collapsed = useSyncExternalStore(
@@ -49,10 +41,7 @@ export function usePanelCollapse(
   const persist = useCallback(
     (next: boolean): void => {
       if (next === getSnapshot()) return;
-      try {
-        window.localStorage.setItem(storageKey, String(next));
-        window.dispatchEvent(new CustomEvent(PANEL_EVENT, { detail: storageKey }));
-      } catch {}
+      writeUiPref(storageKey, String(next));
     },
     [getSnapshot, storageKey],
   );

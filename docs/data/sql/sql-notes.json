@@ -1,0 +1,41 @@
+{
+  "version": 3,
+  "notes": [
+    {
+      "id": "sql-execution-order",
+      "title": "Logical Query Execution Order",
+      "category": "Fundamentals",
+      "content": "# Logical Query Execution Order\n\nSQL is declarative: you write `SELECT` first, but the database evaluates clauses in a fixed logical pipeline:\n\n1. `FROM` / `JOIN` — build the working row set\n2. `WHERE` — filter individual rows\n3. `GROUP BY` — collapse rows into groups\n4. `HAVING` — filter groups by aggregates\n5. `SELECT` & window functions (`OVER`) — compute projections and rankings\n6. `DISTINCT` — deduplicate output rows\n7. `ORDER BY` — sort final results\n8. `LIMIT` / `OFFSET` — trim returned rows\n\n## Why It Matters\n\n```sql\n-- Fails because WHERE executes before SELECT defines total_pay:\nSELECT name, salary * 1.1 AS total_pay\nFROM employees\nWHERE total_pay > 130000;\n\n-- Use the expression in WHERE or wrap in a CTE:\nSELECT name, salary * 1.1 AS total_pay\nFROM employees\nWHERE salary * 1.1 > 130000;\n```"
+    },
+    {
+      "id": "three-valued-null-logic",
+      "title": "Three-Valued Logic & NULL Pitfalls",
+      "category": "Fundamentals",
+      "content": "# Three-Valued Logic (`TRUE`, `FALSE`, `UNKNOWN`)\n\nIn SQL, `NULL` represents an **unknown or missing value** — never zero or an empty string.\n\n## Common Rules\n\n- `col = NULL` and `col != NULL` always return `UNKNOWN` (never `TRUE`).\n- Use `IS NULL` and `IS NOT NULL` to test missingness.\n- `COUNT(*)` counts **every row**, whereas `COUNT(col)` ignores `NULL` values in `col`.\n- Wrap nullable inputs in `COALESCE(col, fallback)` when reporting.\n\n```sql\nSELECT\n  name,\n  COALESCE(email, 'missing@school.edu') AS contact\nFROM students\nORDER BY id ASC;\n```"
+    },
+    {
+      "id": "joins-and-self-joins",
+      "title": "Joins, Anti-Joins & Self-Joins",
+      "category": "Joins & Subqueries",
+      "content": "# Joins & Hierarchies\n\n| Pattern | Purpose |\n| --- | --- |\n| `INNER JOIN` | Only matching keys on both sides |\n| `LEFT JOIN` | Preserve every left row even with 0 right matches |\n| `LEFT JOIN ... WHERE r.id IS NULL` | Safe anti-join to find unmatched parent rows |\n| Self-join (`e` -> `m`) | Walk parent/manager links inside the same table |\n\n```sql\nSELECT\n  e.name AS employee,\n  COALESCE(m.name, 'Top Level') AS manager\nFROM employees e\nLEFT JOIN employees m ON e.manager_id = m.id\nORDER BY e.id;\n```"
+    },
+    {
+      "id": "ctes-vs-subqueries",
+      "title": "CTEs vs Correlated Subqueries",
+      "category": "Joins & Subqueries",
+      "content": "# Common Table Expressions (`WITH`)\n\nCTEs let you break multi-stage analytics into named intermediate tables.\n\n- **Readable**: top-down steps replace deeply nested `FROM (SELECT ...)` blocks.\n- **Safe with window functions**: compute `DENSE_RANK()` or `ROW_NUMBER()` inside the CTE, then filter in the outer `WHERE`.\n\n```sql\nWITH dept_avg AS (\n  SELECT department_id, AVG(salary) AS avg_sal\n  FROM employees\n  GROUP BY department_id\n)\nSELECT e.name, e.salary\nFROM employees e\nJOIN dept_avg d ON d.department_id = e.department_id\nWHERE e.salary > d.avg_sal;\n```"
+    },
+    {
+      "id": "window-ranking-functions",
+      "title": "Ranking Window Functions Compared",
+      "category": "Window Functions",
+      "content": "# `ROW_NUMBER`, `RANK`, and `DENSE_RANK`\n\nGiven sorted values `[165k, 125k, 125k, 118k]`:\n\n| Function | Output | Behavior on Ties |\n| --- | --- | --- |\n| `ROW_NUMBER()` | `1, 2, 3, 4` | Unique arbitrary sequence |\n| `RANK()` | `1, 2, 2, 4` | Same rank, skips `3` |\n| `DENSE_RANK()` | `1, 2, 2, 3` | Same rank, no gaps |\n\n```sql\nSELECT\n  name,\n  department_id,\n  salary,\n  DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC) AS rnk\nFROM employees;\n```"
+    },
+    {
+      "id": "keys-constraints-indexing",
+      "title": "Keys, Constraints & Safe Updates",
+      "category": "Data Integrity",
+      "content": "# Keys, Constraints & Safe DML\n\n- `PRIMARY KEY` enforces non-null uniqueness per row.\n- `FOREIGN KEY` prevents orphaned child records referencing missing parent IDs.\n- Always test `UPDATE` and `DELETE` predicates with a matching `SELECT` first so row counts match expectations.\n\n```sql\n-- Verify target rows before updating:\nSELECT student_id, course_id, grade\nFROM enrollments\nWHERE grade IS NULL;\n\nUPDATE enrollments\nSET grade = 88.0\nWHERE grade IS NULL;\n```"
+    }
+  ]
+}

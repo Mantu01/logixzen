@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { registerIpcHandlers } from "./ipc";
 import { buildApplicationMenu } from "./menu";
 import { prepareInstallState } from "./state/startup";
-import { flushKvFilesSync } from "./storage";
+import { closeAppDb, getAppDb } from "./app-db";
 import { createTray, destroyTray } from "./tray";
 import { engineService } from "./engine/service";
 import { delay } from "./engine/util";
@@ -260,6 +260,7 @@ if (!instanceLock) {
 
       void (async () => {
         try {
+          getAppDb();
           await prepareInstallState();
           await Promise.all([
             addonManager.initialize(),
@@ -289,13 +290,15 @@ app.on("before-quit", (event) => {
   if (shuttingDown) return;
   event.preventDefault();
   shuttingDown = true;
-  flushKvFilesSync();
   destroyTray();
   const shutdown = engineService.stop().catch(() => undefined);
   const timeout = new Promise<void>((resolve) => {
     setTimeout(resolve, 15000);
   });
-  void Promise.race([shutdown, timeout]).finally(() => app.exit(0));
+  void Promise.race([shutdown, timeout]).finally(() => {
+    closeAppDb();
+    app.exit(0);
+  });
 });
 
 app.on("window-all-closed", () => {

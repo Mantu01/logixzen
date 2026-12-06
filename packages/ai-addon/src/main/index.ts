@@ -2,6 +2,7 @@ import {
   DEFAULT_SYSTEM_PROMPT,
   LEGACY_SYSTEM_PROMPT,
   PREVIOUS_DEFAULT_SYSTEM_PROMPT,
+  PREVIOUS_ROLE_SYSTEM_PROMPT,
   type AddonMainHost,
   type AiConfig,
   type AiConfigView,
@@ -61,7 +62,8 @@ function sanitizeConfig(raw: unknown): AiConfig {
   const systemPrompt =
     rawPrompt.length > 0 &&
     rawPrompt !== LEGACY_SYSTEM_PROMPT &&
-    rawPrompt !== PREVIOUS_DEFAULT_SYSTEM_PROMPT
+    rawPrompt !== PREVIOUS_DEFAULT_SYSTEM_PROMPT &&
+    rawPrompt !== PREVIOUS_ROLE_SYSTEM_PROMPT
       ? rawPrompt
       : DEFAULT_SYSTEM_PROMPT;
   const models: AiModelProfile[] = [];

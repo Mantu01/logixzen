@@ -28,6 +28,7 @@ const api: DesktopApi = {
     get: (key) => ipcRenderer.invoke("storage:get", key),
     set: (key, value) => ipcRenderer.invoke("storage:set", key, value),
     delete: (key) => ipcRenderer.invoke("storage:delete", key),
+    listPrefix: (prefix) => ipcRenderer.invoke("storage:list-prefix", prefix),
   },
   secrets: {
     store: (key, value) => ipcRenderer.invoke("secrets:store", key, value),
@@ -57,7 +58,7 @@ const api: DesktopApi = {
       ipcRenderer.invoke("files:write-text", filePath, content),
   },
   resources: {
-    fetch: (kind) => ipcRenderer.invoke("resources:fetch", kind),
+    fetch: (file) => ipcRenderer.invoke("resources:fetch", file),
   },
   setup: {
     snapshot: () => ipcRenderer.invoke("setup:snapshot"),

@@ -1,6 +1,15 @@
 "use client";
 
-import { Children, isValidElement, memo, useMemo, useState, type ReactNode } from "react";
+import {
+  Children,
+  createContext,
+  isValidElement,
+  memo,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { Check, Copy } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -352,6 +361,28 @@ function normalizeLanguage(raw: string): CodeLang | null {
   return LANGUAGE_ALIASES[rawLangToken(raw)] ?? null;
 }
 
+export interface MarkdownSqlActions {
+  canNewTab?: boolean;
+  onApply?: (sql: string, mode?: "replace" | "insert" | "new-tab") => void;
+  onRun?: (sql: string) => void;
+}
+
+const MarkdownSqlActionsContext = createContext<MarkdownSqlActions | null>(null);
+
+export function MarkdownSqlActionsProvider({
+  value,
+  children,
+}: {
+  value: MarkdownSqlActions | null;
+  children: ReactNode;
+}): React.ReactElement {
+  return (
+    <MarkdownSqlActionsContext.Provider value={value}>
+      {children}
+    </MarkdownSqlActionsContext.Provider>
+  );
+}
+
 function CopyIcon({ copied }: { copied: boolean }) {
   return copied ? (
     <Check className="md-icon" aria-hidden="true" />
@@ -369,6 +400,7 @@ function CodeBlock({
 }) {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const sqlActions = useContext(MarkdownSqlActionsContext);
   const rawTag = rawLangToken(language);
   const grammar = normalizeLanguage(language);
   const lineCount = code.split("\n").length;
@@ -396,6 +428,33 @@ function CodeBlock({
       <div className="md-code-bar">
         <span className="md-code-lang">{label}</span>
         <div className="md-code-actions">
+          {grammar === "sql" && sqlActions?.onApply ? (
+            <button
+              type="button"
+              className="md-code-btn"
+              onClick={() => sqlActions.onApply?.(code, "replace")}
+            >
+              Apply
+            </button>
+          ) : null}
+          {grammar === "sql" && sqlActions?.onApply && sqlActions.canNewTab ? (
+            <button
+              type="button"
+              className="md-code-btn"
+              onClick={() => sqlActions.onApply?.(code, "new-tab")}
+            >
+              New tab
+            </button>
+          ) : null}
+          {grammar === "sql" && sqlActions?.onRun ? (
+            <button
+              type="button"
+              className="md-code-btn"
+              onClick={() => sqlActions.onRun?.(code)}
+            >
+              Run
+            </button>
+          ) : null}
           {collapsible ? (
             <button
               type="button"

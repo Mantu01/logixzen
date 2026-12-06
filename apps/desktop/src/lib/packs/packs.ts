@@ -1,6 +1,6 @@
-import { DatasetSchema, TopicSchema } from "@logixzen/shared/content";
+import { DatasetSchema, QuestionExplanationSchema, TopicSchema } from "@logixzen/shared/content";
 import type { EngineDialect } from "@/shared/engines";
-import { errorMessage, slugify } from "@/shared/format";
+import { errorMessage, slugify, unwrapCodeFence } from "@/shared/format";
 import type {
   BundlePack,
   DatabasePack,
@@ -15,6 +15,7 @@ import type {
   PackParseResult,
   Question,
   QuestionDifficulty,
+  QuestionExplanation,
   QuestionsPack,
   TestCase,
   Topic,
@@ -207,6 +208,82 @@ function failQuestion(
   return { success: false, errorPath, error };
 }
 
+const FORBIDDEN_EXPLANATION_KEYS = ["code", "edgeCases", "references"] as const;
+
+export function coerceQuestionExplanation(
+  raw: unknown,
+  fallbackTitle = "Concept review",
+): QuestionExplanation {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const parsed = QuestionExplanationSchema.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    const rec = raw as Record<string, unknown>;
+    const summary = nonEmptyString(rec.summary) ?? fallbackTitle;
+    const examples = Array.isArray(rec.examples) && rec.examples.length > 0
+      ? rec.examples.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      : [{ title: "Example", explanation: summary }];
+    const keyConcepts = Array.isArray(rec.keyConcepts) && rec.keyConcepts.length > 0
+      ? rec.keyConcepts.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : ["Core concept"];
+    return {
+      summary,
+      examples: examples.length > 0 ? examples : [{ title: "Example", explanation: summary }],
+      keyConcepts: keyConcepts.length > 0 ? keyConcepts : ["Core concept"],
+      ...(nonEmptyString(rec.intuition) ? { intuition: String(rec.intuition).trim() } : {}),
+      ...(nonEmptyString(rec.approach) ? { approach: String(rec.approach).trim() } : {}),
+      ...(Array.isArray(rec.steps) && rec.steps.length > 0
+        ? { steps: rec.steps.filter((s): s is string => typeof s === "string" && s.trim().length > 0) }
+        : {}),
+      ...(Array.isArray(rec.commonMistakes) && rec.commonMistakes.length > 0
+        ? {
+            commonMistakes: rec.commonMistakes.filter(
+              (s): s is string => typeof s === "string" && s.trim().length > 0,
+            ),
+          }
+        : {}),
+    };
+  }
+  const text = typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : fallbackTitle;
+  return {
+    summary: text,
+    examples: [{ title: "Walkthrough", explanation: text }],
+    keyConcepts: ["Core concept"],
+  };
+}
+
+function parseExplanation(
+  value: unknown,
+): { ok: true; data: QuestionExplanation } | { ok: false; path: string; message: string } {
+  const rec = asRecord(value);
+  if (!rec) {
+    return {
+      ok: false,
+      path: "explanation",
+      message: "explanation object is required (with summary, examples, and keyConcepts)",
+    };
+  }
+  for (const forbidden of FORBIDDEN_EXPLANATION_KEYS) {
+    if (forbidden in rec && rec[forbidden] !== undefined) {
+      return {
+        ok: false,
+        path: `explanation.${forbidden}`,
+        message: `explanation.${forbidden} has been removed from the schema`,
+      };
+    }
+  }
+  const parsed = QuestionExplanationSchema.safeParse(rec);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const subPath = issue?.path?.length ? `explanation.${issue.path.join(".")}` : "explanation";
+    return {
+      ok: false,
+      path: subPath,
+      message: issue?.message ?? "invalid explanation structure",
+    };
+  }
+  return { ok: true, data: parsed.data };
+}
+
 function parseQuestion(value: unknown, index: number): SafeParseResult<Question> {
   const rec = asRecord(value);
   if (!rec) return failQuestion(undefined, "must be a JSON object");
@@ -260,7 +337,10 @@ function parseQuestion(value: unknown, index: number): SafeParseResult<Question>
   const hints = Array.isArray(rec.hints)
     ? rec.hints.filter((item): item is string => typeof item === "string")
     : [];
-  const explanation = typeof rec.explanation === "string" ? rec.explanation : "";
+  const explanationResult = parseExplanation(rec.explanation);
+  if (!explanationResult.ok) {
+    return failQuestion(explanationResult.path, explanationResult.message);
+  }
   const validation = parseValidation(rec.validation);
   const testCases = parseTestCases(rec.testCases);
   const base = {
@@ -271,7 +351,7 @@ function parseQuestion(value: unknown, index: number): SafeParseResult<Question>
     description,
     datasetId,
     hints,
-    explanation,
+    explanation: explanationResult.data,
     points,
     validation,
     ...(testCases ? { testCases } : {}),
@@ -564,12 +644,6 @@ const TopicPackSchema = fromZodSchema<Topic>(TopicSchema, (value, index) => {
     : value;
 });
 
-function stripCodeFences(rawText: string): string {
-  const cleaned = rawText.replace(/^\uFEFF/, "").trim();
-  const fence = /^```(?:[a-zA-Z0-9_-]+)?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(cleaned);
-  return fence ? fence[1]!.trim() : cleaned;
-}
-
 function inferArrayPackObject(items: unknown[]): Record<string, unknown> | null {
   if (items.length === 0) return null;
   const first = asRecord(items[0]);
@@ -597,7 +671,7 @@ function inferArrayPackObject(items: unknown[]): Record<string, unknown> | null 
 function parseRootObject(
   rawText: string,
 ): { ok: true; value: Record<string, unknown> } | { ok: false; issues: PackIssue[] } {
-  const trimmed = stripCodeFences(rawText);
+  const trimmed = unwrapCodeFence(rawText);
   if (!trimmed) {
     return { ok: false, issues: [{ path: "$", message: "File is empty" }] };
   }

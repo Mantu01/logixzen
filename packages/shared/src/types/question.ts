@@ -1,3 +1,27 @@
+export interface ExplanationExample {
+  title?: string
+  input?: string
+  output?: string
+  explanation?: string
+}
+
+export interface ExplanationComplexity {
+  time?: string
+  space?: string
+  notes?: string
+}
+
+export interface QuestionExplanation {
+  summary: string
+  intuition?: string
+  approach?: string
+  steps?: string[]
+  examples: ExplanationExample[]
+  complexity?: ExplanationComplexity
+  commonMistakes?: string[]
+  keyConcepts: string[]
+}
+
 export interface QuestionQuestion {
   id: string
   topicId: string
@@ -6,7 +30,7 @@ export interface QuestionQuestion {
   title: string
   description: string
   datasetId: string
-  explanation?: string
+  explanation: QuestionExplanation
   points: number
 }
 
@@ -38,7 +62,7 @@ export interface TestCase {
 
 export interface ReferenceSolution {
   sql: string
-  explanation?: string
+  explanation?: QuestionExplanation
 }
 
 export interface Hint {

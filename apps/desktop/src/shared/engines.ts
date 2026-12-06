@@ -5,6 +5,7 @@ export type EngineId =
   | "sqlserver";
 
 export type InstallMethod =
+  | "bundled"
   | "driver"
   | "native"
   | "native-windows"
@@ -275,6 +276,7 @@ export interface EngineCatalogEntry {
   restart: RestartNeed;
   capabilities: EngineCapabilities;
   recommended: boolean;
+  bundled?: boolean;
 }
 
 export type RequirementKind =

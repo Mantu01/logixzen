@@ -283,7 +283,7 @@ function SettingsContent(): React.ReactElement {
                   : "Browser preview"
               }
               engine={`${activeEngineName} (${activeDialect.toUpperCase()})`}
-              storageModel="Local workspace storage + Electron encrypted secrets"
+              storageModel="SQLite local database (WAL) + Electron encrypted secrets"
               dialects={["SQLite", "PostgreSQL", "MySQL", "T-SQL"]}
               stack={["Electron 45", "Next.js 16", "React 19", "CodeMirror", "shadcn/ui"]}
               shortcuts={[

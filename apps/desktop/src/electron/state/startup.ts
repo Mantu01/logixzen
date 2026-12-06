@@ -1,8 +1,7 @@
 import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-import type { InstallStateLoad } from "../../shared/engines";
+import type { InstallStateLoad, InstallationRecord } from "../../shared/engines";
 import { ENGINE_CATALOG } from "../../shared/engine-catalog";
-import { logsDir, stateFile } from "../paths";
+import { logsDir, sqliteDatabasesDir } from "../paths";
 import { secretStorageAvailable } from "../secrets";
 import { jobManager } from "../service/jobs";
 import {
@@ -11,20 +10,63 @@ import {
   reconcileActiveStatuses,
 } from "./store";
 
+function createBundledSqliteRecord(isActive: boolean): InstallationRecord {
+  const entry = ENGINE_CATALOG.find((item) => item.id === "sqlite")!;
+  const now = new Date().toISOString();
+  return {
+    optionId: "sqlite",
+    engine: "sqlite",
+    method: "bundled",
+    variant: {
+      displayName: entry.displayName,
+      publisher: entry.publisher,
+      purpose: entry.purpose,
+      technicalName: entry.advancedName,
+      dialect: entry.dialect,
+    },
+    status: isActive ? "ready" : "stopped",
+    installedVersion: entry.pin,
+    dataLocation: sqliteDatabasesDir(),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 export async function prepareInstallState(): Promise<InstallStateLoad> {
   mkdirSync(logsDir(), { recursive: true, mode: 0o700 });
-  mkdirSync(dirname(stateFile()), { recursive: true, mode: 0o700 });
+  mkdirSync(sqliteDatabasesDir(), { recursive: true, mode: 0o700 });
 
   const known = new Set(ENGINE_CATALOG.map((item) => item.id));
   await mutateInstallState((state) => {
     state.installations = state.installations.filter((item) =>
       known.has(item.optionId),
     );
+    const bundledEntry = ENGINE_CATALOG.find((item) => item.id === "sqlite");
+    const existingSqlite = state.installations.find(
+      (item) => item.optionId === "sqlite",
+    );
+    if (!existingSqlite && bundledEntry) {
+      const makeActive = state.activeOptionId === undefined;
+      state.installations.unshift(createBundledSqliteRecord(makeActive));
+    } else if (existingSqlite && bundledEntry) {
+      existingSqlite.method = "bundled";
+      existingSqlite.dataLocation = sqliteDatabasesDir();
+      existingSqlite.variant = {
+        displayName: bundledEntry.displayName,
+        publisher: bundledEntry.publisher,
+        purpose: bundledEntry.purpose,
+        technicalName: bundledEntry.advancedName,
+        dialect: bundledEntry.dialect,
+      };
+    }
+
     if (
-      state.activeOptionId !== undefined &&
+      state.activeOptionId === undefined ||
       !state.installations.some((item) => item.optionId === state.activeOptionId)
     ) {
-      state.activeOptionId = state.installations[0]?.optionId;
+      state.activeOptionId =
+        state.installations.find((item) => item.optionId === "sqlite")?.optionId ??
+        state.installations[0]?.optionId;
     }
     reconcileActiveStatuses(state);
   });

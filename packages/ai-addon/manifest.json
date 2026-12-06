@@ -1,8 +1,8 @@
 {
   "id": "com.logixzen.ai-assistant",
   "name": "AI Assistant",
-  "description": "Contextual SQL assistant with streaming responses, thinking traces, unlimited tools, thread persistence, and OS-encrypted keys.",
-  "version": "1.6.0",
+  "description": "Contextual SQL assistant with streaming responses, Deep Thinking verification, structured process traces, and OS-encrypted keys.",
+  "version": "1.7.0",
   "apiVersion": 1,
   "minAppVersion": "0.1.0",
   "kind": "feature",

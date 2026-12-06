@@ -154,10 +154,15 @@ function ResourceCard({
             <span>Standalone category-based study notes</span>
           ) : (
             <>
-              {resource.includesDatabase ? <span>1 database</span> : null}
+              <span>
+                {resource.databaseCount}{" "}
+                {resource.databaseCount === 1 ? "database" : "databases"} ·{" "}
+                {resource.questionCount}{" "}
+                {resource.questionCount === 1 ? "question" : "questions"}
+              </span>
               <span>
                 {topics === null
-                  ? "Every topic"
+                  ? "All practice topics"
                   : `${topics} ${topics === 1 ? "topic" : "topics"}`}
               </span>
             </>

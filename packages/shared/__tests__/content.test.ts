@@ -1,6 +1,19 @@
 import { DatasetSchema, TopicSchema, QuestionSchema } from '../src/content/schemas'
-import type { Dataset, Question, Topic } from '../src/content/schemas'
+import type { Dataset, Question, Topic, QuestionExplanation } from '../src/content/schemas'
 import { checkSafety, validateConsistency } from '../src/content/validators'
+
+const validExplanation: QuestionExplanation = {
+  summary: 'SELECT * retrieves all columns from students.',
+  examples: [
+    {
+      title: 'Full table read',
+      input: 'SELECT * FROM students;',
+      output: 'All student rows',
+      explanation: 'Reads every column defined on the table.',
+    },
+  ],
+  keyConcepts: ['SELECT', 'Projection'],
+}
 
 describe('DatasetSchema', () => {
   it('validates a correct dataset', () => {
@@ -8,7 +21,7 @@ describe('DatasetSchema', () => {
       id: 'school',
       name: 'School Management',
       description: 'A school database',
-      setupSql: "CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT);",
+      setupSql: 'CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT);',
       tables: [
         {
           name: 'students',
@@ -51,7 +64,7 @@ describe('TopicSchema', () => {
 })
 
 describe('QuestionSchema', () => {
-  it('validates a query question', () => {
+  it('validates a query question with structured explanation', () => {
     const q = {
       id: 'select-001',
       topicId: 'select-basics',
@@ -62,7 +75,7 @@ describe('QuestionSchema', () => {
       datasetId: 'school',
       hints: ['Use SELECT'],
       solutionSql: 'SELECT * FROM students;',
-      explanation: 'Simple select',
+      explanation: validExplanation,
       tags: ['select'],
       points: 10,
       validation: { mode: 'result-match' },
@@ -82,7 +95,11 @@ describe('QuestionSchema', () => {
       description: 'Choose the answer',
       datasetId: 'school',
       hints: ['Think about SQL'],
-      explanation: 'SELECT retrieves data',
+      explanation: {
+        summary: 'SELECT retrieves data.',
+        examples: [{ input: 'SELECT id FROM students;', output: 'Lists ids' }],
+        keyConcepts: ['SELECT'],
+      },
       tags: ['select'],
       points: 10,
       options: [{ id: 'a', text: 'Retrieves data' }, { id: 'b', text: 'Deletes data' }],
@@ -92,6 +109,29 @@ describe('QuestionSchema', () => {
     }
     const result = QuestionSchema.safeParse(q)
     expect(result.success).toBe(true)
+  })
+
+  it('rejects removed explanation fields (code, edgeCases, references)', () => {
+    const q = {
+      id: 'select-002',
+      topicId: 'select-basics',
+      type: 'query',
+      difficulty: 'easy',
+      title: 'Select All',
+      description: 'Write a query',
+      datasetId: 'school',
+      hints: ['Use SELECT'],
+      solutionSql: 'SELECT * FROM students;',
+      explanation: {
+        ...validExplanation,
+        code: 'SELECT 1;',
+      },
+      tags: [],
+      points: 10,
+      validation: { mode: 'result-match' },
+      testCases: [{ id: 'tc-1', expected: { type: 'fromSolution' } }],
+    }
+    expect(QuestionSchema.safeParse(q).success).toBe(false)
   })
 
   it('rejects invalid question type', () => {
@@ -104,7 +144,7 @@ describe('QuestionSchema', () => {
       description: 'D',
       datasetId: 'd',
       hints: ['h'],
-      explanation: 'e',
+      explanation: validExplanation,
       tags: [],
       points: 10,
       validation: { mode: 'result-match' },
@@ -144,7 +184,7 @@ function makeQueryQuestion(overrides: Partial<Extract<Question, { type: 'query' 
     description: 'D',
     datasetId: 'school',
     hints: ['h'],
-    explanation: 'e',
+    explanation: validExplanation,
     tags: [],
     points: 10,
     solutionSql: 'SELECT 1;',

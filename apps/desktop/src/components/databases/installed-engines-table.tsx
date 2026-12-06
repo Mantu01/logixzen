@@ -53,6 +53,7 @@ function EngineRowActions({
   record,
   displayName,
   isActive,
+  isBundled,
   isActionExecuting,
   onSwitch,
   onVerify,
@@ -63,6 +64,7 @@ function EngineRowActions({
   record: InstallationRecord;
   displayName: string;
   isActive: boolean;
+  isBundled: boolean;
   isActionExecuting: boolean;
   onSwitch: (optionId: EngineOptionId) => Promise<void>;
   onVerify: (optionId: EngineOptionId) => Promise<void>;
@@ -117,22 +119,24 @@ function EngineRowActions({
           </TooltipTrigger>
           <TooltipContent>Technical details & paths</TooltipContent>
         </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => onOpenUninstallConfirm(record)}
-              disabled={isActionExecuting}
-              className="text-muted-dim hover:text-foreground"
-              aria-label={`Uninstall ${displayName}`}
-            >
-              <Trash2 />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Uninstall engine</TooltipContent>
-        </Tooltip>
+        {!isBundled ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => onOpenUninstallConfirm(record)}
+                disabled={isActionExecuting}
+                className="text-muted-dim hover:text-foreground"
+                aria-label={`Uninstall ${displayName}`}
+              >
+                <Trash2 />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Uninstall engine</TooltipContent>
+          </Tooltip>
+        ) : null}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -175,6 +179,7 @@ export function InstalledEnginesTable({
       entry,
       displayName: entry?.displayName ?? record.optionId,
       isActive: record.optionId === activeOptionId,
+      isBundled: entry?.bundled === true || record.method === "bundled",
       storage: storageUsage[record.optionId],
       targetText: engineTarget(record),
     };
@@ -202,7 +207,7 @@ export function InstalledEnginesTable({
       }
     >
       <div className="divide-y divide-border md:hidden">
-        {rows.map(({ record, entry, displayName, isActive, storage, targetText }) => (
+        {rows.map(({ record, entry, displayName, isActive, isBundled, storage, targetText }) => (
             <div
               key={record.optionId}
               className={cn(
@@ -216,6 +221,7 @@ export function InstalledEnginesTable({
                     <span className="text-[12.5px] font-semibold text-foreground">
                       {displayName}
                     </span>
+                    {isBundled ? <StatusChip tone="success">Bundled</StatusChip> : null}
                     {isActive ? <StatusChip tone="info">Active</StatusChip> : null}
                   </div>
                   <div className="font-mono text-[10px] text-muted-dim">
@@ -256,6 +262,7 @@ export function InstalledEnginesTable({
                 record={record}
                 displayName={displayName}
                 isActive={isActive}
+                isBundled={isBundled}
                 isActionExecuting={isActionExecuting}
                 onSwitch={onSwitch}
                 onVerify={onVerify}
@@ -280,7 +287,7 @@ export function InstalledEnginesTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map(({ record, entry, displayName, isActive, storage, targetText }) => (
+            {rows.map(({ record, entry, displayName, isActive, isBundled, storage, targetText }) => (
               <TableRow
                 key={record.optionId}
                 className={cn(
@@ -293,6 +300,9 @@ export function InstalledEnginesTable({
                     <span className="font-medium text-foreground">
                       {displayName}
                     </span>
+                    {isBundled ? (
+                      <StatusChip tone="success">Bundled</StatusChip>
+                    ) : null}
                     {isActive ? (
                       <StatusChip tone="info">Active</StatusChip>
                     ) : null}
@@ -360,6 +370,7 @@ export function InstalledEnginesTable({
                     record={record}
                     displayName={displayName}
                     isActive={isActive}
+                    isBundled={isBundled}
                     isActionExecuting={isActionExecuting}
                     onSwitch={onSwitch}
                     onVerify={onVerify}

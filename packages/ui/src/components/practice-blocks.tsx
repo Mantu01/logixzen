@@ -9,6 +9,30 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 
+export interface PracticeExplanationExample {
+  title?: string;
+  input?: string;
+  output?: string;
+  explanation?: string;
+}
+
+export interface PracticeExplanationComplexity {
+  time?: string;
+  space?: string;
+  notes?: string;
+}
+
+export interface PracticeExplanation {
+  summary: string;
+  intuition?: string;
+  approach?: string;
+  steps?: string[];
+  examples: PracticeExplanationExample[];
+  complexity?: PracticeExplanationComplexity;
+  commonMistakes?: string[];
+  keyConcepts: string[];
+}
+
 export interface PracticeOptionItem {
   id: string;
   text: string;
@@ -20,7 +44,7 @@ export interface PracticeQuestionInput {
   acceptedAnswers?: Record<string, string[]>;
   blankTemplate?: string;
   solutionSql?: string;
-  explanation?: string;
+  explanation?: PracticeExplanation;
 }
 
 export interface PracticeTestCaseItem {
@@ -256,19 +280,27 @@ export function SolutionPanel({
   question,
   open,
   onOpen,
-  renderExplanation,
+  renderMarkdown,
 }: {
-  question: { solutionSql?: string; explanation: string };
+  question: { solutionSql?: string; explanation: PracticeExplanation };
   open: boolean;
   onOpen: () => void;
-  renderExplanation?: (explanation: string) => React.ReactNode;
+  renderMarkdown?: (markdown: string) => React.ReactNode;
 }): React.ReactElement {
   const solution = question.solutionSql ?? "";
+  const exp = question.explanation;
+  const renderRich = (text: string): React.ReactNode =>
+    renderMarkdown ? (
+      renderMarkdown(text)
+    ) : (
+      <p className="text-[12px] leading-relaxed text-muted">{text}</p>
+    );
+
   return (
     <section className="border border-border bg-surface">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <Eye className="size-3.5 text-info" />
-        <span className="section-label">Solution</span>
+        <span className="section-label">Solution & Editorial</span>
         {!open ? (
           <Button
             type="button"
@@ -282,21 +314,146 @@ export function SolutionPanel({
         ) : null}
       </div>
       {open ? (
-        <div className="flex flex-col gap-3 p-3">
+        <div className="flex flex-col gap-3.5 p-3">
           {solution !== "" ? (
             <pre className="overflow-x-auto border border-border bg-editor p-3 font-mono text-[12px] text-foreground">
               {solution}
             </pre>
           ) : null}
-          {renderExplanation ? (
-            <div className="flex flex-col gap-2">
-              {renderExplanation(question.explanation)}
+
+          <div className="flex flex-col gap-1 border border-border bg-surface-alt p-2.5">
+            <span className="section-label">Summary</span>
+            <div>{renderRich(exp.summary)}</div>
+          </div>
+
+          {exp.intuition ? (
+            <div className="flex flex-col gap-1 border-l-2 border-info bg-surface-alt/60 px-3 py-2">
+              <span className="section-label text-info">Intuition</span>
+              <div>{renderRich(exp.intuition)}</div>
             </div>
-          ) : (
-            <p className="text-[12px] leading-relaxed text-muted">
-              {question.explanation}
-            </p>
-          )}
+          ) : null}
+
+          {exp.approach ? (
+            <div className="flex flex-col gap-1">
+              <span className="section-label">Approach</span>
+              <div>{renderRich(exp.approach)}</div>
+            </div>
+          ) : null}
+
+          {exp.steps && exp.steps.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="section-label">Algorithm & Walkthrough</span>
+              <ol className="flex flex-col gap-1.5">
+                {exp.steps.map((step, index) => (
+                  <li
+                    key={index}
+                    className="flex items-start gap-2 border border-border bg-surface-alt/50 px-2.5 py-2 text-[12px]"
+                  >
+                    <span className="numeric mt-0.5 shrink-0 font-mono text-[10.5px] font-semibold text-primary">
+                      {index + 1}.
+                    </span>
+                    <div className="min-w-0 flex-1">{renderRich(step)}</div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-2">
+            <span className="section-label">Examples</span>
+            {exp.examples.map((example, index) => (
+              <div
+                key={index}
+                className="flex flex-col gap-2 border border-border bg-editor p-2.5"
+              >
+                <div className="text-[11.5px] font-semibold text-foreground">
+                  {example.title ?? `Example ${index + 1}`}
+                </div>
+                {example.input || example.output ? (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {example.input ? (
+                      <div className="border border-border bg-surface p-2">
+                        <div className="mb-1 font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
+                          Input
+                        </div>
+                        <pre className="whitespace-pre-wrap font-mono text-[11px] text-foreground">
+                          {example.input}
+                        </pre>
+                      </div>
+                    ) : null}
+                    {example.output ? (
+                      <div className="border border-border bg-surface p-2">
+                        <div className="mb-1 font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
+                          Output
+                        </div>
+                        <pre className="whitespace-pre-wrap font-mono text-[11px] text-foreground">
+                          {example.output}
+                        </pre>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                {example.explanation ? (
+                  <div className="text-[11.5px] text-muted">
+                    {renderRich(example.explanation)}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          {exp.complexity ? (
+            <div className="flex flex-col gap-1.5 border border-border bg-surface-alt p-2.5">
+              <span className="section-label">Complexity & Tradeoffs</span>
+              <div className="flex flex-wrap gap-2">
+                {exp.complexity.time ? (
+                  <span className="border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-foreground">
+                    Time: {exp.complexity.time}
+                  </span>
+                ) : null}
+                {exp.complexity.space ? (
+                  <span className="border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-foreground">
+                    Space: {exp.complexity.space}
+                  </span>
+                ) : null}
+              </div>
+              {exp.complexity.notes ? (
+                <div className="text-[11.5px] text-muted">
+                  {renderRich(exp.complexity.notes)}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {exp.commonMistakes && exp.commonMistakes.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="section-label">Common Mistakes</span>
+              <ul className="flex flex-col gap-1">
+                {exp.commonMistakes.map((mistake, index) => (
+                  <li
+                    key={index}
+                    className="border-l-2 border-warning bg-surface-alt/50 px-2.5 py-1.5 text-[12px] text-muted"
+                  >
+                    {renderRich(mistake)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-1.5">
+            <span className="section-label">Key Concepts</span>
+            <div className="flex flex-wrap gap-1.5">
+              {exp.keyConcepts.map((concept) => (
+                <span
+                  key={concept}
+                  className="border border-border bg-surface-alt px-2 py-0.5 font-mono text-[11px] text-foreground"
+                >
+                  {concept}
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
       ) : null}
     </section>

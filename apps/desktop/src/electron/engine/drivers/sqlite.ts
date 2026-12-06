@@ -1,4 +1,4 @@
-import type { DatabaseSync as SqliteDatabase } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -19,8 +19,6 @@ import { formatSqlRow } from "../value-formatter";
 import {
   DEFAULT_MAX_ROWS,
   emptyResult,
-  loadDriverModule,
-  loadDriverModuleAsync,
   makeTableInfo,
   NO_DATABASE_ERROR,
   normalizeDbName,
@@ -59,20 +57,8 @@ function returnsRows(sql: string): boolean {
   );
 }
 
-interface SqliteRuntimeModule {
-  DatabaseSync: typeof import("node:sqlite").DatabaseSync;
-}
-
-function loadSqliteModule(): SqliteRuntimeModule {
-  return loadDriverModule<SqliteRuntimeModule>("com.logixzen.driver-sqlite");
-}
-
-function loadSqliteModuleAsync(): Promise<SqliteRuntimeModule> {
-  return loadDriverModuleAsync<SqliteRuntimeModule>("com.logixzen.driver-sqlite");
-}
-
 function runPreparedOrExec(
-  database: SqliteDatabase,
+  database: DatabaseSync,
   statement: string,
   index: number,
   started: number,
@@ -112,7 +98,7 @@ function runPreparedOrExec(
 }
 
 class SqliteEngine {
-  private databases = new Map<string, SqliteDatabase>();
+  private databases = new Map<string, DatabaseSync>();
   private currentName: string | null = null;
   private baseDir = sqliteDatabasesDir();
 
@@ -120,7 +106,7 @@ class SqliteEngine {
     this.baseDir = dir;
   }
 
-  private get active(): SqliteDatabase | null {
+  private get active(): DatabaseSync | null {
     if (this.currentName === null) return null;
     return this.databases.get(this.currentName) ?? null;
   }
@@ -131,7 +117,6 @@ class SqliteEngine {
 
   public openMemory(name: string): void {
     this.close(name);
-    const { DatabaseSync } = loadSqliteModule();
     const database = new DatabaseSync(":memory:");
     database.exec("PRAGMA foreign_keys = ON;");
     this.databases.set(name, database);
@@ -142,7 +127,6 @@ class SqliteEngine {
     const key = normalizeDbName(name);
     mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
     this.close(key);
-    const { DatabaseSync } = loadSqliteModule();
     const database = new DatabaseSync(filePath);
     database.exec("PRAGMA journal_mode = WAL;");
     database.exec("PRAGMA foreign_keys = ON;");
@@ -384,7 +368,6 @@ class SqliteEngine {
           results.push(emptyResult(index, started, NO_DATABASE_ERROR));
           return;
         }
-        const { DatabaseSync } = loadSqliteModule();
         const transient = new DatabaseSync(":memory:");
         try {
           results.push(
@@ -440,7 +423,7 @@ class SqliteEngine {
       const ddl = typeof sql === "string" ? sql : "";
       const rawColumns = database
         .prepare(`PRAGMA table_info(${quoted})`)
-        .all();
+        .all() as Array<Record<string, unknown>>;
       const pkCount = rawColumns.filter((column) => Number(column.pk) !== 0).length;
       const hasAutoKeyword = /\bAUTOINCREMENT\b/i.test(ddl);
       const columns = rawColumns.map((column) => {
@@ -460,10 +443,11 @@ class SqliteEngine {
         };
       });
 
-      const foreignKeys = database
-        .prepare(`PRAGMA foreign_key_list(${quoted})`)
-        .all()
-        .map((key) => ({
+      const foreignKeys = (
+        database
+          .prepare(`PRAGMA foreign_key_list(${quoted})`)
+          .all() as Array<Record<string, unknown>>
+      ).map((key) => ({
           from: String(key.from),
           table: String(key.table),
           to: String(key.to),
@@ -480,7 +464,6 @@ export async function isolatedSqliteRun(
   setupSql: string,
   sql: string,
 ): Promise<SqlResult[]> {
-  await loadSqliteModuleAsync();
   const engine = new SqliteEngine();
   engine.openMemory("isolated");
   try {
@@ -503,7 +486,6 @@ export class SqliteDriver implements EngineDriver {
   constructor(private readonly baseDir = sqliteDatabasesDir()) {}
 
   public async connect(): Promise<void> {
-    const { DatabaseSync } = await loadSqliteModuleAsync();
     const probe = new DatabaseSync(":memory:");
     probe.close();
     mkdirSync(this.baseDir, { recursive: true, mode: 0o700 });

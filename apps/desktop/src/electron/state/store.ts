@@ -12,22 +12,15 @@ import type {
   VariantMetadata,
   VerificationResult,
 } from "../../shared/engines";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname } from "node:path";
-import { stateBackupFile, stateFile } from "../paths";
+import { getAppDb } from "../app-db";
+import { appDbFile } from "../paths";
 
 const SCHEMA_VERSION = 1;
 
 const ENGINE_IDS: EngineId[] = ["sqlite", "postgres", "mysql", "sqlserver"];
 
 const METHODS: InstallMethod[] = [
+  "bundled",
   "driver",
   "native",
   "native-windows",
@@ -62,10 +55,6 @@ function emptyState(): InstallState {
   return { schemaVersion: SCHEMA_VERSION, installations: [] };
 }
 
-function readJson(file: string): unknown {
-  return JSON.parse(readFileSync(file, "utf8")) as unknown;
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -87,8 +76,7 @@ function optionalNumber(value: unknown): number | undefined {
 function isLegacyContainerRecord(value: unknown): boolean {
   if (!isObject(value)) return false;
   const engine = text(value.engine);
-  const rawMethod = text(value.method);
-  const method = rawMethod === "bundled" ? "driver" : rawMethod;
+  const method = text(value.method);
   const optionId = text(value.optionId);
   return (
     method === "container" ||
@@ -104,8 +92,9 @@ function parseVariant(value: unknown): VariantMetadata | null {
   const purpose = text(value.purpose);
   const technicalName = text(value.technicalName);
   const dialect = text(value.dialect);
-  if (displayName === null || publisher === null || purpose === null)
+  if (displayName === null || publisher === null || purpose === null) {
     return null;
+  }
   if (technicalName === null || dialect === null) return null;
   const validDialects = ["sqlite", "postgres", "mysql", "tsql"];
   if (!validDialects.includes(dialect)) {
@@ -124,8 +113,7 @@ function parseRecord(value: unknown): InstallationRecord | null {
   if (!isObject(value)) return null;
   const optionId = text(value.optionId);
   const engine = text(value.engine);
-  const rawMethod = text(value.method);
-  const method = rawMethod === "bundled" ? "driver" : rawMethod;
+  const method = text(value.method);
   const status = text(value.status);
   const createdAt = text(value.createdAt);
   const updatedAt = text(value.updatedAt);
@@ -248,50 +236,88 @@ function parseState(value: unknown): InstallState | null {
 let cachedStatePath: string | null = null;
 let cachedStateLoad: InstallStateLoad | null = null;
 
-function persist(state: InstallState): void {
-  const file = stateFile();
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
+function readDbState(): { exists: boolean; state: InstallState | null } {
+  const db = getAppDb();
+  const meta = db
+    .prepare(
+      "SELECT schema_version, active_option_id, journal_json FROM install_state WHERE id = 1",
+    )
+    .get() as
+    | {
+        schema_version?: number;
+        active_option_id?: string | null;
+        journal_json?: string | null;
+      }
+    | undefined;
+  const rows = db
+    .prepare("SELECT data_json FROM engine_installations ORDER BY sort_order ASC")
+    .all() as Array<{ data_json?: string }>;
+  if (!meta && rows.length === 0) {
+    return { exists: false, state: null };
+  }
+  const parsedInstallations: unknown[] = [];
+  for (const row of rows) {
+    if (typeof row.data_json === "string") {
+      try {
+        parsedInstallations.push(JSON.parse(row.data_json));
+      } catch {}
+    }
+  }
+  let parsedJournal: unknown;
+  if (typeof meta?.journal_json === "string") {
+    try {
+      parsedJournal = JSON.parse(meta.journal_json);
+    } catch {}
+  }
+  const state = parseState({
+    schemaVersion: meta?.schema_version ?? SCHEMA_VERSION,
+    activeOptionId: meta?.active_option_id ?? undefined,
+    journal: parsedJournal,
+    installations: parsedInstallations,
   });
-  if (existsSync(file)) copyFileSync(file, stateBackupFile());
-  renameSync(temp, file);
+  return { exists: true, state };
 }
 
-interface FileOutcome {
-  exists: boolean;
-  state: InstallState | null;
-}
-
-function readFileState(file: string): FileOutcome {
-  if (!existsSync(file)) return { exists: false, state: null };
+function persist(state: InstallState): void {
+  const db = getAppDb();
+  const insertRecord = db.prepare(
+    "INSERT INTO engine_installations (option_id, sort_order, data_json) VALUES (?, ?, ?)",
+  );
+  db.exec("BEGIN");
   try {
-    return { exists: true, state: parseState(readJson(file)) };
-  } catch {
-    return { exists: true, state: null };
+    db.prepare(
+      "INSERT INTO install_state (id, schema_version, active_option_id, journal_json, updated_at) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET schema_version = excluded.schema_version, active_option_id = excluded.active_option_id, journal_json = excluded.journal_json, updated_at = excluded.updated_at",
+    ).run(
+      state.schemaVersion,
+      state.activeOptionId ?? null,
+      state.journal !== undefined ? JSON.stringify(state.journal) : null,
+      Date.now(),
+    );
+    db.exec("DELETE FROM engine_installations");
+    state.installations.forEach((record, index) => {
+      insertRecord.run(record.optionId, index, JSON.stringify(record));
+    });
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 }
 
 export async function loadInstallState(): Promise<InstallStateLoad> {
-  const file = stateFile();
-  if (cachedStateLoad !== null && cachedStatePath === file) {
+  const dbPath = appDbFile();
+  if (cachedStateLoad !== null && cachedStatePath === dbPath) {
     return cachedStateLoad;
   }
   const issues: InstallStateIssue[] = [];
-  const primary = readFileState(file);
-  const backup = readFileState(stateBackupFile());
-  const source = primary.state ?? backup.state;
-  if (primary.state === null && backup.state !== null)
-    issues.push("backup-restored");
-  if (!primary.exists && !backup.exists) {
+  const { exists, state: source } = readDbState();
+  if (!exists) {
     const empty: InstallStateLoad = {
       state: emptyState(),
       issues,
       readOnly: false,
     };
-    cachedStatePath = file;
+    cachedStatePath = dbPath;
     cachedStateLoad = empty;
     return empty;
   }
@@ -302,7 +328,7 @@ export async function loadInstallState(): Promise<InstallStateLoad> {
       issues,
       readOnly: false,
     };
-    cachedStatePath = file;
+    cachedStatePath = dbPath;
     cachedStateLoad = corrupt;
     return corrupt;
   }
@@ -315,7 +341,7 @@ export async function loadInstallState(): Promise<InstallStateLoad> {
     issues,
     readOnly: issues.includes("state-read-only"),
   };
-  cachedStatePath = file;
+  cachedStatePath = dbPath;
   cachedStateLoad = loaded;
   return loaded;
 }
@@ -337,14 +363,14 @@ export async function mutateInstallState(
   return withInstallLock(async () => {
     const loaded = await loadInstallState();
     if (loaded.readOnly) return loaded;
-      const draft = structuredClone(loaded.state);
-      const next = change(draft) ?? draft;
-      const finalized: InstallState = { ...next, schemaVersion: SCHEMA_VERSION };
-      if (JSON.stringify(loaded.state) !== JSON.stringify(finalized)) {
-        persist(finalized);
-      }
-      const updated: InstallStateLoad = { ...loaded, state: finalized };
-    cachedStatePath = stateFile();
+    const draft = structuredClone(loaded.state);
+    const next = change(draft) ?? draft;
+    const finalized: InstallState = { ...next, schemaVersion: SCHEMA_VERSION };
+    if (JSON.stringify(loaded.state) !== JSON.stringify(finalized)) {
+      persist(finalized);
+    }
+    const updated: InstallStateLoad = { ...loaded, state: finalized };
+    cachedStatePath = appDbFile();
     cachedStateLoad = updated;
     return updated;
   });

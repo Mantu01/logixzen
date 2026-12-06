@@ -17,9 +17,7 @@ import https from "node:https";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import {
-  ASSISTANT_ADDON_ID,
   OFFICIAL_ADDONS_CATALOG_URL as OFFICIAL_ADDONS_CATALOG_URL_DEFAULT,
-  OFFICIAL_ASSISTANT_URL,
   type AddonInfo,
   type AddonInstallProgress,
   type AddonInstallResult,
@@ -31,7 +29,7 @@ import {
   currentFile,
   versionDir,
 } from "./paths";
-import { ADDON_ID_RE, compareSemver, parseAndValidateManifest } from "./manifest";
+import { ADDON_ID_RE, parseAndValidateManifest } from "./manifest";
 import {
   loadAddonsState,
   loadPendingDeletions,
@@ -72,56 +70,6 @@ const MAX_IPC_PAYLOAD_BYTES = 64 * 1024 * 1024;
 const IPC_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
-
-function resolveBundledAddonArchive(
-  addonId: string,
-): { archivePath: string; version?: string } | null {
-  const fileName = `${addonId}${ADDON_ARCHIVE_EXTENSION}`;
-  const candidates: string[] = [];
-  if (typeof process.resourcesPath === "string" && process.resourcesPath.length > 0) {
-    candidates.push(join(process.resourcesPath, "addons"));
-  }
-  try {
-    if (app && typeof app.getAppPath === "function") {
-      const appPath = app.getAppPath();
-      candidates.push(
-        join(appPath, "electron-addons"),
-        join(appPath, "..", "..", "docs", "desktop", "addons"),
-        join(appPath, "..", "..", "packages", "ai-addon", "build"),
-      );
-    }
-  } catch {}
-  candidates.push(
-    resolve(__dirname, "../../../../docs/desktop/addons"),
-    resolve(process.cwd(), "docs", "desktop", "addons"),
-    resolve(process.cwd(), "packages", "ai-addon", "build"),
-  );
-
-  for (const dir of candidates) {
-    const archivePath = join(dir, fileName);
-    if (!existsSync(archivePath)) continue;
-    let version: string | undefined;
-    const catalogPath = join(dir, "catalog.json");
-    if (existsSync(catalogPath)) {
-      try {
-        const list = JSON.parse(readFileSync(catalogPath, "utf8")) as unknown;
-        if (Array.isArray(list)) {
-          const hit = list.find(
-            (item) =>
-              item !== null &&
-              typeof item === "object" &&
-              (item as { id?: unknown }).id === addonId,
-          ) as { version?: unknown } | undefined;
-          if (typeof hit?.version === "string") {
-            version = hit.version;
-          }
-        }
-      } catch {}
-    }
-    return { archivePath, version };
-  }
-  return null;
-}
 
 const DEFAULT_CATALOG_URL =
   process.env.LOGIXZEN_ADDONS_CATALOG_URL ||
@@ -418,26 +366,6 @@ export class AddonManager {
         await this.activateFromDisk(record);
       } catch (error) {
         this.recordActivationFailure(record.id, error);
-      }
-    }
-
-    const assistantRecord = state.addons.find(
-      (item) => item.id === ASSISTANT_ADDON_ID && item.enabled,
-    );
-    if (assistantRecord !== undefined) {
-      const bundled = resolveBundledAddonArchive(ASSISTANT_ADDON_ID);
-      if (
-        bundled !== null &&
-        bundled.version !== undefined &&
-        compareSemver(bundled.version, assistantRecord.version) > 0
-      ) {
-        try {
-          await this.installFromBuffer(
-            readFileSync(bundled.archivePath),
-            ASSISTANT_ADDON_ID,
-            `bundled:${bundled.archivePath}`,
-          );
-        } catch {}
       }
     }
   }
@@ -910,27 +838,6 @@ export class AddonManager {
       );
 
       try {
-        const bundled =
-          addonIdHint === ASSISTANT_ADDON_ID || url === OFFICIAL_ASSISTANT_URL
-            ? resolveBundledAddonArchive(ASSISTANT_ADDON_ID)
-            : null;
-        if (bundled !== null) {
-          const bundledBytes = readFileSync(bundled.archivePath);
-          const bundledSha = createHash("sha256")
-            .update(bundledBytes)
-            .digest("hex");
-          if (
-            expectedSha256 === undefined ||
-            bundledSha.toLowerCase() === expectedSha256.toLowerCase()
-          ) {
-            return await this.installFromBuffer(
-              bundledBytes,
-              addonIdHint ?? ASSISTANT_ADDON_ID,
-              url,
-            );
-          }
-        }
-
         const actualSha256 = await downloadToFile(
           url,
           tempFile,

@@ -40,9 +40,11 @@ const REPO_ROOT = path.resolve(
 );
 const DIST_ELECTRON = path.join(REPO_ROOT, "apps/desktop/dist-electron");
 const { AddonManager } = req(path.join(DIST_ELECTRON, "electron/addons/manager.js"));
+const { closeAppDb } = req(path.join(DIST_ELECTRON, "electron/app-db.js"));
 const { ADDON_ID } = { ADDON_ID: "com.logixzen.ai-assistant" };
 
 test.after(() => {
+  closeAppDb();
   fs.rmSync(TEST_ROOT, { recursive: true, force: true });
 });
 
@@ -472,7 +474,7 @@ test("OpenAI Base URL, encrypted secret masking, testConnection, and tool-callin
     assert.equal(provReq.headers.authorization, "Bearer sk-shared-provider-key");
     assert.equal(provReq.body.messages[0].role, "system");
     assert.ok(provReq.body.messages[0].content.includes(customPrompt));
-    assert.ok(provReq.body.messages[0].content.includes("LogixZen SQL Assistant."));
+    assert.ok(provReq.body.messages[0].content.includes("Operate inside the LogixZen SQL workspace."));
 
     await manager.uninstall(ADDON_ID, true);
   } finally {
@@ -764,12 +766,27 @@ test("AI assistant supports unlimited steps/history, streaming thinking/text, An
     assert.equal(firstAnthropicAssistant.content[0].type, "thinking");
     assert.equal(firstAnthropicAssistant.content[0].signature, "sig-xyz");
 
+    const deepRes = await runAgentSession({
+      userText: "Inspect and verify tbl_0",
+      history: [],
+      context: richContext,
+      modelId: "openai-stream",
+      deepThinking: true,
+      callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
+      isCancelled: () => false,
+    });
+    assert.equal(deepRes.status, "completed");
+    assert.ok(Array.isArray(deepRes.processSteps));
+    assert.ok(deepRes.processSteps.some((step) => step.kind === "observation"));
+
     await manager.invoke(ADDON_ID, "threads.set", {
       activeId: "t1",
+      deepThinking: true,
       threads: [{ id: "t1", title: "Saved", updatedAt: 1, items: [], history: claudeRes.messages }],
     });
     const loadedThreads = await manager.invoke(ADDON_ID, "threads.get");
     assert.equal(loadedThreads.activeId, "t1");
+    assert.equal(loadedThreads.deepThinking, true);
     assert.equal(loadedThreads.threads.length, 1);
 
     await manager.uninstall(ADDON_ID, true);

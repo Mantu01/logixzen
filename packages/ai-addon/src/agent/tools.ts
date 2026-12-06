@@ -2,6 +2,7 @@ import type {
   AgentMessage,
   AgentToolCall,
   AgentToolDefinition,
+  AiProcessStep,
   ChatTurnRequest,
   ChatTurnResponse,
 } from "../shared/types";
@@ -114,6 +115,7 @@ export interface AgentTurnSessionResult {
   thinking: string;
   thinkingSignature?: string;
   toolSteps: AgentToolStep[];
+  processSteps: AiProcessStep[];
   messages: AgentMessage[];
 }
 
@@ -621,15 +623,27 @@ function sanitizeHistoryMessages(messages: AgentMessage[]): AgentMessage[] {
   return result;
 }
 
+function formatToolInput(rawArgsJson: string): string | undefined {
+  const trimmed = rawArgsJson.trim();
+  if (!trimmed || trimmed === "{}") return undefined;
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2);
+  } catch {
+    return trimmed;
+  }
+}
+
 export async function runAgentSession(params: {
   userText: string;
   history: AgentMessage[];
   context: AssistantPageContext;
   modelId: string;
   streamId?: string;
+  deepThinking?: boolean;
   callMainTurn: (request: ChatTurnRequest) => Promise<ChatTurnResponse>;
   onToolBadge?: (label: string) => void;
   onToolStep?: (step: AgentToolStep) => void;
+  onProcessStep?: (steps: AiProcessStep[]) => void;
   isCancelled: () => boolean;
 }): Promise<AgentTurnSessionResult> {
   const {
@@ -638,9 +652,11 @@ export async function runAgentSession(params: {
     context,
     modelId,
     streamId,
+    deepThinking = false,
     callMainTurn,
     onToolBadge,
     onToolStep,
+    onProcessStep,
     isCancelled,
   } = params;
   const header = compactContextHeader(context);
@@ -651,10 +667,20 @@ export async function runAgentSession(params: {
   ];
   const seenOutputs = new Map<string, string>();
   const toolSteps: AgentToolStep[] = [];
+  const processSteps: AiProcessStep[] = [];
   let accumulatedThinking = "";
   let latestThinkingSignature: string | undefined;
   let accumulatedText = "";
   let useTools = true;
+  let deepVerifyRequested = false;
+  let turnRound = 0;
+
+  const pushProcessStep = (step: AiProcessStep): void => {
+    const idx = processSteps.findIndex((item) => item.id === step.id);
+    if (idx >= 0) processSteps[idx] = step;
+    else processSteps.push(step);
+    onProcessStep?.([...processSteps]);
+  };
 
   const mergeThought = (
     nextThinking?: string,
@@ -664,6 +690,13 @@ export async function runAgentSession(params: {
       accumulatedThinking = accumulatedThinking
         ? `${accumulatedThinking}\n\n${nextThinking}`
         : nextThinking;
+      pushProcessStep({
+        id: `thought-${turnRound}`,
+        kind: "thinking",
+        title: turnRound <= 1 ? "Reasoning" : `Reasoning (step ${turnRound})`,
+        status: "done",
+        detail: nextThinking,
+      });
     }
     if (nextSignature) {
       latestThinkingSignature = nextSignature;
@@ -671,6 +704,7 @@ export async function runAgentSession(params: {
   };
 
   while (true) {
+    turnRound += 1;
     if (isCancelled()) {
       return {
         status: "aborted",
@@ -678,6 +712,7 @@ export async function runAgentSession(params: {
         thinking: accumulatedThinking,
         thinkingSignature: latestThinkingSignature,
         toolSteps,
+        processSteps,
         messages: sanitizeHistoryMessages(working),
       };
     }
@@ -687,6 +722,7 @@ export async function runAgentSession(params: {
       messages: sanitizeHistoryMessages(working),
       tools: useTools ? AGENT_TOOL_DEFINITIONS : [],
       useTools,
+      deepThinking,
       modelId,
       ...(streamId ? { streamId } : {}),
     });
@@ -714,6 +750,7 @@ export async function runAgentSession(params: {
         thinking: accumulatedThinking,
         thinkingSignature: latestThinkingSignature,
         toolSteps,
+        processSteps,
         messages: sanitizeHistoryMessages(working),
       };
     }
@@ -731,6 +768,7 @@ export async function runAgentSession(params: {
         messages: sanitizeHistoryMessages(working),
         tools: [],
         useTools: false,
+        deepThinking,
         modelId,
         ...(streamId ? { streamId } : {}),
       });
@@ -755,6 +793,7 @@ export async function runAgentSession(params: {
           thinking: accumulatedThinking,
           thinkingSignature: latestThinkingSignature,
           toolSteps,
+          processSteps,
           messages: sanitizeHistoryMessages(working),
         };
       }
@@ -777,6 +816,7 @@ export async function runAgentSession(params: {
           thinking: accumulatedThinking,
           thinkingSignature: latestThinkingSignature,
           toolSteps,
+          processSteps,
           messages: sanitizeHistoryMessages(working),
         };
       }
@@ -785,6 +825,48 @@ export async function runAgentSession(params: {
 
     if (response.type === "final") {
       mergeThought(response.thinking, response.thinkingSignature);
+      const shouldVerifyDeep =
+        deepThinking &&
+        useTools &&
+        !deepVerifyRequested &&
+        toolSteps.length === 0 &&
+        context.getSchemaSummary().length > 0;
+      if (shouldVerifyDeep) {
+        deepVerifyRequested = true;
+        pushProcessStep({
+          id: `verify-${turnRound}`,
+          kind: "observation",
+          title: "Verification pass",
+          status: "done",
+          detail:
+            "Draft response produced without schema/data verification; requesting tool-grounded verification pass.",
+        });
+        working.push({
+          role: "assistant",
+          content: response.text,
+          ...(response.thinking ? { thinking: response.thinking } : {}),
+          ...(response.thinkingSignature
+            ? { thinkingSignature: response.thinkingSignature }
+            : {}),
+        });
+        working.push({
+          role: "user",
+          content:
+            "Verify your answer against the live schema, sample data, or read-only execution using tools before providing your final response.",
+        });
+        continue;
+      }
+
+      if (deepThinking && toolSteps.length > 0) {
+        pushProcessStep({
+          id: `verify-summary-${turnRound}`,
+          kind: "observation",
+          title: `Verified across ${toolSteps.length} tool check${toolSteps.length === 1 ? "" : "s"}`,
+          status: "done",
+          detail: "Completed tool-grounded verification before finalizing output.",
+        });
+      }
+
       accumulatedText = accumulatedText
         ? `${accumulatedText}\n\n${response.text}`
         : response.text;
@@ -802,6 +884,7 @@ export async function runAgentSession(params: {
         thinking: accumulatedThinking,
         thinkingSignature: latestThinkingSignature,
         toolSteps,
+        processSteps,
         messages: sanitizeHistoryMessages(working),
       };
     }
@@ -831,6 +914,7 @@ export async function runAgentSession(params: {
           thinking: accumulatedThinking,
           thinkingSignature: latestThinkingSignature,
           toolSteps,
+          processSteps,
           messages: sanitizeHistoryMessages(working),
         };
       }
@@ -846,6 +930,7 @@ export async function runAgentSession(params: {
         continue;
       }
 
+      const formattedInput = formatToolInput(call.argumentsJson);
       const runningStep: AgentToolStep = {
         id: call.id,
         name: call.name,
@@ -854,6 +939,13 @@ export async function runAgentSession(params: {
         status: "running",
       };
       onToolStep?.(runningStep);
+      pushProcessStep({
+        id: call.id,
+        kind: "tool",
+        title: call.name,
+        status: "running",
+        ...(formattedInput ? { input: formattedInput } : {}),
+      });
 
       const { summaryLabel, output, ok } = await executeClientTool(
         call.name,
@@ -872,6 +964,14 @@ export async function runAgentSession(params: {
       toolSteps.push(doneStep);
       onToolStep?.(doneStep);
       onToolBadge?.(summaryLabel);
+      pushProcessStep({
+        id: call.id,
+        kind: "tool",
+        title: summaryLabel,
+        status: ok ? "done" : "error",
+        ...(formattedInput ? { input: formattedInput } : {}),
+        output,
+      });
 
       working.push({
         role: "tool",

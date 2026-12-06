@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { nativeStorage } from "@/lib/native-storage";
 import { OFFICIAL_RESOURCES } from "@/lib/packs/official";
-import { mergeById, parsePackFile } from "@/lib/packs/packs";
+import { coerceQuestionExplanation, mergeById, parsePackFile } from "@/lib/packs/packs";
 import type {
   BundlePack,
   DatabasePack,
@@ -515,6 +515,10 @@ export const usePackStore = create<PackState>()(
               (item) => {
                 const copy = { ...item };
                 delete copy.tags;
+                copy.explanation = coerceQuestionExplanation(
+                  copy.explanation,
+                  typeof copy.title === "string" ? copy.title : undefined,
+                );
                 return copy as Question;
               },
             )
@@ -655,33 +659,36 @@ function reconcileInstalledResources(state: {
   notes: Note[];
 }): string[] {
   const presentTopics = new Set(state.questions.map((q) => q.topicId));
-  const hasDatabase = state.databases.length > 0;
+  const presentDbs = new Set(state.databases.map((db) => db.id));
   const current = new Set(state.installedResources);
 
   if (current.has("sql-complete")) {
     current.add("sql-basics");
-    current.add("sql-interview");
+    current.add("sql-advanced");
   }
-  if (current.has("sql-basics") && current.has("sql-interview")) {
+  if (current.has("sql-basics") && current.has("sql-advanced")) {
     current.add("sql-complete");
   }
 
   return OFFICIAL_RESOURCES.filter((resource) => {
     if (!current.has(resource.id)) return false;
     if (resource.kind === "notes") return state.notes.length > 0;
-    if (resource.includesDatabase && !hasDatabase) return false;
+    const hasRequiredDbs = resource.requiredDatasetIds.every((id) =>
+      presentDbs.has(id),
+    );
+    if (!hasRequiredDbs) return false;
     if (resource.topics !== null) {
       return resource.topics.some((topic) => presentTopics.has(topic));
     }
     const basicsResource = OFFICIAL_RESOURCES.find((r) => r.id === "sql-basics");
-    const interviewResource = OFFICIAL_RESOURCES.find(
-      (r) => r.id === "sql-interview",
+    const advancedResource = OFFICIAL_RESOURCES.find(
+      (r) => r.id === "sql-advanced",
     );
     const hasBasics =
       basicsResource?.topics?.some((topic) => presentTopics.has(topic)) ?? false;
-    const hasInterview =
-      interviewResource?.topics?.some((topic) => presentTopics.has(topic)) ??
+    const hasAdvanced =
+      advancedResource?.topics?.some((topic) => presentTopics.has(topic)) ??
       false;
-    return hasBasics && hasInterview;
+    return hasBasics && hasAdvanced;
   }).map((resource) => resource.id);
 }

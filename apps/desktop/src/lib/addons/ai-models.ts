@@ -5,7 +5,12 @@ import {
   PREVIOUS_DEFAULT_SYSTEM_PROMPT,
   isLocalEndpoint as isLocalBaseUrl,
 } from "@logixzen/ai-addon/shared/types";
-import { nativeStorage } from "@/lib/native-storage";
+import {
+  nativeStorage,
+  readUiPref,
+  removeUiPref,
+  writeUiPref,
+} from "@/lib/native-storage";
 import { ASSISTANT_ADDON_ID } from "@/shared/addons";
 
 export { DEFAULT_SYSTEM_PROMPT, isLocalBaseUrl };
@@ -314,19 +319,13 @@ export async function syncDesktopAiToAddon(
 
 export function readSelectedChatModelId(): string {
   if (typeof window === "undefined") return "";
-  try {
-    return window.localStorage.getItem(SELECTED_MODEL_KEY) ?? "";
-  } catch {
-    return "";
-  }
+  return readUiPref(SELECTED_MODEL_KEY) ?? "";
 }
 
 export function writeSelectedChatModelId(modelId: string): void {
   if (typeof window === "undefined") return;
-  try {
-    if (modelId.trim().length > 0) window.localStorage.setItem(SELECTED_MODEL_KEY, modelId);
-    else window.localStorage.removeItem(SELECTED_MODEL_KEY);
-  } catch {}
+  if (modelId.trim().length > 0) writeUiPref(SELECTED_MODEL_KEY, modelId);
+  else removeUiPref(SELECTED_MODEL_KEY);
 }
 
 export function useDesktopAiModels(): {

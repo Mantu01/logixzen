@@ -1,22 +1,10 @@
-import { app, safeStorage } from "electron";
-import { join } from "node:path";
-import { deleteKvKey, deleteKvPrefix, readKvFile, writeKvFile } from "./storage";
-
-const SECRETS_MODE = 0o600;
-
-function secretsFile(): string {
-  if (app && typeof app.getPath === "function") {
-    try {
-      const userData = app.getPath("userData");
-      if (userData) {
-        return join(userData, "secrets.json");
-      }
-    } catch {}
-  }
-  throw new Error(
-    "Electron userData path is unavailable; secrets cannot be resolved.",
-  );
-}
+import { safeStorage } from "electron";
+import {
+  secretDelete,
+  secretDeletePrefix,
+  secretGet,
+  secretSet,
+} from "./app-db";
 
 export function secretStorageAvailable(): Promise<boolean> {
   if (
@@ -40,22 +28,17 @@ async function requireEncryption(): Promise<void> {
 
 export async function storeSecret(key: string, value: string): Promise<void> {
   await requireEncryption();
-  const file = secretsFile();
-  const entries = readKvFile(file);
   if (safeStorage && typeof safeStorage.encryptStringAsync === "function") {
     const encrypted = await safeStorage.encryptStringAsync(value);
-    entries[key] = encrypted.toString("base64");
-  } else {
-    entries[key] = Buffer.from(value).toString("base64");
+    secretSet(key, encrypted.toString("base64"));
+    return;
   }
-  writeKvFile(file, entries, SECRETS_MODE);
+  secretSet(key, Buffer.from(value).toString("base64"));
 }
 
 export async function retrieveSecret(key: string): Promise<string | null> {
-  const file = secretsFile();
-  const entries = readKvFile(file);
-  const encoded = entries[key];
-  if (encoded === undefined) {
+  const encoded = secretGet(key);
+  if (encoded === null) {
     return null;
   }
 
@@ -64,11 +47,12 @@ export async function retrieveSecret(key: string): Promise<string | null> {
     const decrypted = await safeStorage.decryptStringAsync(
       Buffer.from(encoded, "base64"),
     );
-    if (decrypted.shouldReEncrypt && typeof safeStorage.encryptStringAsync === "function") {
-      entries[key] = (await safeStorage.encryptStringAsync(decrypted.result)).toString(
-        "base64",
-      );
-      writeKvFile(file, entries, SECRETS_MODE);
+    if (
+      decrypted.shouldReEncrypt &&
+      typeof safeStorage.encryptStringAsync === "function"
+    ) {
+      const refreshed = await safeStorage.encryptStringAsync(decrypted.result);
+      secretSet(key, refreshed.toString("base64"));
     }
     return decrypted.result;
   }
@@ -76,9 +60,9 @@ export async function retrieveSecret(key: string): Promise<string | null> {
 }
 
 export function deleteSecret(key: string): void {
-  deleteKvKey(secretsFile(), key, SECRETS_MODE);
+  secretDelete(key);
 }
 
 export function deleteSecretPrefix(prefix: string): void {
-  deleteKvPrefix(secretsFile(), prefix, SECRETS_MODE);
+  secretDeletePrefix(prefix);
 }

@@ -78,6 +78,7 @@ import { useQueryFilesStore, type QueryFile } from "@/stores/useQueryFilesStore"
 import { useSqlStore } from "@/sql/useSqlStore";
 import { errorMessage } from "@logixzen/ui/lib/utils";
 import { exportResultHandlers, saveTextFileAs } from "@/lib/save-file";
+import { readUiPref, writeUiPref } from "@/lib/native-storage";
 import { NoEngineBanner } from "@/components/databases/no-engine-banner";
 import { useFontZoom } from "@/hooks/use-font-zoom";
 import { dialectLabel } from "@/shared/dialect-sql";
@@ -91,7 +92,7 @@ const DEFAULT_RESULTS_OPEN_PCT = 58;
 
 function readSavedResultsOpenPct(): number {
   if (typeof window === "undefined") return DEFAULT_RESULTS_OPEN_PCT;
-  const raw = Number(window.localStorage.getItem(RESULTS_OPEN_HEIGHT_KEY));
+  const raw = Number(readUiPref(RESULTS_OPEN_HEIGHT_KEY));
   if (!Number.isFinite(raw) || raw < 20 || raw > 80) {
     return DEFAULT_RESULTS_OPEN_PCT;
   }
@@ -609,12 +610,7 @@ function PlaygroundInner(): React.ReactElement {
                         const rounded =
                           Math.round(size.asPercentage * 10) / 10;
                         savedOpenPctRef.current = rounded;
-                        if (typeof window !== "undefined") {
-                          window.localStorage.setItem(
-                            RESULTS_OPEN_HEIGHT_KEY,
-                            String(rounded),
-                          );
-                        }
+                        writeUiPref(RESULTS_OPEN_HEIGHT_KEY, String(rounded));
                       }
                       if (collapsed !== resultsCollapsedRef.current) {
                         resultsCollapsedRef.current = collapsed;

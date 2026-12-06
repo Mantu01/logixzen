@@ -48,6 +48,7 @@ if (!fs.existsSync(path.join(DIST_ELECTRON, "electron/addons/extract.js"))) {
 const { verifyAndExtractAddon } = req(path.join(addonsDist, "electron/addons/extract.js"));
 const { AddonManager } = req(path.join(addonsDist, "electron/addons/manager.js"));
 const { canonicalManifestBytes } = req(path.join(addonsDist, "electron/addons/manifest.js"));
+const { closeAppDb } = req(path.join(addonsDist, "electron/app-db.js"));
 
 function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -155,6 +156,7 @@ function buildSignedFixture({
 }
 
 test.after(() => {
+  closeAppDb();
   fs.rmSync(TEST_ROOT, { recursive: true, force: true });
 });
 

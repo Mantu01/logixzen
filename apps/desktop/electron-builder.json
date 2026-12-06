@@ -11,16 +11,6 @@
   "directories": {
     "output": "release"
   },
-  "extraResources": [
-    {
-      "from": "../../docs/desktop/addons/com.logixzen.ai-assistant.lzxaddon",
-      "to": "addons/com.logixzen.ai-assistant.lzxaddon"
-    },
-    {
-      "from": "../../docs/desktop/addons/catalog.json",
-      "to": "addons/catalog.json"
-    }
-  ],
   "files": [
     "dist-electron/**/*",
     "out/**/*",

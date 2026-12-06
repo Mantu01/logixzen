@@ -10,6 +10,7 @@ const STATUS_LABELS: Record<LifecycleStatus, string> = {
 };
 
 const METHOD_LABELS: Record<InstallMethod, string> = {
+  bundled: "Bundled",
   driver: "On-demand pack",
   native: "Local server",
   "native-windows": "Windows service",

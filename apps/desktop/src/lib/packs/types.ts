@@ -1,7 +1,19 @@
-import type { Dataset, Topic } from "@logixzen/shared/content";
+import type {
+  Dataset,
+  ExplanationComplexity,
+  ExplanationExample,
+  QuestionExplanation,
+  Topic,
+} from "@logixzen/shared/content";
 import type { EngineDialect } from "@/shared/engines";
 
-export type { Dataset, Topic };
+export type {
+  Dataset,
+  ExplanationComplexity,
+  ExplanationExample,
+  QuestionExplanation,
+  Topic,
+};
 
 export type PackKind = "databases" | "questions" | "notes" | "bundle";
 
@@ -50,7 +62,7 @@ export interface BaseQuestion {
   description: string;
   datasetId: string;
   hints: string[];
-  explanation: string;
+  explanation: QuestionExplanation;
   points: number;
   validation: ValidationConfig;
   testCases?: TestCase[];
@@ -124,6 +136,7 @@ export interface DatabasePack {
 
 export interface QuestionsPack {
   version: number;
+  datasetId?: string;
   topics?: Topic[];
   questions: Question[];
 }

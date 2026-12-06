@@ -12,6 +12,7 @@ import { ENGINE_CATALOG } from "@/shared/engine-catalog";
 import { BRIDGE_ERROR, errorMessage, NO_ENGINE_ERROR, slugify } from "@/shared/format";
 import { usePackStore } from "@/stores/usePackStore";
 import { resolveAdaptedSetupSql } from "@/shared/dialect-sql";
+import { stripSqlStringsAndComments } from "@/shared/sql";
 import {
   datasetMatchesEngineDb,
   isDatasetForEngine,
@@ -129,13 +130,6 @@ function datasetSqlTargetName(dataset: Dataset): string {
     return fromId;
   }
   return fromName || fromId || "db";
-}
-
-function stripSqlCommentsAndLiterals(sql: string): string {
-  return sql
-    .replace(/--[^\n]*/g, " ")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/'(?:''|\\'|[^'])*'/g, "''");
 }
 
 export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
@@ -339,7 +333,7 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
         set({ error: NO_ENGINE_ERROR, lastResult: null });
         return;
       }
-      const stripped = stripSqlCommentsAndLiterals(sql);
+      const stripped = stripSqlStringsAndComments(sql, get().activeDialect);
       const mutatesDb =
         /^\s*\\c\b|\b(CREATE\s+(?:DATABASE|SCHEMA)|DROP\s+(?:DATABASE|SCHEMA)|USE|CONNECT)\b/i.test(
           stripped,

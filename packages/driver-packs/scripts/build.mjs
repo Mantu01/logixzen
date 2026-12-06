@@ -46,17 +46,6 @@ const SKIP_FILE_RE = /\.(map|d\.ts|d\.mts|d\.cts|md|markdown)$/i;
 
 const PACK_SPECS = [
   {
-    id: "com.logixzen.driver-sqlite",
-    name: "SQLite Runtime Pack",
-    description:
-      "Signed SQLite embedded runtime module loaded lazily on connect.",
-    version: "1.0.0",
-    minAppVersion: "0.1.0",
-    packages: [],
-    entryCode:
-      'const sqlite = require("node:sqlite");\nmodule.exports = { load: () => sqlite };\n',
-  },
-  {
     id: "com.logixzen.driver-postgres",
     name: "PostgreSQL Driver Pack",
     description:

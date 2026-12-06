@@ -7,8 +7,6 @@ import type {
   RequirementKind,
 } from "./engines";
 
-export const LOCALDB_INSTANCE = "LogixZenPractice";
-
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
 
@@ -24,27 +22,28 @@ export const ENGINE_CATALOG: EngineCatalogEntry[] = [
     id: "sqlite",
     engine: "sqlite",
     displayName: "SQLite",
-    advancedName: "SQLite installable embedded runtime",
+    advancedName: "SQLite bundled embedded runtime",
     publisher: "SQLite",
-    method: "driver",
+    method: "bundled",
+    bundled: true,
     purpose:
-      "Lightweight serverless SQL database runtime installed on demand with zero background service.",
+      "Built-in serverless SQL database runtime bundled with LogixZen.",
     dialect: "sqlite",
     license: "Public domain",
     pin: "1.0.0",
     sourceUrl: "https://www.sqlite.org/",
-    verification: "Run SELECT sqlite_version() via installed SQLite runtime.",
+    verification: "Run SELECT sqlite_version() via bundled SQLite runtime.",
     platforms: MULTI_ARCH_PLATFORMS,
     sizes: {
-      "windows-x64": { downloadBytes: 881, installedBytes: 1 * MIB },
-      "windows-arm64": { downloadBytes: 881, installedBytes: 1 * MIB },
-      "macos-x64": { downloadBytes: 881, installedBytes: 1 * MIB },
-      "macos-arm64": { downloadBytes: 881, installedBytes: 1 * MIB },
+      "windows-x64": { downloadBytes: 0, installedBytes: 0 },
+      "windows-arm64": { downloadBytes: 0, installedBytes: 0 },
+      "macos-x64": { downloadBytes: 0, installedBytes: 0 },
+      "macos-arm64": { downloadBytes: 0, installedBytes: 0 },
     },
-    minDiskBytes: 1 * MIB,
+    minDiskBytes: 0,
     elevation: "never",
     restart: "never",
-    recommended: false,
+    recommended: true,
     capabilities: {
       backup: true,
       portConfig: false,

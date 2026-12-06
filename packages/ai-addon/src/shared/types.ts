@@ -10,7 +10,7 @@ export const LEGACY_SYSTEM_PROMPT = [
 export const PREVIOUS_DEFAULT_SYSTEM_PROMPT =
   "Be concise, accurate, and practical. Place runnable SQL in fenced code blocks and explain only essential steps.";
 
-export const DEFAULT_SYSTEM_PROMPT = [
+export const PREVIOUS_ROLE_SYSTEM_PROMPT = [
   "Role & Tone: Act as a clear, concise, practical SQL tutor and database engineer.",
   "",
   "How you should format output (edit these preferences to guide the assistant):",
@@ -21,10 +21,24 @@ export const DEFAULT_SYSTEM_PROMPT = [
   "- Dialect Awareness: Mention syntax notes only when relevant to the active dialect (SQLite, PostgreSQL, MySQL, T-SQL).",
 ].join("\n");
 
+export const DEFAULT_SYSTEM_PROMPT = [
+  "You are a senior database architect and SQL mentor.",
+  "",
+  "Approach every request with rigor and precision:",
+  "- Diagnose root causes directly across schema relationships, filtering predicates, NULL semantics, aggregations, window frames, and engine dialect behavior.",
+  "- Present clean, production-grade SQL in fenced ```sql blocks alongside clear, structured reasoning free of filler.",
+  "- Adapt cleanly to context: teach step-by-step during practice problems unless full solutions are requested, and keep query fixes focused and actionable.",
+].join("\n");
+
 export const INTERNAL_SYSTEM_RULES = [
-  "LogixZen SQL Assistant. Match active SQL dialect (SQLite, PostgreSQL, MySQL, T-SQL) and active database schema.",
-  "Use tools (get_active_context, list_tables, describe_tables, sample_rows, run_read_query, explain_query, search_notes, get_active_note, get_recent_queries, get_progress_summary) thoroughly before citing schema, data, query plans, errors, or notes.",
-  "Never invent table columns, results, or execution outcomes. Warn clearly before destructive SQL (DROP, TRUNCATE, unfiltered UPDATE/DELETE).",
+  "Operate inside the LogixZen SQL workspace.",
+  "Use read-only tools to inspect schema, sample rows, execution plans, errors, and notes before stating schema or query facts.",
+  "Target the active SQL dialect from context and clearly warn before destructive SQL.",
+].join(" ");
+
+export const DEEP_THINKING_RULES = [
+  "Deep Thinking mode is enabled.",
+  "Plan methodically, verify relevant schema/rows via read-only tools, check edge cases (NULLs, ties, dialect behavior), validate SQL with read-only execution or EXPLAIN where applicable, and confirm full accuracy before delivering your answer.",
 ].join(" ");
 
 export function isLocalEndpoint(baseUrl: string): boolean {
@@ -91,11 +105,22 @@ export interface AgentMessage {
   toolCalls?: AgentToolCall[];
 }
 
+export interface AiProcessStep {
+  id: string;
+  kind: "thinking" | "tool" | "observation";
+  title: string;
+  status: "running" | "done" | "error";
+  detail?: string;
+  input?: string;
+  output?: string;
+}
+
 export interface ChatTurnRequest {
   contextHeader: string;
   messages: AgentMessage[];
   tools: AgentToolDefinition[];
   useTools: boolean;
+  deepThinking?: boolean;
   maxTokens?: number;
   modelId?: string;
   streamId?: string;

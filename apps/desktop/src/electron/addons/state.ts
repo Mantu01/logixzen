@@ -1,35 +1,8 @@
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname } from "node:path";
-import { addonsStateFile, pendingDeletionsFile } from "./paths";
+import { getAppDb } from "../app-db";
 import type { AddonRecord, AddonStateFile } from "./types";
 
 function emptyState(): AddonStateFile {
   return { schemaVersion: 1, addons: [] };
-}
-
-function writeAtomic(filePath: string, payload: unknown): void {
-  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
-  const tempPath = `${filePath}.tmp`;
-  writeFileSync(tempPath, `${JSON.stringify(payload, null, 2)}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-  const fd = openSync(tempPath, "r+");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  renameSync(tempPath, filePath);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -89,16 +62,20 @@ function sanitizeRecord(raw: unknown): AddonRecord | null {
 }
 
 export function loadAddonsState(): AddonStateFile {
-  const file = addonsStateFile();
-  if (!existsSync(file)) return emptyState();
   try {
-    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (!isObject(parsed) || parsed.schemaVersion !== 1) return emptyState();
-    const addons = Array.isArray(parsed.addons)
-      ? parsed.addons
-          .map(sanitizeRecord)
-          .filter((item): item is AddonRecord => item !== null)
-      : [];
+    const rows = getAppDb()
+      .prepare("SELECT data_json FROM addons_state ORDER BY sort_order ASC")
+      .all() as Array<{ data_json?: string }>;
+    const addons = rows
+      .map((row) => {
+        if (typeof row.data_json !== "string") return null;
+        try {
+          return sanitizeRecord(JSON.parse(row.data_json));
+        } catch {
+          return null;
+        }
+      })
+      .filter((item): item is AddonRecord => item !== null);
     return { schemaVersion: 1, addons };
   } catch {
     return emptyState();
@@ -106,7 +83,21 @@ export function loadAddonsState(): AddonStateFile {
 }
 
 function saveAddonsState(state: AddonStateFile): void {
-  writeAtomic(addonsStateFile(), state);
+  const db = getAppDb();
+  const insert = db.prepare(
+    "INSERT INTO addons_state (id, data_json, sort_order) VALUES (?, ?, ?)",
+  );
+  db.exec("BEGIN");
+  try {
+    db.exec("DELETE FROM addons_state");
+    state.addons.forEach((addon, index) => {
+      insert.run(addon.id, JSON.stringify(addon), index);
+    });
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export function mutateAddonsState(
@@ -119,17 +110,34 @@ export function mutateAddonsState(
 }
 
 export function loadPendingDeletions(): string[] {
-  const file = pendingDeletionsFile();
-  if (!existsSync(file)) return [];
   try {
-    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === "string");
+    const rows = getAppDb()
+      .prepare("SELECT path FROM pending_deletions")
+      .all() as Array<{ path?: string }>;
+    return rows
+      .map((row) => row.path)
+      .filter((item): item is string => typeof item === "string");
   } catch {
     return [];
   }
 }
 
 export function savePendingDeletions(paths: string[]): void {
-  writeAtomic(pendingDeletionsFile(), paths);
+  const db = getAppDb();
+  const insert = db.prepare(
+    "INSERT OR IGNORE INTO pending_deletions (path) VALUES (?)",
+  );
+  db.exec("BEGIN");
+  try {
+    db.exec("DELETE FROM pending_deletions");
+    for (const filePath of paths) {
+      if (typeof filePath === "string" && filePath.length > 0) {
+        insert.run(filePath);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }

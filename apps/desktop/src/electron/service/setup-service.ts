@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { addonManager } from "../addons/manager";
@@ -147,10 +147,10 @@ const FINISH_STAGE: CreateStageSpec = {
 
 function installStages(optionId: EngineOptionId): CreateStageSpec[] {
   const entry = catalogEntry(optionId);
-  if (entry.method === "driver") {
+  if (entry.method === "driver" || entry.method === "bundled") {
     return [
       DETECT_STAGE,
-      { id: "driver", label: "Downloading SQLite runtime" },
+      { id: "driver", label: "Preparing SQLite runtime" },
       VERIFY_STAGE,
       FINISH_STAGE,
     ];
@@ -184,7 +184,6 @@ function installStages(optionId: EngineOptionId): CreateStageSpec[] {
 }
 
 const DRIVER_ADDON_MAP: Partial<Record<EngineOptionId, string>> = {
-  sqlite: "com.logixzen.driver-sqlite",
   postgres: "com.logixzen.driver-postgres",
   mysql: "com.logixzen.driver-mysql",
   sqlserver: "com.logixzen.driver-sqlserver",
@@ -498,6 +497,12 @@ class SetupService {
     }
 
     const entry = catalogEntry(request.optionId);
+    if (request.kind === "uninstall" && entry.bundled) {
+      return failureResult(
+        "conflict",
+        `${entry.displayName} is bundled with LogixZen and cannot be uninstalled.`,
+      );
+    }
     const record = jobManager.createJob({
       optionId: request.optionId,
       engine: entry.engine,
@@ -567,6 +572,11 @@ class SetupService {
     }
 
     if (request.kind === "uninstall") {
+      if (entry.bundled) {
+        throw new Error(
+          `${entry.displayName} is bundled with LogixZen and cannot be uninstalled.`,
+        );
+      }
       jobManager.setStage(record, 0);
       context.updateProgress({ determinate: false }, "Removing engine");
       await this.withOperationLock(() =>
@@ -582,7 +592,14 @@ class SetupService {
     optionId: EngineOptionId,
     scope: "pack" | "data",
   ): Promise<void> {
-    if (engineService.activeEngineId() === optionId) {
+    const entry = catalogEntry(optionId);
+    const wasActive = engineService.activeEngineId() === optionId;
+    if (entry.bundled && scope === "pack") {
+      throw new Error(
+        `${entry.displayName} is bundled with LogixZen and cannot be uninstalled.`,
+      );
+    }
+    if (wasActive) {
       await engineService.detach();
     }
     if (scope === "data") {
@@ -603,6 +620,13 @@ class SetupService {
         if (existsSync(dbDir)) {
           rmSync(dbDir, { recursive: true, force: true });
         }
+        mkdirSync(dbDir, { recursive: true, mode: 0o700 });
+        if (wasActive) {
+          try {
+            await engineService.select("sqlite");
+          } catch {}
+        }
+        return;
       }
       if (optionId === "sqlserver") {
         try {
@@ -622,7 +646,9 @@ class SetupService {
         (item) => item.optionId !== optionId,
       );
       if (state.activeOptionId === optionId) {
-        const next = state.installations[0];
+        const next =
+          state.installations.find((item) => item.optionId === "sqlite") ??
+          state.installations[0];
         state.activeOptionId = next?.optionId;
         promotedId = next?.optionId;
         if (next !== undefined && next.status === "stopped") {

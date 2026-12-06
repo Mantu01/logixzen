@@ -111,7 +111,15 @@ export function useGrading(question: Question | null): {
         return [{ ...EMPTY_RESULT, error: NO_ENGINE_ERROR }];
       }
       const dataset = findDataset(question);
-      if (!dataset || window.logixzen === undefined) return [];
+      if (!dataset) {
+        return [
+          {
+            ...EMPTY_RESULT,
+            error: `Database "${question?.datasetId ?? ""}" is not installed.`,
+          },
+        ];
+      }
+      if (window.logixzen === undefined) return [];
       const activeDialect = useSqlStore.getState().activeDialect;
       const setupSql = resolveAdaptedSetupSql(dataset.setupSql, dataset.dialect, activeDialect);
       return window.logixzen.database.isolatedRun(setupSql, answer);

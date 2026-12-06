@@ -324,6 +324,9 @@ function NewQuestionDialog({
   const [pointsText, setPointsText] = useState("10");
   const [datasetId, setDatasetId] = useState("");
   const [solutionSql, setSolutionSql] = useState("");
+  const [summary, setSummary] = useState("");
+  const [exampleOutput, setExampleOutput] = useState("");
+  const [keyConceptsText, setKeyConceptsText] = useState("SQL, SELECT");
 
   const resolvedDatasetId =
     datasetId && databases.some((db) => db.id === datasetId)
@@ -340,6 +343,14 @@ function NewQuestionDialog({
         ? Math.round(parsedPoints)
         : 10;
 
+    const keyConcepts = keyConceptsText
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const trimmedSummary =
+      summary.trim() ||
+      `Run the reference query against ${resolvedDatasetId} to inspect matching rows.`;
+
     const question: Question = {
       id,
       topicId: resolvedTopicId,
@@ -350,7 +361,18 @@ function NewQuestionDialog({
       datasetId: resolvedDatasetId,
       points,
       hints: ["Inspect the table structure in Schema to plan your query."],
-      explanation: "",
+      explanation: {
+        summary: trimmedSummary,
+        examples: [
+          {
+            title: "Sample execution",
+            input: solutionSql.trim() || "SELECT * FROM table_name;",
+            output: exampleOutput.trim() || "Expected result set",
+            explanation: trimmedSummary,
+          },
+        ],
+        keyConcepts: keyConcepts.length > 0 ? keyConcepts : ["SQL"],
+      },
       solutionSql: solutionSql.trim(),
       validation: {
         columnNamesMatter: false,
@@ -365,6 +387,9 @@ function NewQuestionDialog({
     setTitle("");
     setDescription("");
     setSolutionSql("");
+    setSummary("");
+    setExampleOutput("");
+    setKeyConceptsText("SQL, SELECT");
     setPointsText("10");
   };
 
@@ -477,6 +502,45 @@ function NewQuestionDialog({
               rows={3}
               className="font-mono text-[11.5px]"
             />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="nq-summary" className="section-label">
+              Explanation Summary
+            </Label>
+            <Textarea
+              id="nq-summary"
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="Concise explanation of why and how the solution works..."
+              rows={2}
+              className="text-[12px]"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="nq-example-output" className="section-label">
+                Example Output
+              </Label>
+              <Input
+                id="nq-example-output"
+                value={exampleOutput}
+                onChange={(e) => setExampleOutput(e.target.value)}
+                placeholder="e.g. Matching student rows"
+                className="h-8 text-[12px]"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="nq-concepts" className="section-label">
+                Key Concepts (comma separated)
+              </Label>
+              <Input
+                id="nq-concepts"
+                value={keyConceptsText}
+                onChange={(e) => setKeyConceptsText(e.target.value)}
+                placeholder="SELECT, WHERE, ORDER BY"
+                className="h-8 text-[12px]"
+              />
+            </div>
           </div>
         </div>
         <DialogFooter className="mx-0 mb-0 shrink-0 border-t border-border px-4 py-2.5">

@@ -19,7 +19,7 @@ interface AssistantQuestionSnapshot {
   hints: string[];
   points: number;
   starterSql?: string;
-  explanation?: string;
+  explanation?: unknown;
 }
 
 export type AddonPermission =

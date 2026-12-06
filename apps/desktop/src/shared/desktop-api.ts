@@ -4,7 +4,7 @@ import type {
   AddonInstallProgress,
   AddonInstallResult,
 } from "./addons";
-import type { OfficialResourceKind } from "./resources";
+import type { OfficialResourceFile } from "./resources";
 import type {
   BridgeResult,
   EngineCatalogEntry,
@@ -125,6 +125,7 @@ export interface DesktopApi {
     get: (key: string) => Promise<string | null>;
     set: (key: string, value: string) => Promise<void>;
     delete: (key: string) => Promise<void>;
+    listPrefix: (prefix: string) => Promise<Record<string, string>>;
   };
   secrets: {
     store: (key: string, value: string) => Promise<void>;
@@ -153,7 +154,7 @@ export interface DesktopApi {
     writeText: (filePath: string, content: string) => Promise<void>;
   };
   resources: {
-    fetch: (kind: OfficialResourceKind) => Promise<string>;
+    fetch: (file: OfficialResourceFile) => Promise<string>;
   };
   setup: SetupApi;
   addons: AddonsApi;

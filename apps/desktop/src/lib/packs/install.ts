@@ -26,60 +26,64 @@ export async function installResource(
   const store = usePackStore.getState();
 
   if (resource.kind === "notes") {
+    const notesFile = resource.notesFile;
+    if (!notesFile) {
+      return failure([{ path: "notes", message: `No file mapped for ${resource.title}` }]);
+    }
     let notesText: string;
     try {
-      notesText = await fetchResourceFile("notes");
+      notesText = await fetchResourceFile(notesFile);
     } catch (error) {
       return failure([{ path: "$", message: errorMessage(error) }]);
     }
-    const noteFile = readPack<NotesPack>(notesText, "notes");
-    if (noteFile.pack === null) return failure(noteFile.issues);
-    const categoryFilter = toFilter(resource.noteCategories);
-    const notes = noteFile.pack.notes.filter(
-      (note) => categoryFilter === null || categoryFilter.has(note.category),
-    );
-    if (notes.length === 0) {
-      return failure([{ path: "notes", message: `No notes matched ${resource.title}` }]);
+    const parsed = readPack<NotesPack>(notesText, "notes");
+    if (parsed.pack === null) return failure(parsed.issues);
+    if (parsed.pack.notes.length === 0) {
+      return failure([{ path: "notes", message: `No notes found in ${resource.title}` }]);
     }
-    const outcome = store.installContent({ notes });
+    const outcome = store.installContent({ notes: parsed.pack.notes });
     if (outcome.ok) store.markResourceInstalled(resource.id);
     return { ...outcome, tables: 0 };
   }
 
-  let dbSql = "";
-  let questionsText = "";
+  const pairs = resource.tracks ?? [];
+  if (pairs.length === 0) {
+    return failure([{ path: "$", message: `No tracks defined for ${resource.title}` }]);
+  }
+
+  let fetched: Array<{ dbSql: string; questionsText: string; expectedDbId: string }>;
   try {
-    [dbSql, questionsText] = await Promise.all([
-      resource.includesDatabase ? fetchResourceFile("databases") : Promise.resolve(""),
-      fetchResourceFile("questions"),
-    ]);
+    fetched = await Promise.all(
+      pairs.map(async (pair) => {
+        const [dbSql, questionsText] = await Promise.all([
+          fetchResourceFile(pair.databaseFile),
+          fetchResourceFile(pair.questionsFile),
+        ]);
+        return {
+          dbSql,
+          questionsText,
+          expectedDbId: pair.datasetId,
+        };
+      }),
+    );
   } catch (error) {
     return failure([{ path: "$", message: errorMessage(error) }]);
   }
 
-  const questionFile = readPack<QuestionsPack>(questionsText, "questions");
-  if (questionFile.pack === null) return failure(questionFile.issues);
-
-  const topicFilter = toFilter(resource.topics);
-  const questions: Question[] = questionFile.pack.questions.filter(
-    (question) => topicFilter === null || topicFilter.has(question.topicId),
-  );
-  if (questions.length === 0) {
-    return failure([
-      { path: "questions", message: `No questions matched ${resource.title}` },
-    ]);
-  }
-  const topics: Topic[] = (questionFile.pack.topics ?? []).filter(
-    (topic) => topicFilter === null || topicFilter.has(topic.id),
-  );
-
   const sqlState = useSqlStore.getState();
-  let dataset: Dataset | null = null;
-  if (resource.includesDatabase && dbSql.trim().length > 0) {
+  const datasets: Dataset[] = [];
+  const allQuestions: Question[] = [];
+  const allTopics: Topic[] = [];
+
+  for (const item of fetched) {
+    const questionFile = readPack<QuestionsPack>(item.questionsText, "questions");
+    if (questionFile.pack === null) return failure(questionFile.issues);
+
+    let dataset: Dataset;
     try {
       dataset = await buildDatasetFromSql(
-        dbNameFromSql(dbSql, "school"),
-        dbSql,
+        dbNameFromSql(item.dbSql, item.expectedDbId),
+        item.dbSql,
         {
           dialect: sqlState.activeDialect,
           sourceDialect: "sqlite",
@@ -91,20 +95,47 @@ export async function installResource(
     } catch (error) {
       return failure([{ path: "databases", message: errorMessage(error) }]);
     }
+
+    const questions = questionFile.pack.questions.map((question) => ({
+      ...question,
+      datasetId: question.datasetId || dataset.id,
+    }));
+    const missingDb = questions.find((q) => q.datasetId !== dataset.id);
+    if (missingDb) {
+      return failure([
+        {
+          path: "questions",
+          message: `Question "${missingDb.id}" requires database "${missingDb.datasetId}" which does not match "${dataset.id}"`,
+        },
+      ]);
+    }
+
+    datasets.push(dataset);
+    allQuestions.push(...questions);
+    if (questionFile.pack.topics) {
+      allTopics.push(...questionFile.pack.topics);
+    }
+  }
+
+  if (allQuestions.length === 0) {
+    return failure([
+      { path: "questions", message: `No questions found in ${resource.title}` },
+    ]);
   }
 
   const outcome = store.installContent({
-    ...(dataset ? { databases: [dataset] } : {}),
-    questions,
-    topics,
+    databases: datasets,
+    questions: allQuestions,
+    topics: allTopics,
   });
   if (!outcome.ok) return { ...outcome, tables: 0 };
 
-  if (dataset && sqlState.engineInstalled) {
-    await sqlState.activateDataset(dataset.id, { reset: false });
+  if (datasets.length > 0 && sqlState.engineInstalled) {
+    await sqlState.activateDataset(datasets[0]!.id, { reset: false });
   }
   store.markResourceInstalled(resource.id);
-  return { ...outcome, tables: dataset ? dataset.tables.length : 0 };
+  const totalTables = datasets.reduce((sum, ds) => sum + ds.tables.length, 0);
+  return { ...outcome, tables: totalTables };
 }
 
 function failure(issues: PackIssue[]): ResourceInstallResult {
@@ -126,8 +157,4 @@ function readPack<T extends PackFile>(
     return { pack: null, issues: detected.result.issues };
   }
   return { pack: detected.result.data as T, issues: [] };
-}
-
-function toFilter(values: string[] | null): Set<string> | null {
-  return values === null ? null : new Set(values);
 }

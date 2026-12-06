@@ -1,8 +1,10 @@
 import {
+  DEEP_THINKING_RULES,
   DEFAULT_SYSTEM_PROMPT,
   INTERNAL_SYSTEM_RULES,
   LEGACY_SYSTEM_PROMPT,
   PREVIOUS_DEFAULT_SYSTEM_PROMPT,
+  PREVIOUS_ROLE_SYSTEM_PROMPT,
   isLocalEndpoint,
   type AddonMainHost,
   type AgentMessage,
@@ -388,14 +390,18 @@ export async function testConnection(
   }
 }
 
-function resolveSystemPrompt(userPrompt?: string): string {
+function resolveSystemPrompt(userPrompt?: string, deepThinking?: boolean): string {
   const trimmed = typeof userPrompt === "string" ? userPrompt.trim() : "";
   const isOutdatedDefault =
     trimmed.length === 0 ||
     trimmed === LEGACY_SYSTEM_PROMPT ||
-    trimmed === PREVIOUS_DEFAULT_SYSTEM_PROMPT;
+    trimmed === PREVIOUS_DEFAULT_SYSTEM_PROMPT ||
+    trimmed === PREVIOUS_ROLE_SYSTEM_PROMPT;
   const persona = isOutdatedDefault ? DEFAULT_SYSTEM_PROMPT : trimmed;
-  return `${INTERNAL_SYSTEM_RULES}\n\nStyle:\n${persona}`;
+  const rules = deepThinking
+    ? `${INTERNAL_SYSTEM_RULES}\n\n${DEEP_THINKING_RULES}`
+    : INTERNAL_SYSTEM_RULES;
+  return `${rules}\n\nAssistant Persona:\n${persona}`;
 }
 
 interface ThinkSplitter {
@@ -541,7 +547,7 @@ export async function runChatTurn(
     options?.onStream?.(event);
   };
 
-  const resolvedPrompt = resolveSystemPrompt(systemPrompt);
+  const resolvedPrompt = resolveSystemPrompt(systemPrompt, request.deepThinking);
   const messages = normalizeMessages(request.contextHeader, request.messages);
   const includeTools = request.useTools && request.tools.length > 0;
   const { url, format } = resolveEndpoint(profile, Boolean(streamId));
@@ -586,27 +592,40 @@ export async function runChatTurn(
         ? request.maxTokens
         : DEFAULT_ANTHROPIC_MAX_TOKENS;
 
-    const sendAnthropic = (maxTokens: number) =>
+    const sendAnthropic = (maxTokens: number, withThinking: boolean) =>
       performFetch(url, {
         model: profile.model,
         max_tokens: maxTokens,
         system: resolvedPrompt,
         messages: toAnthropicMessages(messages),
         ...(includeTools ? { tools: toAnthropicTools(request.tools) } : {}),
+        ...(withThinking && maxTokens >= 2048
+          ? {
+              thinking: {
+                type: "enabled",
+                budget_tokens: Math.min(4096, Math.floor(maxTokens / 2)),
+              },
+            }
+          : {}),
         ...(streamId ? { stream: true } : {}),
       });
 
     let res: Awaited<ReturnType<typeof performFetch>>;
+    const useAnthropicThinking = request.deepThinking === true;
     try {
-      res = await sendAnthropic(requestedMaxTokens);
+      res = await sendAnthropic(requestedMaxTokens, useAnthropicThinking);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      const limitMatch = /max_tokens[^0-9]*\d+[^0-9]*(\d+)/i.exec(msg);
-      const ceiling = limitMatch?.[1] ? Number(limitMatch[1]) : NaN;
-      if (Number.isFinite(ceiling) && ceiling >= 256 && ceiling < requestedMaxTokens) {
-        res = await sendAnthropic(ceiling);
+      if (useAnthropicThinking && /thinking|budget/i.test(msg)) {
+        res = await sendAnthropic(requestedMaxTokens, false);
       } else {
-        throw error;
+        const limitMatch = /max_tokens[^0-9]*\d+[^0-9]*(\d+)/i.exec(msg);
+        const ceiling = limitMatch?.[1] ? Number(limitMatch[1]) : NaN;
+        if (Number.isFinite(ceiling) && ceiling >= 256 && ceiling < requestedMaxTokens) {
+          res = await sendAnthropic(ceiling, false);
+        } else {
+          throw error;
+        }
       }
     }
     if (!res.ok) return res.fallback;
@@ -766,7 +785,9 @@ export async function runChatTurn(
         ...(request.maxTokens !== undefined && request.maxTokens > 0
           ? { maxOutputTokens: request.maxTokens }
           : {}),
-        thinkingConfig: { includeThoughts: true },
+        thinkingConfig: request.deepThinking
+          ? { includeThoughts: true, thinkingBudget: 8192 }
+          : { includeThoughts: true },
       },
       ...(includeTools ? { tools: toGeminiTools(request.tools) } : {}),
     };
@@ -873,13 +894,25 @@ export async function runChatTurn(
       ? { max_tokens: request.maxTokens }
       : {}),
     messages: toOpenAiMessages(messages, resolvedPrompt),
+    ...(request.deepThinking ? { reasoning_effort: "high" } : {}),
     ...(includeTools
       ? { tools: toOpenAiTools(request.tools), tool_choice: "auto" }
       : {}),
     ...(streamId ? { stream: true } : {}),
   };
 
-  const res = await performFetch(url, openAiBody);
+  let res: Awaited<ReturnType<typeof performFetch>>;
+  try {
+    res = await performFetch(url, openAiBody);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (request.deepThinking && /reasoning|unsupported|unknown/i.test(msg)) {
+      delete openAiBody.reasoning_effort;
+      res = await performFetch(url, openAiBody);
+    } else {
+      throw error;
+    }
+  }
   if (!res.ok) return res.fallback;
 
   const contentType = res.response.headers.get("content-type") ?? "";
