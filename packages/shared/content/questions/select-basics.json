@@ -5,7 +5,41 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Select All Students",
-    "description": "Write a query to retrieve all columns from the students table.",
+    "description": {
+      "summary": "Write a SQL **`SELECT`** query to retrieve **every column and every row** from the **`students`** table.",
+      "context": "Inspecting an entire table is the standard first step when exploring an unfamiliar schema or verifying seeded data. Using the wildcard `*` returns all columns in table definition order without listing each field manually.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`6`** columns (`id`, `name`, `age`, `grade`, `phone`, `email`) across all **`5`** student rows.",
+      "requirements": [
+        "Project every column using **`SELECT *`**.",
+        "Read exclusively from table **`students`** (`FROM students`).",
+        "Do not attach `WHERE` filters or `LIMIT` truncation so all 5 students appear."
+      ],
+      "constraints": [
+        "Keep all rows even where **`phone`** (`Charlie`, `Eve`) or **`email`** (`Diana`, `Eve`) contains `NULL`.",
+        "Order (`orderMatters: false`) and column renaming (`columnNamesMatter: false`) are not restricted, though `SELECT *` naturally preserves schema columns."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Why SELECT * preserves NULL contact fields",
+          "input": "Student #5 (Eve): id=5, name='Eve', age=20, grade='Sophomore', phone=NULL, email=NULL",
+          "output": "5 | Eve | 20 | Sophomore | NULL | NULL",
+          "explanation": "`SELECT *` includes every row unconditionally—only a `WHERE` filter or column projection omits columns or rows."
+        }
+      ],
+      "notes": [
+        "In production APIs, prefer naming explicit columns instead of `SELECT *` so schema migrations do not bloat network payloads."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use SELECT * to get all columns",
@@ -13,7 +47,42 @@
       "End with a semicolon"
     ],
     "solutionSql": "SELECT * FROM students;",
-    "explanation": "`SELECT *` retrieves every column defined in the target table schema in table definition order. While convenient for quick table exploration, production queries should list explicit column names to minimize payload size and insulate callers from schema additions.\n\n**Example 1: Return every column from students:**\n\n```sql\nSELECT * FROM students;\n```\n\n**Example 2: Return every column from courses:**\n\n```sql\nSELECT * FROM courses;\n```\n\n**Preview (`SELECT * FROM students`):**\n\n| id | name | age | grade | phone | email |\n| --- | --- | --- | --- | --- | --- |\n| 1 | Alice | 20 | Freshman | 555-0101 | alice@school.edu |\n| 2 | Bob | 21 | Sophomore | 555-0102 | bob@school.edu |\n| 3 | Charlie | 19 | Freshman | `NULL` | charlie@school.edu |\n| 4 | Diana | 22 | Senior | 555-0104 | `NULL` |\n| 5 | Eve | 20 | Sophomore | `NULL` | `NULL` |",
+    "explanation": {
+      "summary": "`SELECT *` retrieves every column defined in the target table schema in table definition order. While convenient for quick table exploration, production queries should list explicit column names to minimize payload size and insulate callers from schema additions.",
+      "intuition": "`SELECT *` expands dynamically to all `6` columns defined on `students`, and omitting `WHERE` retains every stored tuple.",
+      "approach": "Query all rows and columns directly via `SELECT * FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Scans all `5` seeded student records (`Alice`, `Bob`, `Charlie`, `Diana`, `Eve`).",
+        "**`SELECT *`**: Projects all `6` schema columns (`id, name, age, grade, phone, email`) per row."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students;",
+          "output": "id | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "explanation": "`SELECT *` retrieves every column defined in the target table schema in table definition order. While convenient for quick table exploration, production queries should list explicit column names to minimize payload size and insulate callers from schema additions."
+        },
+        {
+          "title": "Example 2 — Why SELECT * preserves NULL contact fields",
+          "input": "Student #5 (Eve): id=5, name='Eve', age=20, grade='Sophomore', phone=NULL, email=NULL",
+          "output": "5 | Eve | 20 | Sophomore | NULL | NULL",
+          "explanation": "`SELECT *` includes every row unconditionally—only a `WHERE` filter or column projection omits columns or rows."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Misspelling the plural table name as singular `student`.",
+        "Adding `WHERE phone IS NOT NULL` and accidentally hiding `Charlie` and `Eve`."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "basics"
@@ -39,7 +108,40 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Select Student Names",
-    "description": "Write a query to retrieve only the name column from the students table.",
+    "description": {
+      "summary": "Write a SQL query returning **only** the **`name`** column for every student in the **`students`** table.",
+      "context": "Relational projection selects only the specific attributes needed by an application UI or downstream step, keeping result sets narrow and readable.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Single column **`name`** with all **`5`** student names (`Alice`, `Bob`, `Charlie`, `Diana`, `Eve`).",
+      "requirements": [
+        "Specify **`name`** cleanly in the `SELECT` list rather than `*`.",
+        "Query from the **`students`** table.",
+        "Preserve all `5` rows without filtering or deduplicating."
+      ],
+      "constraints": [
+        "Result width must equal exactly **`1`** column (`name`), not `id, name` or `*`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "name   \n-------\nAlice  \nBob    \nCharlie\nDiana  \nEve    ",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Narrow projection excludes unused columns",
+          "input": "students columns: id, name, age, grade, phone, email -> project only name",
+          "output": "name\n----\nAlice\nBob\nCharlie\nDiana\nEve",
+          "explanation": "Only the `name` column crosses into the output grid while all `5` student records remain intact."
+        }
+      ],
+      "notes": [
+        "Projecting narrow column lists lets database optimizers use covering indexes when available."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Specify only the column you need after SELECT",
@@ -47,7 +149,42 @@
       "The table is students"
     ],
     "solutionSql": "SELECT name FROM students;",
-    "explanation": "Listing explicit columns after `SELECT` projects only the fields you need (relational projection). This keeps network transfer small, speeds up covering-index scans, and prevents breaking consumers when new columns are added.\n\n**Example 1: Select only student names:**\n\n```sql\nSELECT name FROM students;\n```\n\n**Example 2: Select student name and current grade together:**\n\n```sql\nSELECT name, grade FROM students;\n```\n\n**Preview (`SELECT name FROM students`):**\n\n| name |\n| --- |\n| Alice |\n| Bob |\n| Charlie |\n| Diana |\n| Eve |",
+    "explanation": {
+      "summary": "Listing explicit columns after `SELECT` projects only the fields you need (relational projection). This keeps network transfer small, speeds up covering-index scans, and prevents breaking consumers when new columns are added.",
+      "intuition": "Listing explicit column names in `SELECT` trims horizontal width without altering vertical row count.",
+      "approach": "Execute `SELECT name FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Reads all `5` rows from `students`.",
+        "**`SELECT name`**: Retains strictly the `name` column for each row."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT name FROM students;",
+          "output": "name   \n-------\nAlice  \nBob    \nCharlie\nDiana  \nEve    ",
+          "explanation": "Listing explicit columns after `SELECT` projects only the fields you need (relational projection). This keeps network transfer small, speeds up covering-index scans, and prevents breaking consumers when new columns are added."
+        },
+        {
+          "title": "Example 2 — Narrow projection excludes unused columns",
+          "input": "students columns: id, name, age, grade, phone, email -> project only name",
+          "output": "name\n----\nAlice\nBob\nCharlie\nDiana\nEve",
+          "explanation": "Only the `name` column crosses into the output grid while all `5` student records remain intact."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Returning `SELECT *` (`6` columns instead of `1`).",
+        "Adding `DISTINCT` unnecessarily—projection alone preserves duplicate names if two students shared one."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "columns"
@@ -73,7 +210,40 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Select Distinct Grades",
-    "description": "Write a query to get all unique grade values from the students table.",
+    "description": {
+      "summary": "Write a query returning every **unique academic `grade`** stored in the **`students`** table without duplicates.",
+      "context": "Seeded students repeat grade labels (`Freshman` appears twice, `Sophomore` twice, `Senior` once). Dropdown filters and category summaries need each distinct label once.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Single column **`grade`** containing **`3`** unique values (`Freshman`, `Sophomore`, `Senior`).",
+      "requirements": [
+        "Place the **`DISTINCT`** modifier directly after **`SELECT`**.",
+        "Project only the **`grade`** column from **`students`**."
+      ],
+      "constraints": [
+        "Output must collapse `5` input rows down to **`3`** distinct grade values.",
+        "Row order is flexible (`orderMatters: false`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "grade    \n---------\nFreshman \nSophomore\nSenior   ",
+          "explanation": "Executing the reference query against the seeded students data produces **3** verified rows."
+        },
+        {
+          "title": "Example 2 — Contrast against non-distinct projection",
+          "input": "SELECT grade FROM students; (5 rows: Freshman, Sophomore, Freshman, Senior, Sophomore)",
+          "output": "With DISTINCT: 3 rows -> Freshman, Sophomore, Senior",
+          "explanation": "Omitting `DISTINCT` emits `'Freshman'` and `'Sophomore'` twice each."
+        }
+      ],
+      "notes": [
+        "In SQL, `DISTINCT` treats all `NULL` values in a column as a single unique group if any `NULL` exists."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use DISTINCT to remove duplicates",
@@ -81,7 +251,42 @@
       "Table is students"
     ],
     "solutionSql": "SELECT DISTINCT grade FROM students;",
-    "explanation": "`SELECT DISTINCT` eliminates duplicate values across the selected projection list before returning rows. Because deduplication requires sorting or hashing intermediate rows, apply it only when duplicate values actually exist and need collapsing.\n\n**Example 1: Unique student grade levels:**\n\n```sql\nSELECT DISTINCT grade FROM students;\n```\n\n**Example 2: Unique teacher departments:**\n\n```sql\nSELECT DISTINCT department FROM teachers;\n```\n\n**Preview (`SELECT DISTINCT grade FROM students`):**\n\n| grade |\n| --- |\n| Freshman |\n| Sophomore |\n| Senior |",
+    "explanation": {
+      "summary": "`SELECT DISTINCT` eliminates duplicate values across the selected projection list before returning rows. Because deduplication requires sorting or hashing intermediate rows, apply it only when duplicate values actually exist and need collapsing.",
+      "intuition": "`SELECT DISTINCT` deduplicates projected values so repeated labels consolidate into one output row per distinct value.",
+      "approach": "Execute `SELECT DISTINCT grade FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Scans all `5` grade entries.",
+        "**`SELECT DISTINCT grade`**: Collapses `{Freshman, Sophomore, Freshman, Senior, Sophomore}` into `{Freshman, Sophomore, Senior}`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT DISTINCT grade FROM students;",
+          "output": "grade    \n---------\nFreshman \nSophomore\nSenior   ",
+          "explanation": "`SELECT DISTINCT` eliminates duplicate values across the selected projection list before returning rows. Because deduplication requires sorting or hashing intermediate rows, apply it only when duplicate values actually exist and need collapsing."
+        },
+        {
+          "title": "Example 2 — Contrast against non-distinct projection",
+          "input": "SELECT grade FROM students; (5 rows: Freshman, Sophomore, Freshman, Senior, Sophomore)",
+          "output": "With DISTINCT: 3 rows -> Freshman, Sophomore, Senior",
+          "explanation": "Omitting `DISTINCT` emits `'Freshman'` and `'Sophomore'` twice each."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Putting `DISTINCT` after the column (`SELECT grade DISTINCT`), which is invalid SQL syntax.",
+        "Omitting `DISTINCT`, yielding `5` rows instead of `3`."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "distinct"
@@ -107,14 +312,78 @@
     "type": "mcq-single",
     "difficulty": "easy",
     "title": "SELECT Clause Purpose",
-    "description": "What does the SELECT clause do in SQL?",
+    "description": {
+      "summary": "Identify which statement accurately describes the primary purpose of the **`SELECT`** clause in SQL.",
+      "context": "SQL statements fall into distinct sub-languages: DQL (`SELECT` retrieval), DDL (`CREATE`/`ALTER`), and DML (`INSERT`/`UPDATE`/`DELETE`). Understanding `SELECT`'s role avoids mixing query projection with schema creation or row mutation.",
+      "inputFormat": "Candidate options:\n- `a`: `Specifies which columns to retrieve`\n- `b`: `Creates a new table`\n- `c`: `Deletes rows from a table`\n- `d`: `Connects to the database`",
+      "outputFormat": "Single correct option ID (`a`).",
+      "requirements": [
+        "Distinguish read-only projection (`SELECT`) from DDL (`CREATE`) and DML (`DELETE`).",
+        "Select the single option that accurately describes what **`SELECT`** specifies."
+      ],
+      "constraints": [
+        "Single-choice question: choose exactly 1 option (`a`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Evaluating all candidate choices",
+          "input": "a) Specifies which columns to retrieve\nb) Creates a new table\nc) Deletes rows from a table\nd) Connects to the database",
+          "output": "Correct choice: a) Specifies which columns to retrieve",
+          "explanation": "Option **`a`** (`Specifies which columns to retrieve`) satisfies the question requirement accurately while the remaining three options apply to other operations or invalid syntax."
+        },
+        {
+          "title": "Example — Clause responsibility comparison",
+          "input": "SELECT name, grade   -- specifies retrieved columns/expressions\nFROM students;       -- specifies source table",
+          "output": "Specifies which columns to retrieve -> Option (a)",
+          "explanation": "`CREATE TABLE` creates tables (`b`), `DELETE FROM` removes rows (`c`), and connection strings/drivers open connections (`d`)."
+        }
+      ],
+      "notes": [
+        "Even queries without tables (`SELECT 1 + 1;`) use `SELECT` to compute projected output expressions."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Think about what data you get back",
       "It works with FROM to specify the source"
     ],
-    "solutionSql": "",
-    "explanation": "The `SELECT` clause defines the output columns or computed expressions returned by a query, whereas `FROM` names the source table(s). Unlike `CREATE TABLE` or `DELETE FROM`, `SELECT` reads without modifying stored data.\n\n**Example 1: Project two existing columns:**\n\n```sql\nSELECT name, age FROM students;\n```\n\n**Example 2: Project a computed alias column:**\n\n```sql\nSELECT title, credits * 15 AS total_hours FROM courses;\n```\n\n**Preview (`SELECT name, age FROM students`):**\n\n| name | age |\n| --- | --- |\n| Alice | 20 |\n| Bob | 21 |\n| Charlie | 19 |\n| Diana | 22 |\n| Eve | 20 |",
+    "explanation": {
+      "summary": "The `SELECT` clause defines the output columns or computed expressions returned by a query, whereas `FROM` names the source table(s). Unlike `CREATE TABLE` or `DELETE FROM`, `SELECT` reads without modifying stored data.",
+      "intuition": "`SELECT` declares the output schema—which table columns or computed expressions appear in the result.",
+      "approach": "Eliminate DDL (`CREATE`), DML (`DELETE`), and connection handling to select `Specifies which columns to retrieve`.",
+      "steps": [
+        "Review `b` -> describes DDL `CREATE TABLE`.",
+        "Review `c` -> describes DML `DELETE`.",
+        "Review `d` -> describes a database client connection, not SQL.",
+        "Confirm **`a`** accurately defines **`SELECT`**."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "a) Specifies which columns to retrieve\nb) Creates a new table\nc) Deletes rows from a table\nd) Connects to the database",
+          "output": "Correct choice: a) Specifies which columns to retrieve",
+          "explanation": "The `SELECT` clause defines the output columns or computed expressions returned by a query, whereas `FROM` names the source table(s). Unlike `CREATE TABLE` or `DELETE FROM`, `SELECT` reads without modifying stored data."
+        },
+        {
+          "title": "Example — Clause responsibility comparison",
+          "input": "SELECT name, grade   -- specifies retrieved columns/expressions\nFROM students;       -- specifies source table",
+          "output": "Specifies which columns to retrieve -> Option (a)",
+          "explanation": "`CREATE TABLE` creates tables (`b`), `DELETE FROM` removes rows (`c`), and connection strings/drivers open connections (`d`)."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) concept check",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Confusing `SELECT` column projection with `FROM` table selection or `DELETE` manipulation."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "theory"
@@ -165,14 +434,82 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Count Students",
-    "description": "Write a query to count how many students are in the students table.",
+    "description": {
+      "summary": "Write a SQL aggregate query returning the **total number of students** (`COUNT(*)`) in **`students`**.",
+      "context": "Counting total records efficiently inside the database avoids fetching full rows to client code just to check array length.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** summary row containing column **`COUNT(*)`** with integer value **`5`**.",
+      "requirements": [
+        "Use **`COUNT(*)`** in the `SELECT` list.",
+        "Query the **`students`** table with no `WHERE` clause."
+      ],
+      "constraints": [
+        "**Column check (`columnNamesMatter: true`):** Reference solution projects `COUNT(*)` directly with no custom alias (match `COUNT(*)` exact column header or verify exact solution behavior).",
+        "Must count every row (`5`), including `Charlie`, `Diana`, and `Eve` who have `NULL` phone/email."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "COUNT(*)\n--------\n5       ",
+          "explanation": "Executing the reference query against the seeded students data produces **1** verified row."
+        },
+        {
+          "title": "Example 2 — COUNT(*) vs COUNT(nullable_column)",
+          "input": "phone values across 5 students: ('555-0101', '555-0102', NULL, '555-0104', NULL)",
+          "output": "COUNT(*) = 5  vs  COUNT(phone) = 3",
+          "explanation": "`COUNT(*)` counts rows regardless of `NULL` cells, whereas `COUNT(phone)` skips the `2` `NULL` phone entries and returns `3`."
+        }
+      ],
+      "notes": [
+        "Because `columnNamesMatter` is enabled on this task, avoid renaming `COUNT(*)` with an unrequested alias."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use COUNT(*) to count all rows",
       "The table is students"
     ],
     "solutionSql": "SELECT COUNT(*) FROM students;",
-    "explanation": "`COUNT(*)` counts every row in the result set after `FROM` and `WHERE` filtering, including rows that contain `NULL` columns. By contrast, `COUNT(column)` skips rows where that specific column is `NULL`.\n\n**Example 1: Count all rows in students:**\n\n```sql\nSELECT COUNT(*) FROM students;\n```\n\n**Example 2: Compare COUNT(*) vs non-NULL phone count:**\n\n```sql\nSELECT COUNT(*) AS all_students, COUNT(phone) AS with_phone FROM students;\n```\n\n**Preview (`COUNT(*)` vs `COUNT(phone)`):**\n\n| all_students | with_phone |\n| --- | --- |\n| 5 | 3 |",
+    "explanation": {
+      "summary": "`COUNT(*)` counts every row in the result set after `FROM` and `WHERE` filtering, including rows that contain `NULL` columns. By contrast, `COUNT(column)` skips rows where that specific column is `NULL`.",
+      "intuition": "`COUNT(*)` tallies every qualifying row after `FROM`/`WHERE` without inspecting column nullability.",
+      "approach": "Execute `SELECT COUNT(*) FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Supplies `5` student rows.",
+        "**`SELECT COUNT(*)`**: Collapses all `5` rows into 1 summary integer row (`5`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT COUNT(*) FROM students;",
+          "output": "COUNT(*)\n--------\n5       ",
+          "explanation": "`COUNT(*)` counts every row in the result set after `FROM` and `WHERE` filtering, including rows that contain `NULL` columns. By contrast, `COUNT(column)` skips rows where that specific column is `NULL`."
+        },
+        {
+          "title": "Example 2 — COUNT(*) vs COUNT(nullable_column)",
+          "input": "phone values across 5 students: ('555-0101', '555-0102', NULL, '555-0104', NULL)",
+          "output": "COUNT(*) = 5  vs  COUNT(phone) = 3",
+          "explanation": "`COUNT(*)` counts rows regardless of `NULL` cells, whereas `COUNT(phone)` skips the `2` `NULL` phone entries and returns `3`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Using `COUNT(phone)` or `COUNT(email)`, which skips `NULL`s and returns `3` instead of `5`.",
+        "Adding an unrequested alias like `AS total` when the grader expects default column `COUNT(*)`."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "aggregate"
@@ -198,7 +535,40 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Select Students with Age",
-    "description": "Write a query to get student names and their ages, sorted by age descending.",
+    "description": {
+      "summary": "Retrieve **`name`** and **`age`** for every student in **`students`**, sorted from **oldest to youngest (`age DESC`)**.",
+      "context": "Roster reports frequently project a student's name alongside age and sort oldest cohorts first so senior students appear at the top.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`5`** rows with columns **`name`**, **`age`**, sorted by **`age DESC`** (`22 -> 21 -> 20 -> 20 -> 19`).",
+      "requirements": [
+        "Select exclusively **`name`** and **`age`** from **`students`**.",
+        "Order rows from highest age to lowest via **`ORDER BY age DESC`**."
+      ],
+      "constraints": [
+        "**Order checked (`orderMatters: true`):** Rows must descend from `Diana (22)` down to `Charlie (19)`.",
+        "`Alice` and `Eve` both share `age = 20`; either relative tie position is accepted by `ORDER BY age DESC`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "name    | age\n--------+----\nDiana   | 22 \nBob     | 21 \nAlice   | 20 \nEve     | 20 \nCharlie | 19 ",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Why DESC cannot be omitted",
+          "input": "Ages: Alice (20), Bob (21), Charlie (19), Diana (22), Eve (20)",
+          "output": "Default ASC -> Charlie (19), ...  (INCORRECT)\nWith DESC   -> Diana (22), Bob (21), Alice (20), Eve (20), Charlie (19)",
+          "explanation": "SQL `ORDER BY` defaults to ascending (`ASC`) unless `DESC` is written explicitly."
+        }
+      ],
+      "notes": [
+        "When stable tie-breaking is desired in production reports, append a secondary key like `, name ASC`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Select name and age columns",
@@ -206,7 +576,43 @@
       "Sort by age"
     ],
     "solutionSql": "SELECT name, age FROM students ORDER BY age DESC;",
-    "explanation": "Combine explicit column projection with `ORDER BY ... DESC` to sort rows from highest numeric value to lowest. SQL evaluates `FROM` first, projects `SELECT` columns next, and applies `ORDER BY` afterward.\n\n**Example 1: Sort student names by age descending:**\n\n```sql\nSELECT name, age FROM students ORDER BY age DESC;\n```\n\n**Example 2: Break age ties alphabetically by name:**\n\n```sql\nSELECT name, age FROM students ORDER BY age DESC, name ASC;\n```\n\n**Preview (`ORDER BY age DESC`):**\n\n| name | age |\n| --- | --- |\n| Diana | 22 |\n| Bob | 21 |\n| Alice | 20 |\n| Eve | 20 |\n| Charlie | 19 |",
+    "explanation": {
+      "summary": "Combine explicit column projection with `ORDER BY ... DESC` to sort rows from highest numeric value to lowest. SQL evaluates `FROM` first, projects `SELECT` columns next, and applies `ORDER BY` afterward.",
+      "intuition": "Combine targeted projection (`name, age`) with `ORDER BY age DESC` so ages sort high-to-low.",
+      "approach": "Execute `SELECT name, age FROM students ORDER BY age DESC;`.",
+      "steps": [
+        "**`FROM students`**: Loads all `5` student records.",
+        "**`SELECT name, age`**: Keeps only name and age.",
+        "**`ORDER BY age DESC`**: Places `Diana (22)`, `Bob (21)`, `Alice/Eve (20)`, and `Charlie (19)` in descending order."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT name, age FROM students ORDER BY age DESC;",
+          "output": "name    | age\n--------+----\nDiana   | 22 \nBob     | 21 \nAlice   | 20 \nEve     | 20 \nCharlie | 19 ",
+          "explanation": "Combine explicit column projection with `ORDER BY ... DESC` to sort rows from highest numeric value to lowest. SQL evaluates `FROM` first, projects `SELECT` columns next, and applies `ORDER BY` afterward."
+        },
+        {
+          "title": "Example 2 — Why DESC cannot be omitted",
+          "input": "Ages: Alice (20), Bob (21), Charlie (19), Diana (22), Eve (20)",
+          "output": "Default ASC -> Charlie (19), ...  (INCORRECT)\nWith DESC   -> Diana (22), Bob (21), Alice (20), Eve (20), Charlie (19)",
+          "explanation": "SQL `ORDER BY` defaults to ascending (`ASC`) unless `DESC` is written explicitly."
+        }
+      ],
+      "complexity": {
+        "time": "O(N log N) sorting matched rows",
+        "space": "O(N) sort buffer"
+      },
+      "commonMistakes": [
+        "Omitting `DESC`, sorting youngest-to-oldest (`19..22`).",
+        "Including extra columns (`SELECT *`) instead of projecting strictly `name, age`."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "order-by"
@@ -232,7 +638,41 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Top 3 Students by Age",
-    "description": "Write a query to get the 3 oldest students from the students table.",
+    "description": {
+      "summary": "Retrieve **`name`** and **`age`** for the **3 oldest students** in the **`students`** table.",
+      "context": "Top-N queries combine descending ordering (`ORDER BY ... DESC`) with row truncation (`LIMIT N`) so only the highest-ranked records are transmitted.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`3`** rows with columns **`name`**, **`age`** sorted descending (`Diana: 22`, `Bob: 21`, plus `Alice` or `Eve` at `20`).",
+      "requirements": [
+        "Select columns **`name`** and **`age`** from **`students`**.",
+        "Sort descending by age (**`ORDER BY age DESC`**).",
+        "Cap output at `3` rows using **`LIMIT 3`**."
+      ],
+      "constraints": [
+        "**Order verified (`orderMatters: true`):** `Diana (22)` first, `Bob (21)` second, and one `20`-year-old (`Alice` or `Eve`) third.",
+        "`LIMIT` must run together with `ORDER BY age DESC`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "name  | age\n------+----\nDiana | 22 \nBob   | 21 \nAlice | 20 ",
+          "explanation": "Executing the reference query against the seeded students data produces **3** verified rows."
+        },
+        {
+          "title": "Example 2 — Pitfall of omitting DESC with LIMIT 3",
+          "input": "SELECT name, age FROM students ORDER BY age LIMIT 3;",
+          "output": "Charlie (19), Alice (20), Eve (20)  -- returns 3 YOUNGEST instead of 3 OLDEST",
+          "explanation": "Because default sorting is ascending (`ASC`), forgetting `DESC` takes the 3 youngest students."
+        }
+      ],
+      "notes": [
+        "In logical execution order, `LIMIT` always runs *after* `ORDER BY` has sorted all candidate rows."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use ORDER BY age DESC",
@@ -240,7 +680,43 @@
       "Select name and age"
     ],
     "solutionSql": "SELECT name, age FROM students ORDER BY age DESC LIMIT 3;",
-    "explanation": "`LIMIT` caps the number of rows returned after sorting with `ORDER BY`. Without `ORDER BY`, `LIMIT` picks arbitrary rows depending on storage order; pairing `ORDER BY age DESC` with `LIMIT 3` guarantees the oldest three students.\n\n**Example 1: Top 3 oldest students:**\n\n```sql\nSELECT name, age FROM students ORDER BY age DESC LIMIT 3;\n```\n\n**Example 2: Youngest 2 students using ASC + LIMIT:**\n\n```sql\nSELECT name, age FROM students ORDER BY age ASC LIMIT 2;\n```\n\n**Preview (Top 3 oldest students):**\n\n| name | age |\n| --- | --- |\n| Diana | 22 |\n| Bob | 21 |\n| Alice | 20 |",
+    "explanation": {
+      "summary": "`LIMIT` caps the number of rows returned after sorting with `ORDER BY`. Without `ORDER BY`, `LIMIT` picks arbitrary rows depending on storage order; pairing `ORDER BY age DESC` with `LIMIT 3` guarantees the oldest three students.",
+      "intuition": "Sort rows oldest-first before slicing the top `3` rows with `LIMIT 3`.",
+      "approach": "Execute `SELECT name, age FROM students ORDER BY age DESC LIMIT 3;`.",
+      "steps": [
+        "**`FROM students`**: Reads all `5` student rows.",
+        "**`ORDER BY age DESC`**: Orders `(22, 21, 20, 20, 19)`.",
+        "**`LIMIT 3`**: Returns the top `3` rows (`Diana`, `Bob`, `Alice`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT name, age FROM students ORDER BY age DESC LIMIT 3;",
+          "output": "name  | age\n------+----\nDiana | 22 \nBob   | 21 \nAlice | 20 ",
+          "explanation": "`LIMIT` caps the number of rows returned after sorting with `ORDER BY`. Without `ORDER BY`, `LIMIT` picks arbitrary rows depending on storage order; pairing `ORDER BY age DESC` with `LIMIT 3` guarantees the oldest three students."
+        },
+        {
+          "title": "Example 2 — Pitfall of omitting DESC with LIMIT 3",
+          "input": "SELECT name, age FROM students ORDER BY age LIMIT 3;",
+          "output": "Charlie (19), Alice (20), Eve (20)  -- returns 3 YOUNGEST instead of 3 OLDEST",
+          "explanation": "Because default sorting is ascending (`ASC`), forgetting `DESC` takes the 3 youngest students."
+        }
+      ],
+      "complexity": {
+        "time": "O(N log N) sorting matched rows",
+        "space": "O(N) sort buffer"
+      },
+      "commonMistakes": [
+        "Forgetting `DESC`, which retrieves the 3 youngest students.",
+        "Omitting `LIMIT 3`, returning all `5` students."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "limit"
@@ -266,14 +742,77 @@
     "type": "mcq-single",
     "difficulty": "easy",
     "title": "Table Alias Syntax",
-    "description": "Which syntax correctly creates a table alias for 'students' as 's'?",
+    "description": {
+      "summary": "Select the standard SQL `FROM` clause that assigns table alias **`s`** to **`students`**.",
+      "context": "Multi-table joins routinely assign concise 1-letter aliases (`s`, `e`, `c`, `t`) so qualified column references like `s.name` remain compact and unambiguous.",
+      "inputFormat": "Candidate options:\n- `a`: `FROM students AS s`\n- `b`: `FROM s AS students`\n- `c`: `FROM students WITH s`\n- `d`: `FROM s students`",
+      "outputFormat": "Single valid option ID (`a`).",
+      "requirements": [
+        "Check ordering of real table identifier vs alias identifier.",
+        "Select the valid SQL table-aliasing syntax mapping `students` -> `s`."
+      ],
+      "constraints": [
+        "Real table name (`students`) must precede alias (`s`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Evaluating all candidate choices",
+          "input": "a) FROM students AS s\nb) FROM s AS students\nc) FROM students WITH s\nd) FROM s students",
+          "output": "Correct choice: a) FROM students AS s",
+          "explanation": "Option **`a`** (`FROM students AS s`) satisfies the question requirement accurately while the remaining three options apply to other operations or invalid syntax."
+        },
+        {
+          "title": "Example — Using table alias s in JOIN",
+          "input": "SELECT s.name, e.grade FROM students AS s JOIN enrollments AS e ON s.id = e.student_id;",
+          "output": "FROM students AS s assigns alias 's' to table 'students' (Option a)",
+          "explanation": "`FROM s AS students` fails because no table named `s` exists; `WITH` is not valid alias syntax."
+        }
+      ],
+      "notes": [
+        "The `AS` keyword before a table alias is optional in SQLite, PostgreSQL, and MySQL (`FROM students s`), though Oracle rejects `AS` on table aliases."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "The alias comes after the table name",
       "AS is optional but recommended"
     ],
-    "solutionSql": "",
-    "explanation": "Table aliases give a short local identifier to a table inside the query (`FROM students AS s` or shorthand `FROM students s`). Aliases prevent column-name ambiguity in multi-table joins and keep expressions concise.\n\n**Example 1: Query using explicit AS table alias:**\n\n```sql\nSELECT s.name, s.grade FROM students AS s;\n```\n\n**Example 2: Aliases disambiguating identically named id columns:**\n\n```sql\nSELECT s.name, e.course_id, e.grade FROM students AS s JOIN enrollments AS e ON s.id = e.student_id LIMIT 5;\n```\n\n**Preview (`FROM students AS s`):**\n\n| name | grade |\n| --- | --- |\n| Alice | Freshman |\n| Bob | Sophomore |\n| Charlie | Freshman |\n| Diana | Senior |\n| Eve | Sophomore |",
+    "explanation": {
+      "summary": "Table aliases give a short local identifier to a table inside the query (`FROM students AS s` or shorthand `FROM students s`). Aliases prevent column-name ambiguity in multi-table joins and keep expressions concise.",
+      "intuition": "In SQL `FROM` syntax, `table_name [AS] alias_name` always places the actual table first and the short alias second.",
+      "approach": "Match `table -> AS -> alias` to confirm `FROM students AS s` (`a`).",
+      "steps": [
+        "Verify `a` (`FROM students AS s`): valid table `students` aliased as `s`.",
+        "Reject `b` & `d`: treat nonexistent `s` as the source table.",
+        "Reject `c`: invalid `WITH` keyword between table and alias."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "a) FROM students AS s\nb) FROM s AS students\nc) FROM students WITH s\nd) FROM s students",
+          "output": "Correct choice: a) FROM students AS s",
+          "explanation": "Table aliases give a short local identifier to a table inside the query (`FROM students AS s` or shorthand `FROM students s`). Aliases prevent column-name ambiguity in multi-table joins and keep expressions concise."
+        },
+        {
+          "title": "Example — Using table alias s in JOIN",
+          "input": "SELECT s.name, e.grade FROM students AS s JOIN enrollments AS e ON s.id = e.student_id;",
+          "output": "FROM students AS s assigns alias 's' to table 'students' (Option a)",
+          "explanation": "`FROM s AS students` fails because no table named `s` exists; `WITH` is not valid alias syntax."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) concept check",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Reversing table and alias (`FROM s AS students`), querying a nonexistent table `s`."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "aliases"
@@ -324,14 +863,81 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Concatenate Name Fields",
-    "description": "Write a query that returns each student's full name as 'LastName, FirstName' format. Since our table only has one name column, just select name and grade together.",
+    "description": {
+      "summary": "Retrieve each student's **`name`** and **`grade`** columns together from the **`students`** table.",
+      "context": "In this schema, each student's full display name lives in a single `name` column alongside class standing `grade`—selecting both together previews student class placement cleanly.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`5`** rows with columns **`name`** and **`grade`**.",
+      "requirements": [
+        "Select comma-separated columns **`name, grade`** from **`students`**.",
+        "Return all `5` seeded student records."
+      ],
+      "constraints": [
+        "Do not project extra columns (`id`, `age`, etc.) and do not look for nonexistent `first_name`/`last_name` columns."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "name    | grade    \n--------+----------\nAlice   | Freshman \nBob     | Sophomore\nCharlie | Freshman \nDiana   | Senior   \nEve     | Sophomore",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Multi-column projection shape",
+          "input": "SELECT name, grade FROM students;",
+          "output": "name    | grade\n--------+----------\nAlice   | Freshman\nBob     | Sophomore\nCharlie | Freshman\nDiana   | Senior\nEve     | Sophomore",
+          "explanation": "Outputs 2 columns cleanly for all 5 students without string concatenation or hidden columns."
+        }
+      ],
+      "notes": [
+        "Always check column names in the Schema Inspector—some databases store `first_name`/`last_name`, while `school` stores a single `name` column."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use comma to separate columns in SELECT",
       "Get name and grade columns"
     ],
     "solutionSql": "SELECT name, grade FROM students;",
-    "explanation": "Listing multiple comma-separated expressions in `SELECT` returns each expression in the exact left-to-right column order you specify. Because `students` stores a single `name` column, selecting `name, grade` pairs both fields side-by-side.\n\n**Example 1: Select name and grade side by side:**\n\n```sql\nSELECT name, grade FROM students;\n```\n\n**Example 2: Format name and grade into one text column:**\n\n```sql\nSELECT grade || ': ' || name AS label FROM students ORDER BY name;\n```\n\n**Preview (`SELECT name, grade FROM students`):**\n\n| name | grade |\n| --- | --- |\n| Alice | Freshman |\n| Bob | Sophomore |\n| Charlie | Freshman |\n| Diana | Senior |\n| Eve | Sophomore |",
+    "explanation": {
+      "summary": "Listing multiple comma-separated expressions in `SELECT` returns each expression in the exact left-to-right column order you specify. Because `students` stores a single `name` column, selecting `name, grade` pairs both fields side-by-side.",
+      "intuition": "Separating column names with commas after `SELECT` retrieves multiple chosen fields in exact left-to-right order.",
+      "approach": "Execute `SELECT name, grade FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Loads all `5` student rows.",
+        "**`SELECT name, grade`**: Extracts strictly those `2` columns per row."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT name, grade FROM students;",
+          "output": "name    | grade    \n--------+----------\nAlice   | Freshman \nBob     | Sophomore\nCharlie | Freshman \nDiana   | Senior   \nEve     | Sophomore",
+          "explanation": "Listing multiple comma-separated expressions in `SELECT` returns each expression in the exact left-to-right column order you specify. Because `students` stores a single `name` column, selecting `name, grade` pairs both fields side-by-side."
+        },
+        {
+          "title": "Example 2 — Multi-column projection shape",
+          "input": "SELECT name, grade FROM students;",
+          "output": "name    | grade\n--------+----------\nAlice   | Freshman\nBob     | Sophomore\nCharlie | Freshman\nDiana   | Senior\nEve     | Sophomore",
+          "explanation": "Outputs 2 columns cleanly for all 5 students without string concatenation or hidden columns."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Writing `SELECT first_name, last_name` when only `name` exists.",
+        "Concatenating `name` and `grade` into one column instead of selecting both columns."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "columns"
@@ -357,14 +963,81 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict Query Output",
-    "description": "What will this query return? SELECT COUNT(DISTINCT grade) AS count FROM students;",
+    "description": {
+      "summary": "Predict the exact output produced by running:\n\n```sql\nSELECT COUNT(DISTINCT grade) AS count FROM students;\n```",
+      "context": "`COUNT(DISTINCT column)` combines duplicate removal and row aggregation into one expression, measuring distinct cardinality rather than total table size.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** row containing column **`count`** equal to **`3`**.",
+      "requirements": [
+        "List every student's `grade` in `students` (`Freshman`, `Sophomore`, `Freshman`, `Senior`, `Sophomore`).",
+        "Deduplicate repeated grades to find unique count (**`3`**) and enter the exact grid result."
+      ],
+      "constraints": [
+        "Grid column header must match **`count`** (`AS count`) with value **`3`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n3    ",
+          "explanation": "Tracing `undefined` yields the exact **1** expected output row shown above."
+        },
+        {
+          "title": "Example 2 — Contrast COUNT(*) vs COUNT(DISTINCT grade)",
+          "input": "5 rows: Freshman (x2), Sophomore (x2), Senior (x1)",
+          "output": "COUNT(*) = 5  |  COUNT(DISTINCT grade) = 3",
+          "explanation": "`DISTINCT` removes the duplicate `'Freshman'` and `'Sophomore'` occurrences *before* `COUNT(...)` tallies the `3` remaining values."
+        }
+      ],
+      "notes": [
+        "`COUNT(DISTINCT col)` also ignores `NULL` values automatically before counting unique non-null values."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "How many unique grades are there?",
       "COUNT(DISTINCT ...) counts unique values"
     ],
-    "solutionSql": "",
-    "explanation": "`COUNT(DISTINCT column)` counts unique non-`NULL` values present in that column rather than total rows. In `students`, `Alice` and `Charlie` are both `Freshman`, `Bob` and `Eve` are `Sophomore`, and `Diana` is `Senior` — yielding 3 distinct grade values.\n\n**Example 1: Count unique grade levels:**\n\n```sql\nSELECT COUNT(DISTINCT grade) AS count FROM students;\n```\n\n**Example 2: Inspect each unique grade and its student count:**\n\n```sql\nSELECT grade, COUNT(*) AS students_in_grade FROM students GROUP BY grade;\n```\n\n**Preview (`COUNT(DISTINCT grade)`):**\n\n| count |\n| --- |\n| 3 |",
+    "explanation": {
+      "summary": "`COUNT(DISTINCT column)` counts unique non-`NULL` values present in that column rather than total rows. In `students`, `Alice` and `Charlie` are both `Freshman`, `Bob` and `Eve` are `Sophomore`, and `Diana` is `Senior` — yielding 3 distinct grade values.",
+      "intuition": "Applying `DISTINCT` inside `COUNT(...)` reduces `[Freshman, Sophomore, Freshman, Senior, Sophomore]` to `[Freshman, Sophomore, Senior]` of length `3`.",
+      "approach": "Deduplicate non-null `grade` values first, then count surviving distinct items (`3`).",
+      "steps": [
+        "Scan `students.grade`: `['Freshman', 'Sophomore', 'Freshman', 'Senior', 'Sophomore']`.",
+        "Remove duplicates via `DISTINCT`: `{'Freshman', 'Sophomore', 'Senior'}`.",
+        "`COUNT(...)` returns `3` under alias `count`."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n3    ",
+          "explanation": "`COUNT(DISTINCT column)` counts unique non-`NULL` values present in that column rather than total rows. In `students`, `Alice` and `Charlie` are both `Freshman`, `Bob` and `Eve` are `Sophomore`, and `Diana` is `Senior` — yielding 3 distinct grade values."
+        },
+        {
+          "title": "Example 2 — Contrast COUNT(*) vs COUNT(DISTINCT grade)",
+          "input": "5 rows: Freshman (x2), Sophomore (x2), Senior (x1)",
+          "output": "COUNT(*) = 5  |  COUNT(DISTINCT grade) = 3",
+          "explanation": "`DISTINCT` removes the duplicate `'Freshman'` and `'Sophomore'` occurrences *before* `COUNT(...)` tallies the `3` remaining values."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Answering `5` (counting total rows instead of unique grades).",
+        "Forgetting column alias `count`."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "aggregate",
@@ -403,14 +1076,80 @@
     "type": "query",
     "difficulty": "easy",
     "title": "List All Courses",
-    "description": "Write a query to get all course titles from the courses table.",
+    "description": {
+      "summary": "Write a SQL query returning every course **`title`** from the **`courses`** table.",
+      "context": "Notice column naming varies cleanly by domain entity: people tables (`students`, `teachers`) use `name`, while catalog items (`courses`) use `title`.",
+      "tables": [
+        "courses"
+      ],
+      "inputFormat": "Table **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)",
+      "outputFormat": "Single column **`title`** listing all **`5`** courses (`Algebra`, `English Literature`, `Physics`, `World History`, `Calculus`).",
+      "requirements": [
+        "Project only the **`title`** column.",
+        "Read from the **`courses`** table without filtering."
+      ],
+      "constraints": [
+        "Return all `5` course titles cleanly (`1` column wide)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded courses evaluation",
+          "input": "courses (5 rows):\nid | title              | teacher_id | credits\n---+--------------------+------------+--------\n1  | Algebra            | 1          | 4      \n2  | English Literature | 2          | 3      \n3  | Physics            | 3          | 4      \n4  | World History      | 4          | 3      \n5  | Calculus           | 1          | 4      ",
+          "output": "title             \n------------------\nAlgebra           \nEnglish Literature\nPhysics           \nWorld History     \nCalculus          ",
+          "explanation": "Executing the reference query against the seeded courses data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Domain column naming accuracy",
+          "input": "courses columns: id, title, teacher_id, credits -> query SELECT title FROM courses;",
+          "output": "title\n------------------\nAlgebra\nEnglish Literature\nPhysics\nWorld History\nCalculus",
+          "explanation": "`courses` has `title` (no `name` column), returning `5` catalog rows."
+        }
+      ],
+      "notes": [
+        "Check the Schema Inspector for exact field names whenever querying a different entity table."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "The table is courses",
       "The column is title"
     ],
     "solutionSql": "SELECT title FROM courses;",
-    "explanation": "Selecting a single descriptive column scans that table and outputs one row per record. Explicit column selection clearly expresses intent compared to fetching all columns.\n\n**Example 1: List every course title:**\n\n```sql\nSELECT title FROM courses;\n```\n\n**Example 2: List course titles alongside credit hours:**\n\n```sql\nSELECT title, credits FROM courses ORDER BY credits DESC, title ASC;\n```\n\n**Preview (`SELECT title FROM courses`):**\n\n| title |\n| --- |\n| Algebra |\n| English Literature |\n| Physics |\n| World History |\n| Calculus |",
+    "explanation": {
+      "summary": "Selecting a single descriptive column scans that table and outputs one row per record. Explicit column selection clearly expresses intent compared to fetching all columns.",
+      "intuition": "Single-column projection on `courses.title` lists every offered course name.",
+      "approach": "Execute `SELECT title FROM courses;`.",
+      "steps": [
+        "**`FROM courses`**: Loads all `5` course rows.",
+        "**`SELECT title`**: Projects only `title`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT title FROM courses;",
+          "output": "title             \n------------------\nAlgebra           \nEnglish Literature\nPhysics           \nWorld History     \nCalculus          ",
+          "explanation": "Selecting a single descriptive column scans that table and outputs one row per record. Explicit column selection clearly expresses intent compared to fetching all columns."
+        },
+        {
+          "title": "Example 2 — Domain column naming accuracy",
+          "input": "courses columns: id, title, teacher_id, credits -> query SELECT title FROM courses;",
+          "output": "title\n------------------\nAlgebra\nEnglish Literature\nPhysics\nWorld History\nCalculus",
+          "explanation": "`courses` has `title` (no `name` column), returning `5` catalog rows."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Writing `SELECT name FROM courses`, which raises `no such column: name`."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "basics"
@@ -436,14 +1175,81 @@
     "type": "debug-query",
     "difficulty": "medium",
     "title": "Fix FROM Keyword Typo",
-    "description": "This query has an error. Fix it: SELECT name, age FORM students WHERE grade = 'Freshman';",
+    "description": {
+      "summary": "Debug and repair the SQL syntax error in the broken query:\n\n```sql\nSELECT name, age FORM students WHERE grade = 'Freshman';\n```",
+      "context": "Keyword transposition typos like `FORM` instead of `FROM` prevent SQL parsers from recognizing the data source clause and abort query execution immediately.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`2`** Freshman rows with columns **`name`**, **`age`** (`Alice: 20`, `Charlie: 19`).",
+      "requirements": [
+        "Fix the misspelled keyword **`FORM`** to **`FROM`**.",
+        "Keep column projection (`name, age`) and filter (`WHERE grade = 'Freshman'`) intact."
+      ],
+      "constraints": [
+        "Keep case-sensitive string `'Freshman'` exactly as written so `Alice` and `Charlie` both match."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Broken SQL:\nSELECT name, age FORM students WHERE grade = 'Freshman';\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "name    | age\n--------+----\nAlice   | 20 \nCharlie | 19 ",
+          "explanation": "Repairing `SELECT name, age FORM students WHERE grade = 'Freshman';` into `SELECT name, age FROM students WHERE grade = 'Freshman';` eliminates the defect and emits all **2** expected rows."
+        },
+        {
+          "title": "Example 2 — Filtered Freshman output after fixing FROM",
+          "input": "Fixed SQL: SELECT name, age FROM students WHERE grade = 'Freshman';",
+          "output": "name    | age\n--------+----\nAlice   | 20\nCharlie | 19",
+          "explanation": "Once `FORM` is corrected to `FROM`, `WHERE grade = 'Freshman'` filters the 5 students down to `Alice` (`20`) and `Charlie` (`19`)."
+        }
+      ],
+      "notes": [
+        "Always inspect error tokens just before the table name when SQL engines report `syntax error near \"students\"`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Check the keyword spelling",
       "FROM is misspelled"
     ],
     "solutionSql": "SELECT name, age FROM students WHERE grade = 'Freshman';",
-    "explanation": "SQL keywords must be spelled accurately: `FORM` causes a syntax error near `students` because the parser expects `FROM` between the column list and the table name.\n\n**Example 1: Fixed query with FROM:**\n\n```sql\nSELECT name, age FROM students WHERE grade = 'Freshman';\n```\n\n**Example 2: Filter Sophomores using the same pattern:**\n\n```sql\nSELECT name, age FROM students WHERE grade = 'Sophomore';\n```\n\n**Preview (Freshman students):**\n\n| name | age |\n| --- | --- |\n| Alice | 20 |\n| Charlie | 19 |",
+    "explanation": {
+      "summary": "SQL keywords must be spelled accurately: `FORM` causes a syntax error near `students` because the parser expects `FROM` between the column list and the table name.",
+      "intuition": "Replacing the typo `FORM` with reserved keyword `FROM` lets the SQL parser bind table `students`.",
+      "approach": "Change `FORM` -> `FROM`: `SELECT name, age FROM students WHERE grade = 'Freshman';`.",
+      "steps": [
+        "Identify invalid token `FORM` in `SELECT name, age FORM students ...`.",
+        "Correct to `FROM students`.",
+        "Filter retains `2` Freshman records (`Alice`, `Charlie`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT name, age FROM students WHERE grade = 'Freshman';",
+          "output": "name    | age\n--------+----\nAlice   | 20 \nCharlie | 19 ",
+          "explanation": "SQL keywords must be spelled accurately: `FORM` causes a syntax error near `students` because the parser expects `FROM` between the column list and the table name."
+        },
+        {
+          "title": "Example 2 — Filtered Freshman output after fixing FROM",
+          "input": "Fixed SQL: SELECT name, age FROM students WHERE grade = 'Freshman';",
+          "output": "name    | age\n--------+----\nAlice   | 20\nCharlie | 19",
+          "explanation": "Once `FORM` is corrected to `FROM`, `WHERE grade = 'Freshman'` filters the 5 students down to `Alice` (`20`) and `Charlie` (`19`)."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Lowering or altering `'Freshman'` to `'freshman'`, returning 0 rows in case-sensitive SQLite string comparisons."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "debug",
       "syntax"
@@ -470,14 +1276,80 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Get Teacher Subjects",
-    "description": "Write a query to get the subject and department for each teacher.",
+    "description": {
+      "summary": "Retrieve **`subject`** and **`department`** for every instructor in the **`teachers`** table.",
+      "context": "Curriculum audits inspect subject-to-department assignments across faculty rows, keeping every teacher's mapping intact.",
+      "tables": [
+        "teachers"
+      ],
+      "inputFormat": "Table **`teachers`** (`4` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Dr. Smith, Prof. Johnson, Dr. Williams, Prof. Brown)\n- `subject` (`TEXT`: Math, English, Science, History), `department` (`TEXT`: Science, Humanities)",
+      "outputFormat": "Exact **`4`** rows with columns **`subject`** and **`department`**.",
+      "requirements": [
+        "Project **`subject`** and **`department`** (in that order) from **`teachers`**.",
+        "Keep all `4` faculty rows (do not filter or deduplicate)."
+      ],
+      "constraints": [
+        "Exact column order is `subject, department`; do not include teacher `name` or `id`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded teachers evaluation",
+          "input": "teachers (4 rows):\nid | name          | subject | department\n---+---------------+---------+-----------\n1  | Dr. Smith     | Math    | Science   \n2  | Prof. Johnson | English | Humanities\n3  | Dr. Williams  | Science | Science   \n4  | Prof. Brown   | History | Humanities",
+          "output": "subject | department\n--------+-----------\nMath    | Science   \nEnglish | Humanities\nScience | Science   \nHistory | Humanities",
+          "explanation": "Executing the reference query against the seeded teachers data produces **4** verified rows."
+        },
+        {
+          "title": "Example 2 — Department pairings across all 4 instructors",
+          "input": "teachers: Dr. Smith (Math/Science), Prof. Johnson (English/Humanities), Dr. Williams (Science/Science), Prof. Brown (History/Humanities)",
+          "output": "subject | department\n--------+-----------\nMath    | Science\nEnglish | Humanities\nScience | Science\nHistory | Humanities",
+          "explanation": "Projects all `4` `(subject, department)` pairs, preserving repeated `'Science'` and `'Humanities'` department values."
+        }
+      ],
+      "notes": [
+        "Projection order controls column order in the output grid; `subject` must appear left of `department`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Table is teachers",
       "Columns are subject and department"
     ],
     "solutionSql": "SELECT subject, department FROM teachers;",
-    "explanation": "Separating column names with commas after `SELECT` lets you read multiple attributes per row from a single table scan.\n\n**Example 1: Select subject and department from teachers:**\n\n```sql\nSELECT subject, department FROM teachers;\n```\n\n**Example 2: Include teacher name for full context:**\n\n```sql\nSELECT name, subject, department FROM teachers ORDER BY department, name;\n```\n\n**Preview (`SELECT subject, department FROM teachers`):**\n\n| subject | department |\n| --- | --- |\n| Math | Science |\n| English | Humanities |\n| Science | Science |\n| History | Humanities |",
+    "explanation": {
+      "summary": "Separating column names with commas after `SELECT` lets you read multiple attributes per row from a single table scan.",
+      "intuition": "Multi-column `SELECT` outputs requested columns side-by-side for all `4` teacher records.",
+      "approach": "Execute `SELECT subject, department FROM teachers;`.",
+      "steps": [
+        "**`FROM teachers`**: Reads all `4` instructor rows.",
+        "**`SELECT subject, department`**: Outputs those `2` columns per row."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT subject, department FROM teachers;",
+          "output": "subject | department\n--------+-----------\nMath    | Science   \nEnglish | Humanities\nScience | Science   \nHistory | Humanities",
+          "explanation": "Separating column names with commas after `SELECT` lets you read multiple attributes per row from a single table scan."
+        },
+        {
+          "title": "Example 2 — Department pairings across all 4 instructors",
+          "input": "teachers: Dr. Smith (Math/Science), Prof. Johnson (English/Humanities), Dr. Williams (Science/Science), Prof. Brown (History/Humanities)",
+          "output": "subject | department\n--------+-----------\nMath    | Science\nEnglish | Humanities\nScience | Science\nHistory | Humanities",
+          "explanation": "Projects all `4` `(subject, department)` pairs, preserving repeated `'Science'` and `'Humanities'` department values."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Swapping columns (`department, subject`) or adding `name` to the `SELECT` list."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "multi-column"
@@ -503,14 +1375,79 @@
     "type": "fill-blank",
     "difficulty": "easy",
     "title": "Fill in the SELECT Statement",
-    "description": "Complete the query to select all columns from the students table: SELECT ___ FROM students;",
+    "description": {
+      "summary": "Fill in the missing SQL token to retrieve **all columns** from the **`students`** table:\n\n```sql\nSELECT ___ FROM students;\n```",
+      "context": "The asterisk `*` wildcard expands to every column defined in the source table schema, letting you retrieve full rows concisely.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Complete valid query returning all **`6`** columns across all **`5`** `students` rows.",
+      "requirements": [
+        "Replace `___` with the wildcard symbol **`*`**."
+      ],
+      "constraints": [
+        "Accepted fill-in token is strictly `*`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Template:\nSELECT ___ FROM students;\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "explanation": "Inserting `*` completes valid query `SELECT * FROM students;`, matching **5** rows."
+        },
+        {
+          "title": "Example 2 — Completed query behavior vs SELECT ALL mistake",
+          "input": "Valid:   SELECT * FROM students;\nInvalid: SELECT ALL FROM students;",
+          "output": "SELECT * returns all 6 columns x 5 rows",
+          "explanation": "In SQL, `ALL` is the opposite of `DISTINCT` (requires column names after it), never a wildcard for all columns—use `*`."
+        }
+      ],
+      "notes": [
+        "If combining `*` with extra computed columns in SQLite/PostgreSQL, qualify the wildcard (`SELECT students.*, ...`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use * to select all columns",
       "The wildcard character is asterisk"
     ],
     "solutionSql": "SELECT * FROM students;",
-    "explanation": "The `*` wildcard stands for every column of every table in the `FROM` clause. You can also scope it with a table name or alias (`students.*`) when joining multiple tables.\n\n**Example 1: Select every column using *:**\n\n```sql\nSELECT * FROM students;\n```\n\n**Example 2: Select all teacher columns alongside an explicit label:**\n\n```sql\nSELECT t.*, 'Faculty' AS role FROM teachers AS t;\n```\n\n**Preview (`SELECT * FROM students`):**\n\n| id | name | age | grade | phone | email |\n| --- | --- | --- | --- | --- | --- |\n| 1 | Alice | 20 | Freshman | 555-0101 | alice@school.edu |\n| 2 | Bob | 21 | Sophomore | 555-0102 | bob@school.edu |\n| 3 | Charlie | 19 | Freshman | `NULL` | charlie@school.edu |\n| 4 | Diana | 22 | Senior | 555-0104 | `NULL` |\n| 5 | Eve | 20 | Sophomore | `NULL` | `NULL` |",
+    "explanation": {
+      "summary": "The `*` wildcard stands for every column of every table in the `FROM` clause. You can also scope it with a table name or alias (`students.*`) when joining multiple tables.",
+      "intuition": "The `*` token stands for 'every column in the `FROM` clause'.",
+      "approach": "Enter `*` in the blank to form `SELECT * FROM students;`.",
+      "steps": [
+        "Inspect template `SELECT ___ FROM students;`.",
+        "Insert `*` for full-column projection across all `5` students."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students;",
+          "output": "id | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "explanation": "The `*` wildcard stands for every column of every table in the `FROM` clause. You can also scope it with a table name or alias (`students.*`) when joining multiple tables."
+        },
+        {
+          "title": "Example 2 — Completed query behavior vs SELECT ALL mistake",
+          "input": "Valid:   SELECT * FROM students;\nInvalid: SELECT ALL FROM students;",
+          "output": "SELECT * returns all 6 columns x 5 rows",
+          "explanation": "In SQL, `ALL` is the opposite of `DISTINCT` (requires column names after it), never a wildcard for all columns—use `*`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Typing `ALL` instead of `*`, which produces a syntax error."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "wildcard"
@@ -532,7 +1469,42 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Enrollment Count per Student",
-    "description": "Write a query to get each student's name and how many courses they are enrolled in.",
+    "description": {
+      "summary": "Retrieve each student's **`name`** and their total course count aliased as **`enrollment_count`** by joining **`students`** with **`enrollments`**.",
+      "context": "Summarizing child records per parent entity requires joining `students` to `enrollments` across `students.id = enrollments.student_id`, grouping per student, and counting rows with `COUNT(*)`.",
+      "tables": [
+        "students",
+        "enrollments"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)\n\nTable **`enrollments`** (`10` rows):\n- `id` (`INTEGER PK`), `student_id` (`INTEGER FK -> students.id`), `course_id` (`INTEGER FK -> courses.id`)\n- `grade` (`TEXT`: A, A-, B+, B), `semester` (`TEXT`: Fall 2023, Spring 2024)",
+      "outputFormat": "Exact **`5`** rows containing columns **`name`** and **`enrollment_count`** (`2` for every student).",
+      "requirements": [
+        "Join **`students s`** and **`enrollments e`** on **`s.id = e.student_id`**.",
+        "Project **`s.name`** and **`COUNT(*) AS enrollment_count`**.",
+        "Group by student using **`GROUP BY s.name`** (or safer `GROUP BY s.id, s.name`)."
+      ],
+      "constraints": [
+        "**Alias enforced (`columnNamesMatter: true`):** Second column must be explicitly aliased **`enrollment_count`**.",
+        "Every seeded student takes `2` courses (`Alice: 2`, `Bob: 2`, `Charlie: 2`, `Diana: 2`, `Eve: 2`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students + enrollments evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              \n\nenrollments (10 rows):\nid | student_id | course_id | grade | semester \n---+------------+-----------+-------+----------\n1  | 1          | 1         | A     | Fall 2023\n2  | 1          | 2         | B     | Fall 2023\n3  | 2          | 1         | A     | Fall 2023\n4  | 2          | 3         | B+    | Fall 2023\n5  | 3          | 2         | A-    | Fall 2023",
+          "output": "name    | enrollment_count\n--------+-----------------\nAlice   | 2               \nBob     | 2               \nCharlie | 2               \nDiana   | 2               \nEve     | 2               ",
+          "explanation": "Executing the reference query against the seeded students + enrollments data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Why GROUP BY is required when mixing name and COUNT(*)",
+          "input": "SELECT s.name, COUNT(*) FROM students s JOIN enrollments e ON s.id = e.student_id;",
+          "output": "Error in strict SQL / collapses 10 enrollments into 1 row with count = 10",
+          "explanation": "Without `GROUP BY`, `COUNT(*)` aggregates all `10` joined enrollment rows globally instead of resetting per student."
+        }
+      ],
+      "notes": [
+        "Prefer `GROUP BY s.id, s.name` in real applications so two different students sharing the same name never merge into one count."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Join students and enrollments tables",
@@ -540,7 +1512,43 @@
       "Group by student name"
     ],
     "solutionSql": "SELECT s.name, COUNT(*) as enrollment_count FROM students s JOIN enrollments e ON s.id = e.student_id GROUP BY s.name;",
-    "explanation": "`JOIN` links each student row to matching `enrollments` rows via `s.id = e.student_id`, and `GROUP BY s.name` groups each student so `COUNT(*)` counts their course enrollments.\n\n**Example 1: Enrollment count per student (enrolled students):**\n\n```sql\nSELECT s.name, COUNT(*) as enrollment_count FROM students s JOIN enrollments e ON s.id = e.student_id GROUP BY s.name;\n```\n\n**Example 2: Include students with 0 enrollments via LEFT JOIN:**\n\n```sql\nSELECT s.name, COUNT(e.id) AS enrollment_count FROM students s LEFT JOIN enrollments e ON s.id = e.student_id GROUP BY s.id, s.name;\n```\n\n**Preview (Enrollments per student):**\n\n| name | enrollment_count |\n| --- | --- |\n| Alice | 2 |\n| Bob | 2 |\n| Charlie | 2 |\n| Diana | 2 |\n| Eve | 2 |",
+    "explanation": {
+      "summary": "`JOIN` links each student row to matching `enrollments` rows via `s.id = e.student_id`, and `GROUP BY s.name` groups each student so `COUNT(*)` counts their course enrollments.",
+      "intuition": "Each matching `enrollments` row represents one class enrollment; grouping by student after joining counts classes per student.",
+      "approach": "Inner join `students` and `enrollments` on `s.id = e.student_id`, group by student, and count rows with alias `enrollment_count`.",
+      "steps": [
+        "**`FROM students s JOIN enrollments e ON s.id = e.student_id`**: Produces `10` joined student-enrollment pairs.",
+        "**`GROUP BY s.name`**: Partitions those `10` rows into `5` student buckets of `2` rows each.",
+        "**`SELECT s.name, COUNT(*) AS enrollment_count`**: Outputs each student name paired with count `2`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT s.name, COUNT(*) as enrollment_count FROM students s JOIN enrollments e ON s.id = e.student_id GROUP BY s.name;",
+          "output": "name    | enrollment_count\n--------+-----------------\nAlice   | 2               \nBob     | 2               \nCharlie | 2               \nDiana   | 2               \nEve     | 2               ",
+          "explanation": "`JOIN` links each student row to matching `enrollments` rows via `s.id = e.student_id`, and `GROUP BY s.name` groups each student so `COUNT(*)` counts their course enrollments."
+        },
+        {
+          "title": "Example 2 — Why GROUP BY is required when mixing name and COUNT(*)",
+          "input": "SELECT s.name, COUNT(*) FROM students s JOIN enrollments e ON s.id = e.student_id;",
+          "output": "Error in strict SQL / collapses 10 enrollments into 1 row with count = 10",
+          "explanation": "Without `GROUP BY`, `COUNT(*)` aggregates all `10` joined enrollment rows globally instead of resetting per student."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Omitting `GROUP BY`, outputting a single total (`10`) instead of `5` student rows.",
+        "Forgetting `AS enrollment_count` when `columnNamesMatter` is `true`."
+      ],
+      "keyConcepts": [
+        "SELECT",
+        "Column Projection",
+        "SQL Fundamentals"
+      ]
+    },
     "tags": [
       "select",
       "join",

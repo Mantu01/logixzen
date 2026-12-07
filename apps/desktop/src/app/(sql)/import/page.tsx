@@ -79,11 +79,19 @@ const ACCEPT = ".sql,.txt,.json,application/json";
 
 export default function ImportPage(): React.ReactElement {
   const packState = usePackStore();
+  const [actionError, setActionError] = useState<string | null>(null);
   const summary = summarizePacks(packState);
   const missingDatasets = useMemo(
     () => findMissingDatasets(packState.databases, packState.questions),
     [packState.databases, packState.questions],
   );
+
+  const runSave = (fileName: string, content: string, filters: Array<{ name: string; extensions: string[] }>) => {
+    setActionError(null);
+    void saveTextFile(fileName, content, filters).catch((err) =>
+      setActionError(`Failed to save ${fileName}: ${errorMessage(err)}`),
+    );
+  };
 
   return (
     <PageShell
@@ -91,28 +99,41 @@ export default function ImportPage(): React.ReactElement {
       subtitle="Install curated resources, bring your own content, and keep every reference consistent"
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-4">
+        {actionError ? (
+          <div className="border border-destructive/40 bg-destructive/10 px-3 py-2 font-mono text-[11.5px] text-destructive">
+            {actionError}
+          </div>
+        ) : null}
         <ResourceCta installed={packState.installedResources.length} />
         <OptionalAddonsSection />
         <ImportSection />
         <InstalledPanel
           summary={summary}
           missing={missingDatasets}
-          onExportSql={exportDatabasesSql}
+          onExportSql={() =>
+            exportDatabasesSql((err) => setActionError(err))
+          }
           onExportQuestions={() =>
-            void saveTextFile(
+            runSave(
               "logixzen-questions.json",
               serializeQuestionsPack(packState.topics, packState.questions),
               [{ name: "JSON", extensions: ["json"] }],
             )
           }
           onExportNotes={() =>
-            void saveTextFile(
+            runSave(
               "logixzen-notes.json",
               serializeNotesPack(packState.notes),
               [{ name: "JSON", extensions: ["json"] }],
             )
           }
-          onClear={() => void useSqlStore.getState().clearAllDatabases()}
+          onClear={() => {
+            setActionError(null);
+            void useSqlStore
+              .getState()
+              .clearAllDatabases()
+              .catch((err) => setActionError(`Failed to clear content: ${errorMessage(err)}`));
+          }}
           canClear={
             packState.databases.length > 0 ||
             packState.questions.length > 0 ||
@@ -166,7 +187,7 @@ function ResourceCta({ installed }: { installed: number }): React.ReactElement {
       </div>
       <Button asChild size="sm" className="shrink-0 gap-1.5">
         <Link href="/import/resources">
-          Browse resources <ArrowRight className="size-3.5" />
+          Browse Resource Library <ArrowRight className="size-3.5" />
         </Link>
       </Button>
     </div>
@@ -561,7 +582,7 @@ type PasteMode = "sql" | "questions" | "notes" | "auto";
 
 const PASTE_PLACEHOLDERS: Record<PasteMode, string> = {
   sql: "CREATE TABLE departments (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL\n);\n\nCREATE TABLE students (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  department_id INTEGER REFERENCES departments(id)\n);\n\nINSERT INTO departments (id, name) VALUES (1, 'Computer Science');\nINSERT INTO students (id, name, department_id) VALUES (1, 'Alice', 1);",
-  questions: '{\n  "version": 3,\n  "datasetId": "school",\n  "topics": [\n    { "id": "select-basics", "title": "SELECT Basics", "order": 1 }\n  ],\n  "questions": [\n    {\n      "id": "q-1",\n      "type": "query",\n      "topicId": "select-basics",\n      "difficulty": "easy",\n      "title": "All students",\n      "description": "Return every column from `students` ordered by `id`.",\n      "datasetId": "school",\n      "hints": ["Use ORDER BY id."],\n      "explanation": {\n        "summary": "SELECT * reads every column in students, and ORDER BY id produces deterministic sorting.",\n        "examples": [\n          {\n            "title": "Ordered scan",\n            "input": "SELECT * FROM students ORDER BY id;",\n            "output": "Student rows ordered ascending by id"\n          }\n        ],\n        "keyConcepts": ["SELECT *", "ORDER BY"]\n      },\n      "points": 10,\n      "solutionSql": "SELECT * FROM students ORDER BY id;",\n      "validation": { "orderMatters": true }\n    }\n  ]\n}',
+  questions: '{\n  "version": 3,\n  "datasetId": "school",\n  "topics": [\n    { "id": "select-basics", "title": "SELECT Basics", "order": 1 }\n  ],\n  "questions": [\n    {\n      "id": "q-1",\n      "type": "query",\n      "topicId": "select-basics",\n      "difficulty": "easy",\n      "title": "All students",\n      "description": {\n        "summary": "Return every column from `students` ordered by `id` ascending.",\n        "tables": ["students"],\n        "outputFormat": "All columns from `students`, ordered by `id ASC`.",\n        "requirements": [\n          "Select all columns from the `students` table.",\n          "Order result rows by `id` ascending."\n        ]\n      },\n      "datasetId": "school",\n      "hints": ["Use ORDER BY id."],\n      "explanation": {\n        "summary": "SELECT * reads every column in students, and ORDER BY id produces deterministic sorting.",\n        "examples": [\n          {\n            "title": "Ordered scan",\n            "input": "SELECT * FROM students ORDER BY id;",\n            "output": "Student rows ordered ascending by id"\n          }\n        ],\n        "keyConcepts": ["SELECT *", "ORDER BY"]\n      },\n      "points": 10,\n      "solutionSql": "SELECT * FROM students ORDER BY id;",\n      "validation": { "orderMatters": true }\n    }\n  ]\n}',
   notes: '{\n  "version": 3,\n  "notes": [\n    {\n      "id": "select-overview",\n      "title": "SELECT & Filtering",\n      "category": "Fundamentals",\n      "content": "# SELECT & Filtering\\n\\nUse `SELECT` with `WHERE` to filter matching rows."\n    }\n  ]\n}',
   auto: "Paste any pure SQL database script (.sql), Questions JSON, Notes JSON, or combined Bundle JSON...",
 };
@@ -884,7 +905,7 @@ function PromptCard({
   );
 }
 
-function exportDatabasesSql(): void {
+function exportDatabasesSql(onError?: (message: string) => void): void {
   const store = usePackStore.getState();
   const header = (name: string, description: string): string =>
     `-- ============================== ${name} ==============================\n-- ${description}\n`;
@@ -896,7 +917,7 @@ function exportDatabasesSql(): void {
     .join("\n\n");
   void saveTextFile("logixzen-databases.sql", `${body}\n`, [
     { name: "SQL", extensions: ["sql"] },
-  ]);
+  ]).catch((err) => onError?.(`Failed to export .sql: ${errorMessage(err)}`));
 }
 
 function looksLikeJson(text: string, fileName: string): boolean {

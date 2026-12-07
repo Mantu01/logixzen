@@ -34,38 +34,82 @@
       "topicId": "window-functions",
       "difficulty": "medium",
       "title": "Department Salary Dense Rank",
-      "description": "Return each employee's `name`, `department_id`, `salary`, and their dense rank `dept_rank` ordered by `salary DESC` within their `department_id`. Sort final rows by `department_id ASC`, `dept_rank ASC`, `name ASC`.",
-      "datasetId": "company",
-      "hints": [
-        "Use `DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC)`.",
-        "Notice Engineering has two engineers tied at 125000."
-      ],
-      "explanation": {
-        "summary": "`DENSE_RANK()` assigns identical ranks to tied salaries without skipping the next rank number.",
-        "intuition": "Unlike `RANK()`, `DENSE_RANK()` leaves no numeric gaps after ties (`1, 2, 2` instead of `1, 2, 2` -> next `3` vs `4`).",
-        "approach": "Partition the window by `department_id` and order each partition by `salary DESC`.",
-        "steps": [
-          "Partition employees by `department_id` (1: Engineering has 3 rows; 2: Product has 2; 3: Analytics has 1).",
-          "Inside Engineering, Maya (165k) gets rank `1`; Liam and Nora tie (125k) at rank `2`.",
-          "Sort final output deterministically by `department_id, dept_rank, name`."
+      "description": {
+        "summary": "Write a SQL query to return every employee's **`name`**, **`department_id`**, **`salary`**, and their within-department salary dense rank aliased as **`dept_rank`** (`1` = highest paid in department), sorted by **`department_id ASC`**, **`dept_rank ASC`**, **`name ASC`**.",
+        "context": "Unlike `GROUP BY`, which collapses employees into a single summary row per department, window functions (`OVER (...)`) compute rankings across partitions while preserving every individual employee record.",
+        "tables": ["employees"],
+        "inputFormat": "Table **`employees`** with columns:\n- `id` (`INTEGER PRIMARY KEY`): unique employee ID\n- `name` (`TEXT NOT NULL`): employee full name\n- `role` (`TEXT NOT NULL`): job title\n- `department_id` (`INTEGER NOT NULL`): foreign key to `departments(id)`\n- `manager_id` (`INTEGER`, nullable): self-referencing foreign key to `employees(id)`\n- `salary` (`INTEGER NOT NULL`): annual base salary\n- `hire_date` (`TEXT NOT NULL`): ISO-8601 hire date",
+        "outputFormat": "Exact `6` rows with columns **`name`**, **`department_id`**, **`salary`**, **`dept_rank`**, ordered by **`department_id ASC`**, **`dept_rank ASC`**, **`name ASC`**.",
+        "requirements": [
+          "Return exact columns **`name`**, **`department_id`**, **`salary`**, and **`dept_rank`** in that exact order.",
+          "Partition the ranking window by **`department_id`** (`PARTITION BY department_id`) so rankings restart at `1` for every department.",
+          "Order each partition from highest compensation to lowest (**`ORDER BY salary DESC`**).",
+          "Use **`DENSE_RANK()`** so tied salaries share the same rank without skipping consecutive rank numbers.",
+          "Order final query output deterministically by **`department_id ASC, dept_rank ASC, name ASC`**."
+        ],
+        "constraints": [
+          "In Engineering (`department_id = 1`), `Liam Carter` (`125000`) and `Nora Silva` (`125000`) tie and must both receive **`dept_rank = 2`**.",
+          "Do **not** use `ROW_NUMBER()` (assigns distinct ranks `2` and `3` to ties) or `GROUP BY` (collapses detail rows).",
+          "Exact column names (`orderMatters: true`, `columnNamesMatter: true`) and deterministic tie-break order (`Liam` before `Nora`) are strictly checked."
         ],
         "examples": [
           {
-            "title": "Engineering tie at 125,000",
-            "input": "Engineering salaries: Maya 165000, Liam 125000, Nora 125000",
-            "output": "Maya -> 1, Liam -> 2, Nora -> 2",
-            "explanation": "Both Liam and Nora tie for 2nd highest salary in Engineering."
+            "title": "Example 1 — Tied salary handling inside Department 1 (Engineering)",
+            "input": "name        | department_id | salary\n------------+---------------+-------\nMaya Chen   | 1             | 165000\nLiam Carter | 1             | 125000\nNora Silva  | 1             | 125000",
+            "output": "name        | department_id | salary | dept_rank\n------------+---------------+--------+----------\nMaya Chen   | 1             | 165000 | 1\nLiam Carter | 1             | 125000 | 2\nNora Silva  | 1             | 125000 | 2",
+            "explanation": "`Maya Chen` earns rank `1`. `Liam Carter` and `Nora Silva` tie at `125000`, so both receive `dept_rank = 2` and sort alphabetically (`Liam` then `Nora`). Any subsequent `110000` earner would get rank `3` rather than `4`."
+          },
+          {
+            "title": "Example 2 — Independent partitions across Departments 2 and 3",
+            "input": "name        | department_id | salary\n------------+---------------+-------\nOmar Hassan | 2             | 140000\nPriya Nair  | 2             | 112000\nEthan Cole  | 3             | 118000",
+            "output": "name        | department_id | salary | dept_rank\n------------+---------------+--------+----------\nOmar Hassan | 2             | 140000 | 1\nPriya Nair  | 2             | 112000 | 2\nEthan Cole  | 3             | 118000 | 1",
+            "explanation": "`PARTITION BY department_id` isolates each department bucket, resetting `DENSE_RANK()` to `1` for Product (`Omar`) and Analytics (`Ethan`)."
+          }
+        ],
+        "notes": [
+          "The window `ORDER BY salary DESC` inside `OVER(...)` only defines ranking order within partitions; you still need an outer `ORDER BY` to sort final result rows."
+        ]
+      },
+      "datasetId": "company",
+      "hints": [
+        "Use `DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC)`.",
+        "Engineering (`department_id = 1`) has two engineers tied at `125000`; both must receive rank `2`, sorted alphabetically."
+      ],
+      "explanation": {
+        "summary": "**`DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC)`** ranks each employee inside their own department bucket, giving tied salaries identical ranks without numeric gaps.",
+        "intuition": "Comparing window rankers on salaries `(165k, 125k, 125k, 110k)`: `ROW_NUMBER()` produces `1, 2, 3, 4`; `RANK()` produces `1, 2, 2, 4` (skipping `3`); **`DENSE_RANK()` produces `1, 2, 2, 3`** with consecutive rank steps.",
+        "approach": "Select employee columns from `employees`, compute `dept_rank` with `DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC)`, and sort outer rows by `(department_id ASC, dept_rank ASC, name ASC)`.",
+        "steps": [
+          "**`PARTITION BY department_id`**: Splits the `6` employees into `3` partitions (`dept 1`: 3 rows, `dept 2`: 2 rows, `dept 3`: 1 row).",
+          "**`ORDER BY salary DESC` inside `OVER`**: Sorts each department descending so top earners receive rank `1` (`Maya`, `Omar`, `Ethan`).",
+          "**`DENSE_RANK()`**: Assigns `2` to both `Liam Carter` and `Nora Silva` (`125000`) inside Engineering.",
+          "**Outer `ORDER BY department_id ASC, dept_rank ASC, name ASC`**: Orders output by department ascending, rank ascending, and alphabetically on ties."
+        ],
+        "examples": [
+          {
+            "title": "Full 6-row company ranking output",
+            "input": "SELECT name, department_id, salary, DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC) AS dept_rank FROM employees ORDER BY department_id ASC, dept_rank ASC, name ASC;",
+            "output": "name        | department_id | salary | dept_rank\n------------+---------------+--------+----------\nMaya Chen   | 1             | 165000 | 1\nLiam Carter | 1             | 125000 | 2\nNora Silva  | 1             | 125000 | 2\nOmar Hassan | 2             | 140000 | 1\nPriya Nair  | 2             | 112000 | 2\nEthan Cole  | 3             | 118000 | 1",
+            "explanation": "Preserves every row from `employees` alongside its exact within-department `DENSE_RANK()`."
+          },
+          {
+            "title": "Pitfall contrast using ROW_NUMBER()",
+            "input": "SELECT name, department_id, salary, ROW_NUMBER() OVER (PARTITION BY department_id ORDER BY salary DESC, name ASC) AS dept_rank FROM employees WHERE department_id = 1;",
+            "output": "name        | department_id | salary | dept_rank\n------------+---------------+--------+----------\nMaya Chen   | 1             | 165000 | 1\nLiam Carter | 1             | 125000 | 2\nNora Silva  | 1             | 125000 | 3",
+            "explanation": "`ROW_NUMBER()` forces `Nora Silva` (`125000`) to rank `3` despite earning the exact same salary as `Liam Carter`."
           }
         ],
         "complexity": {
-          "time": "O(N log N) for partition sort + output sort",
-          "space": "O(N) window partition buffer"
+          "time": "O(N log N) for window partition sorting and outer output sorting",
+          "space": "O(N) window partition buffer",
+          "notes": "An index on `(department_id, salary DESC)` allows sequential partition scans without re-sorting window frames."
         },
         "commonMistakes": [
-          "Using `ROW_NUMBER()` when tied salaries should receive the same rank.",
-          "Omitting `PARTITION BY department_id`, ranking across the whole company instead."
+          "Using **`ROW_NUMBER()`**, which gives distinct ranks `2` and `3` to tied salaries (`Liam` and `Nora`).",
+          "Omitting **`PARTITION BY department_id`**, ranking salaries globally across departments instead of per department.",
+          "Assuming window `ORDER BY salary DESC` controls final output row order without an outer `ORDER BY`."
         ],
-        "keyConcepts": ["DENSE_RANK", "PARTITION BY", "Window Functions"]
+        "keyConcepts": ["DENSE_RANK", "Window Functions", "PARTITION BY", "OVER Clause"]
       },
       "points": 20,
       "solutionSql": "SELECT name, department_id, salary, DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC) AS dept_rank FROM employees ORDER BY department_id ASC, dept_rank ASC, name ASC;",
@@ -83,38 +127,80 @@
       "topicId": "subqueries-ctes",
       "difficulty": "medium",
       "title": "Earners Above Department Average",
-      "description": "Using a CTE (`WITH dept_avg AS ...`), return `name`, `department_id`, and `salary` of employees earning strictly more than their own department's average salary, ordered by `id` ascending.",
-      "datasetId": "company",
-      "hints": [
-        "Compute `AVG(salary) AS avg_salary` grouped by `department_id` inside a CTE.",
-        "Join `employees` to the CTE and filter `e.salary > d.avg_salary`."
-      ],
-      "explanation": {
-        "summary": "A CTE calculates each department average once cleanly, making the outer threshold join readable and reusable.",
-        "intuition": "Pre-aggregating department averages in `dept_avg` avoids nested correlated subqueries per row.",
-        "approach": "Define `dept_avg` with `GROUP BY department_id`, join `employees e`, filter `e.salary > da.avg_salary`, and order by `e.id`.",
-        "steps": [
-          "Compute averages: Dept 1 (`(165+125+125)/3 = 138333.33`), Dept 2 (`126000`), Dept 3 (`118000`).",
-          "Compare each employee against their department mean.",
-          "Retain Maya (165k > 138.33k) and Omar (140k > 126k)."
+      "description": {
+        "summary": "Write a SQL query using a CTE (`WITH dept_avg AS ...`) to find **`name`**, **`department_id`**, and **`salary`** for employees earning **strictly more (`>`)** than their own department's average salary, ordered by employee **`id ASC`**.",
+        "context": "Internal compensation audits compare every employee directly against the average salary of *their own department* rather than the company-wide average. A CTE (`WITH`) computes department baselines once cleanly before joining back to employee rows.",
+        "tables": ["employees"],
+        "inputFormat": "Table **`employees`** with columns:\n- `id` (`INTEGER PRIMARY KEY`): unique employee ID\n- `name` (`TEXT NOT NULL`): employee full name\n- `role` (`TEXT NOT NULL`): job title\n- `department_id` (`INTEGER NOT NULL`): foreign key to `departments(id)` (`1`, `2`, `3` populated)\n- `manager_id` (`INTEGER`, nullable): manager foreign key\n- `salary` (`INTEGER NOT NULL`): annual salary\n- `hire_date` (`TEXT NOT NULL`): hire date",
+        "outputFormat": "Exact `2` rows with columns **`name`**, **`department_id`**, **`salary`**, ordered by **`employees.id ASC`**.",
+        "requirements": [
+          "Compute **`AVG(salary)`** grouped by **`department_id`** inside a CTE (`WITH dept_avg AS (...)`) or equivalent subquery.",
+          "Join **`employees`** with the department-average CTE on matching **`department_id`**.",
+          "Retain exclusively employees whose salary satisfies **`e.salary > d.avg_salary`** (strict inequality).",
+          "Return **`name`**, **`department_id`**, and **`salary`**, ordered by employee **`e.id ASC`**."
+        ],
+        "constraints": [
+          "Strict **`>`** boundary: `Ethan Cole` (`118000`) is the sole Analytics employee (`dept 3`, average `118000.0`) and **must be excluded** (`118000 > 118000` is false).",
+          "Ordering by `e.id ASC` uses a base table column not projected in the final 3 columns.",
+          "Both exact column names and output row order are strictly enforced."
         ],
         "examples": [
           {
-            "title": "Single-member department edge case",
-            "input": "Analytics has 1 employee: Ethan Cole (118000)",
-            "output": "Ethan is excluded because 118000 is not > 118000",
-            "explanation": "Strict `>` excludes any sole department member equal to the average."
+            "title": "Example 1 — Above-average earners in multi-person departments",
+            "input": "Department averages:\n- Dept 1 (Eng):  (165000 + 125000 + 125000) / 3 = 138333.33\n- Dept 2 (Prod): (140000 + 112000) / 2          = 126000.00",
+            "output": "name        | department_id | salary\n------------+---------------+-------\nMaya Chen   | 1             | 165000\nOmar Hassan | 2             | 140000",
+            "explanation": "`Maya Chen` (`165000 > 138333.33`) and `Omar Hassan` (`140000 > 126000`) both exceed their department averages and sort by employee ID (`1`, then `4`)."
+          },
+          {
+            "title": "Example 2 — Boundary & below-average exclusions",
+            "input": "Remaining employees:\n- Liam Carter (dept 1, 125000 vs 138333.33)\n- Nora Silva  (dept 1, 125000 vs 138333.33)\n- Priya Nair  (dept 2, 112000 vs 126000.00)\n- Ethan Cole  (dept 3, 118000 vs 118000.00)",
+            "output": "(0 rows returned from this subset)",
+            "explanation": "`Ethan Cole` ties his single-member department mean (`118000 = 118000`), failing strict `>`, while `Liam`, `Nora`, and `Priya` sit below their department means."
+          }
+        ],
+        "notes": [
+          "SQL `AVG(salary)` always returns a floating-point `REAL` value in SQLite and PostgreSQL, avoiding integer-division rounding errors."
+        ]
+      },
+      "datasetId": "company",
+      "hints": [
+        "Compute `AVG(salary) AS avg_salary` grouped by `department_id` inside a `WITH dept_avg AS (...)` CTE.",
+        "Join `employees e` to `dept_avg d` on `department_id` and filter `WHERE e.salary > d.avg_salary`."
+      ],
+      "explanation": {
+        "summary": "Pre-compute per-department salary means in CTE **`dept_avg`**, join back to **`employees`** on **`department_id`**, and keep **`e.salary > d.avg_salary`** ordered by **`e.id ASC`**.",
+        "intuition": "Computing department means once in a CTE summarizes each department in a single pass rather than running a correlated scalar subquery repeatedly per row.",
+        "approach": "Build `WITH dept_avg AS (SELECT department_id, AVG(salary) AS avg_salary FROM employees GROUP BY department_id)`, inner join `employees e`, filter `e.salary > d.avg_salary`, and sort by `e.id ASC`.",
+        "steps": [
+          "**CTE `dept_avg`**: Computes Dept 1 = `138333.33`, Dept 2 = `126000`, Dept 3 = `118000`.",
+          "**`JOIN dept_avg d ON e.department_id = d.department_id`**: Attaches the employee's department baseline `avg_salary` to each row.",
+          "**`WHERE e.salary > d.avg_salary`**: Retains `Maya Chen` (`165000`) and `Omar Hassan` (`140000`); excludes `Liam`, `Nora`, `Priya`, and boundary-equal `Ethan Cole`.",
+          "**`ORDER BY e.id ASC`**: Orders `Maya Chen (id = 1)` ahead of `Omar Hassan (id = 4)`."
+        ],
+        "examples": [
+          {
+            "title": "Complete CTE query execution",
+            "input": "WITH dept_avg AS (\n  SELECT department_id, AVG(salary) AS avg_salary\n  FROM employees\n  GROUP BY department_id\n)\nSELECT e.name, e.department_id, e.salary\nFROM employees e\nJOIN dept_avg d ON e.department_id = d.department_id\nWHERE e.salary > d.avg_salary\nORDER BY e.id ASC;",
+            "output": "name        | department_id | salary\n------------+---------------+-------\nMaya Chen   | 1             | 165000\nOmar Hassan | 2             | 140000",
+            "explanation": "Matches exactly the two above-average department earners."
+          },
+          {
+            "title": "Pitfall contrast with >= instead of >",
+            "input": "WHERE e.salary >= d.avg_salary",
+            "output": "Maya Chen (165000), Omar Hassan (140000), Ethan Cole (118000)",
+            "explanation": "Non-strict **`>=`** wrongly includes `Ethan Cole` (`118000 = 118000`)."
           }
         ],
         "complexity": {
-          "time": "O(N) aggregation + join",
-          "space": "O(D) for department averages CTE"
+          "time": "O(N) hash aggregation + hash join",
+          "space": "O(D) temporary CTE rows for D departments",
+          "notes": "Can equivalently be written with window average `AVG(salary) OVER (PARTITION BY department_id)` inside a CTE."
         },
         "commonMistakes": [
-          "Using `>=` instead of strict `>`, which wrongly includes single-person departments.",
-          "Comparing against the company-wide average instead of each employee's own department."
+          "Using **`>=`** instead of **`>`**, which mistakenly retains `Ethan Cole` in single-person Analytics department.",
+          "Comparing against `SELECT AVG(salary) FROM employees` (company-wide mean `130833.33`), missing `GROUP BY department_id`."
         ],
-        "keyConcepts": ["CTE (WITH)", "Derived Tables", "GROUP BY"]
+        "keyConcepts": ["CTE (WITH)", "GROUP BY", "AVG", "Derived Table Join"]
       },
       "points": 20,
       "solutionSql": "WITH dept_avg AS (SELECT department_id, AVG(salary) AS avg_salary FROM employees GROUP BY department_id) SELECT e.name, e.department_id, e.salary FROM employees e JOIN dept_avg d ON e.department_id = d.department_id WHERE e.salary > d.avg_salary ORDER BY e.id ASC;",
@@ -132,38 +218,74 @@
       "topicId": "self-joins",
       "difficulty": "medium",
       "title": "Employee & Manager Roster",
-      "description": "Return every employee's `name` as `employee` and their manager's `name` as `manager` (using `COALESCE(m.name, 'No Manager')` when `manager_id` is `NULL`). Order by `e.id` ascending.",
-      "datasetId": "company",
-      "hints": [
-        "Self-join `employees e` to `employees m` using `LEFT JOIN` on `e.manager_id = m.id`.",
-        "Wrap `m.name` in `COALESCE(m.name, 'No Manager')`."
-      ],
-      "explanation": {
-        "summary": "A `LEFT` self-join connects employees to managers while keeping top-level leaders whose `manager_id` is `NULL`.",
-        "intuition": "An `INNER JOIN` drops Maya Chen and Omar Hassan because neither has a non-NULL manager.",
-        "approach": "Alias `employees` twice (`e` for report, `m` for manager), left-join on `e.manager_id = m.id`, and coalesce missing manager names.",
-        "steps": [
-          "Pair each `e` row with matching `m.id = e.manager_id`.",
-          "Map `NULL` manager names (Maya, Omar) via `COALESCE` to `'No Manager'`.",
-          "Order deterministically by `e.id ASC`."
+      "description": {
+        "summary": "Write a SQL query using a **self-join** on **`employees`** to return each employee's name as **`employee`** and their direct manager's name as **`manager`**, displaying **`'No Manager'`** whenever `manager_id` is `NULL`, ordered by **`e.id ASC`**.",
+        "context": "Organizational hierarchy is stored in a single self-referencing table via `manager_id REFERENCES employees(id)`. Because top-level executives report to nobody (`manager_id = NULL`), an `INNER JOIN` would drop executives silently instead of displaying them with `'No Manager'`.",
+        "tables": ["employees"],
+        "inputFormat": "Table **`employees`** with columns:\n- `id` (`INTEGER PRIMARY KEY`): unique employee ID\n- `name` (`TEXT NOT NULL`): employee full name\n- `role` (`TEXT NOT NULL`): job title\n- `department_id` (`INTEGER NOT NULL`): department FK\n- `manager_id` (`INTEGER`, nullable): references `employees(id)`; `NULL` for `Maya Chen (1)` and `Omar Hassan (4)`\n- `salary` (`INTEGER NOT NULL`): salary\n- `hire_date` (`TEXT NOT NULL`): hire date",
+        "outputFormat": "Exact `6` rows with columns **`employee`**, **`manager`**, ordered by **`e.id ASC`**.",
+        "requirements": [
+          "Return every employee row in **`employees`** (`6` rows total) aliased as **`e.name AS employee`**.",
+          "Self-join `employees e` to `employees m` via **`LEFT JOIN`** on **`e.manager_id = m.id`**.",
+          "Replace `NULL` manager names with `'No Manager'` using **`COALESCE(m.name, 'No Manager') AS manager`**.",
+          "Order output rows deterministically by **`e.id ASC`**."
+        ],
+        "constraints": [
+          "Executives `Maya Chen` (`id = 1`) and `Omar Hassan` (`id = 4`) have `manager_id = NULL` and **must** appear with `'No Manager'`.",
+          "Keep join direction accurate: `e.manager_id = m.id` (`e` is the employee, `m` is the manager).",
+          "Exact aliases (`employee`, `manager`) and ascending `e.id` order are validated."
         ],
         "examples": [
           {
-            "title": "Top-level executive row",
-            "input": "Maya Chen has manager_id = NULL",
-            "output": "employee: Maya Chen | manager: No Manager",
-            "explanation": "`LEFT JOIN` retains Maya and `COALESCE` substitutes `'No Manager'`."
+            "title": "Example 1 — Mapping top executives alongside direct reports",
+            "input": "id | name        | manager_id\n---+-------------+-----------\n1  | Maya Chen   | NULL\n2  | Liam Carter | 1\n4  | Omar Hassan | NULL\n5  | Priya Nair  | 4",
+            "output": "employee    | manager\n------------+-----------\nMaya Chen   | No Manager\nLiam Carter | Maya Chen\nOmar Hassan | No Manager\nPriya Nair  | Omar Hassan",
+            "explanation": "`Liam Carter`'s `manager_id = 1` resolves to `Maya Chen` (`id = 1`). `Maya` and `Omar` have `manager_id = NULL`, so `LEFT JOIN` retains them with `m.name = NULL`, which `COALESCE` renders as `'No Manager'`."
+          },
+          {
+            "title": "Example 2 — Why INNER JOIN fails for top-level leaders",
+            "input": "INNER JOIN employees m ON e.manager_id = m.id",
+            "output": "Only 4 rows returned (Maya Chen and Omar Hassan missing)",
+            "explanation": "`NULL = m.id` evaluates to `UNKNOWN`, so `INNER JOIN` drops every employee lacking a manager row."
+          }
+        ],
+        "notes": [
+          "`COALESCE(x, y)` is ANSI SQL standard across SQLite, PostgreSQL, MySQL, and SQL Server, unlike dialect-specific `IFNULL` or `ISNULL`."
+        ]
+      },
+      "datasetId": "company",
+      "hints": [
+        "Self-join `employees e` to `employees m` using `LEFT JOIN` on `e.manager_id = m.id`.",
+        "Wrap `m.name` in `COALESCE(m.name, 'No Manager') AS manager`."
+      ],
+      "explanation": {
+        "summary": "Perform a **`LEFT JOIN`** from `employees e` onto `employees m` (`e.manager_id = m.id`), projecting `e.name AS employee` and **`COALESCE(m.name, 'No Manager') AS manager`**.",
+        "intuition": "Self-joining reuses one table twice under separate role aliases (`e` for subordinate, `m` for manager). `LEFT JOIN` guarantees executives with `manager_id = NULL` survive, and `COALESCE` supplies `'No Manager'`.",
+        "approach": "Alias `employees` as `e` and `m`, left-join `e.manager_id = m.id`, apply `COALESCE(m.name, 'No Manager')`, and sort by `e.id ASC`.",
+        "steps": [
+          "**`FROM employees e LEFT JOIN employees m ON e.manager_id = m.id`**: Connects `Liam (2)`, `Nora (3)`, and `Ethan (6)` to `Maya (1)`, and `Priya (5)` to `Omar (4)`, keeping `Maya (1)` and `Omar (4)` with `m.name = NULL`.",
+          "**`SELECT e.name AS employee, COALESCE(m.name, 'No Manager') AS manager`**: Converts `NULL` manager values to `'No Manager'`.",
+          "**`ORDER BY e.id ASC`**: Outputs employees in primary-key sequence `1..6`."
+        ],
+        "examples": [
+          {
+            "title": "Complete 6-row reporting roster",
+            "input": "SELECT e.name AS employee, COALESCE(m.name, 'No Manager') AS manager FROM employees e LEFT JOIN employees m ON e.manager_id = m.id ORDER BY e.id ASC;",
+            "output": "employee    | manager\n------------+-----------\nMaya Chen   | No Manager\nLiam Carter | Maya Chen\nNora Silva  | Maya Chen\nOmar Hassan | No Manager\nPriya Nair  | Omar Hassan\nEthan Cole  | Maya Chen",
+            "explanation": "Preserves all `6` company employees with accurate manager resolution."
           }
         ],
         "complexity": {
           "time": "O(N log N) or O(N) via primary-key lookup on `m.id`",
-          "space": "O(N)"
+          "space": "O(N) output",
+          "notes": "Self-joins resolve via primary key `m.id` automatically with zero extra indexes."
         },
         "commonMistakes": [
-          "Using `INNER JOIN`, which drops executives without a manager.",
-          "Reversing the join condition (`e.id = m.manager_id`), returning subordinates instead of managers."
+          "Using **`INNER JOIN`**, silently hiding `Maya Chen` and `Omar Hassan`.",
+          "Reversing the condition to `e.id = m.manager_id`, turning the roster into subordinates per manager.",
+          "Omitting table aliases (`e`, `m`), triggering ambiguous column errors."
         ],
-        "keyConcepts": ["Self-Join", "LEFT JOIN", "COALESCE", "Hierarchical Data"]
+        "keyConcepts": ["Self-Join", "LEFT JOIN", "COALESCE", "Hierarchical Schema"]
       },
       "points": 20,
       "solutionSql": "SELECT e.name AS employee, COALESCE(m.name, 'No Manager') AS manager FROM employees e LEFT JOIN employees m ON e.manager_id = m.id ORDER BY e.id ASC;",
@@ -181,39 +303,79 @@
       "topicId": "set-operations",
       "difficulty": "medium",
       "title": "Fix Departments Without Active Projects",
-      "description": "Fix the query to return the `id` of every department that has **zero** `'Active'` projects, ordered by `id` ascending.",
-      "datasetId": "company",
-      "brokenQuery": "SELECT id FROM departments WHERE id NOT IN (SELECT CASE WHEN status = 'Active' THEN department_id ELSE NULL END FROM projects) ORDER BY id;",
-      "hints": [
-        "When a `NOT IN` subquery returns any `NULL`, SQL returns zero rows altogether.",
-        "Replace with `EXCEPT` or filter `WHERE status = 'Active'` cleanly."
-      ],
-      "explanation": {
-        "summary": "Never feed a `NULL` into `NOT IN (...)`; `EXCEPT` (or `NOT EXISTS`) evaluates set difference safely even when nullable rows exist.",
-        "intuition": "`x NOT IN (1, NULL)` becomes `x != 1 AND x != NULL`, which evaluates to `UNKNOWN` for every `x` and matches nothing.",
-        "approach": "Use `SELECT id FROM departments EXCEPT SELECT department_id FROM projects WHERE status = 'Active' ORDER BY id ASC;`.",
-        "steps": [
-          "All department IDs: `{1, 2, 3, 4}`.",
-          "Active project departments: `{1, 3}` (Product's projects are Completed/Planned; Operations has none).",
-          "Set difference yields `{2, 4}` sorted ascending."
+      "description": {
+        "summary": "Debug and fix the broken query so it returns the **`id`** of every department that currently has **zero `'Active'` projects**, sorted by **`id ASC`**:\n\n```sql\nSELECT id FROM departments WHERE id NOT IN (SELECT CASE WHEN status = 'Active' THEN department_id ELSE NULL END FROM projects) ORDER BY id;\n```",
+        "context": "The broken query fails silently by returning **0 rows**! Its `CASE` expression inserts **`NULL`** into `NOT IN (...)` whenever a project is `'Completed'` or `'Planned'`. Under SQL three-valued logic, `id NOT IN (1, 3, NULL)` expands to `id != 1 AND id != 3 AND id != NULL`, evaluating to `UNKNOWN` (filtered out) for *every single department*.",
+        "tables": ["departments", "projects"],
+        "inputFormat": "- Table **`departments`**: `id` (`PK`), `name`, `location`, `budget` — `4` departments: `1` (Engineering), `2` (Product), `3` (Analytics), `4` (Operations)\n- Table **`projects`**: `id` (`PK`), `title`, `department_id` (`FK`), `lead_id` (`FK`), `status` (`'Active' | 'Completed' | 'Planned'`), `budget` — `5` projects (`dept 1`: 2 Active; `dept 2`: 1 Completed, 1 Planned; `dept 3`: 1 Active; `dept 4`: 0 projects)",
+        "outputFormat": "Exact `2` rows with single column **`id`**, ordered by **`id ASC`** (`2`, `4`).",
+        "requirements": [
+          "Repair the broken query to return every `department.id` that owns **zero** `'Active'` projects.",
+          "Include both departments with only non-active projects (`Product`, `id = 2`) and departments with zero projects (`Operations`, `id = 4`).",
+          "Order matching department IDs by **`id ASC`**."
+        ],
+        "constraints": [
+          "Eliminate the `NOT IN (..., NULL)` anti-pattern cleanly using **`EXCEPT`**, **`NOT EXISTS`**, or a clean `WHERE status = 'Active'` subquery.",
+          "Exact column name (`id`) and ascending sort order are strictly checked."
         ],
         "examples": [
           {
-            "title": "Set difference avoids NOT IN NULL trap",
-            "input": "Departments {1,2,3,4}; Active projects in {1,3}; Planned/Completed in {2}",
-            "output": "2, 4",
-            "explanation": "Product (2) and Operations (4) both have zero Active projects."
+            "title": "Example 1 — Set difference across departments vs active project owners",
+            "input": "departments: {1, 2, 3, 4}\nprojects (status = 'Active'): {1 (Query Engine v2), 1 (Telemetry Pipeline), 3 (Retention Forecast)}\nprojects (non-active): {2 (Completed), 2 (Planned)}",
+            "output": "id\n--\n2\n4",
+            "explanation": "Departments `1` and `3` own `'Active'` projects and are excluded. Department `2` only holds `'Completed'`/`'Planned'` projects and Department `4` has `0` projects, leaving `{2, 4}`."
+          },
+          {
+            "title": "Example 2 — Why the broken query returns 0 rows",
+            "input": "Subquery output: (1, 1, NULL, 3, NULL)\nTest department id = 2: 2 != 1 (TRUE) AND 2 != 3 (TRUE) AND 2 != NULL (UNKNOWN)",
+            "output": "(0 rows returned)",
+            "explanation": "`TRUE AND UNKNOWN` equals `UNKNOWN`, so `WHERE` discards all 4 departments whenever any `NULL` appears inside `NOT IN (...)`."
+          }
+        ],
+        "notes": [
+          "`EXCEPT` works cleanly in SQLite, PostgreSQL, SQL Server, and MySQL 8.0.31+; `NOT EXISTS` is immune to `NULL` traps across every SQL engine."
+        ]
+      },
+      "datasetId": "company",
+      "brokenQuery": "SELECT id FROM departments WHERE id NOT IN (SELECT CASE WHEN status = 'Active' THEN department_id ELSE NULL END FROM projects) ORDER BY id;",
+      "hints": [
+        "When a `NOT IN` subquery produces even one `NULL`, the entire `WHERE` clause returns zero rows.",
+        "Use `EXCEPT` or filter `WHERE status = 'Active'` cleanly without `CASE ... ELSE NULL`."
+      ],
+      "explanation": {
+        "summary": "Eliminate **`NULL`s** from anti-joins by replacing the broken `CASE`/`NOT IN` with **`EXCEPT`** (`SELECT id FROM departments EXCEPT SELECT department_id FROM projects WHERE status = 'Active' ORDER BY id ASC;`) or **`NOT EXISTS`**.",
+        "intuition": "`x NOT IN (a, NULL)` expands to `x <> a AND x <> NULL`. Because `x <> NULL` is `UNKNOWN`, the whole `AND` chain turns `UNKNOWN`, starving `WHERE` of any rows whenever a single `NULL` enters the subquery.",
+        "approach": "Compute all department IDs minus the distinct department IDs owning `'Active'` projects via `EXCEPT`, then order ascending.",
+        "steps": [
+          "**Left query (`SELECT id FROM departments`)**: `{1, 2, 3, 4}`.",
+          "**Right query (`SELECT department_id FROM projects WHERE status = 'Active'`)**: `{1, 3}`.",
+          "**`EXCEPT`**: Subtracts `{1, 3}` from `{1, 2, 3, 4}`, leaving `{2, 4}` (`Product` and `Operations`).",
+          "**`ORDER BY id ASC`**: Sorts final set result `{2, 4}`."
+        ],
+        "examples": [
+          {
+            "title": "Set difference with EXCEPT",
+            "input": "SELECT id FROM departments EXCEPT SELECT department_id FROM projects WHERE status = 'Active' ORDER BY id ASC;",
+            "output": "id\n--\n2\n4",
+            "explanation": "Excludes departments `1` and `3`, preserving `2` (only non-active projects) and `4` (zero projects)."
+          },
+          {
+            "title": "Equivalent NOT EXISTS solution",
+            "input": "SELECT d.id FROM departments d WHERE NOT EXISTS (SELECT 1 FROM projects p WHERE p.department_id = d.id AND p.status = 'Active') ORDER BY d.id ASC;",
+            "output": "id\n--\n2\n4",
+            "explanation": "`NOT EXISTS` tests row existence directly and cannot be poisoned by `NULL` values."
           }
         ],
         "complexity": {
           "time": "O(D + P)",
-          "space": "O(D)"
+          "space": "O(D) hash set for set difference",
+          "notes": "In SQL, a trailing `ORDER BY` applies to the combined `EXCEPT` result set."
         },
         "commonMistakes": [
-          "Leaving `NULL` values inside a `NOT IN` subquery.",
-          "Filtering `projects.status != 'Active'` without checking all projects per department."
+          "Leaving nullable expressions inside `NOT IN (...)` without `IS NOT NULL` filtering.",
+          "Using `INNER JOIN projects p ... WHERE p.status != 'Active'`, which wrongly drops `Operations (4)` and fails if a department has both Active and Completed projects."
         ],
-        "keyConcepts": ["EXCEPT", "NOT IN NULL Trap", "Set Operations"]
+        "keyConcepts": ["EXCEPT", "NOT IN NULL Trap", "NOT EXISTS", "Set Operations", "Three-Valued Logic"]
       },
       "points": 20,
       "solutionSql": "SELECT id FROM departments EXCEPT SELECT department_id FROM projects WHERE status = 'Active' ORDER BY id ASC;",
@@ -231,35 +393,74 @@
       "topicId": "subqueries-ctes",
       "difficulty": "easy",
       "title": "Predict Active Project Count & Total Budget",
-      "description": "Predict the exact output returned by:\n\n```sql\nSELECT COUNT(*) AS active_count, SUM(budget) AS total_budget\nFROM projects\nWHERE status = 'Active';\n```",
+      "description": {
+        "summary": "Trace the SQL query below against the seeded **`company`** database and enter its **exact output grid**:\n\n```sql\nSELECT COUNT(*) AS active_count, SUM(budget) AS total_budget\nFROM projects\nWHERE status = 'Active';\n```",
+        "context": "Predict-output exercises build SQL execution fluency by forcing manual clause tracing: apply **`WHERE`** row filtering first, then compute aggregates (`COUNT(*)`, `SUM`) over only the filtered rows.",
+        "tables": ["projects"],
+        "inputFormat": "Table **`projects`** with columns:\n- `id` (`INTEGER PRIMARY KEY`): project ID (`10`..`14`)\n- `title` (`TEXT NOT NULL`): project title\n- `department_id` (`INTEGER NOT NULL`): owner department FK\n- `lead_id` (`INTEGER NOT NULL`): lead employee FK\n- `status` (`TEXT NOT NULL`): `'Active'`, `'Completed'`, or `'Planned'`\n- `budget` (`INTEGER NOT NULL`): allocated budget",
+        "outputFormat": "1 summary row containing exact columns **`active_count`** (`INTEGER`) and **`total_budget`** (`INTEGER`).",
+        "requirements": [
+          "Filter the `5` rows in **`projects`** keeping only rows matching **`status = 'Active'`**.",
+          "Count surviving rows for **`active_count`** and sum their budgets for **`total_budget`**.",
+          "Enter the exact numeric values (`3` and `495000`) into the output grid."
+        ],
+        "constraints": [
+          "Exclude `'Completed'` (id `12`: `95000`) and `'Planned'` (id `14`: `80000`) rows completely.",
+          "Include all `3` `'Active'` projects (`210000 + 175000 + 110000`)."
+        ],
+        "examples": [
+          {
+            "title": "Example 1 — Tracing seeded projects table against WHERE status = 'Active'",
+            "input": "id | title               | status    | budget\n---+---------------------+-----------+-------\n10 | Query Engine v2     | Active    | 210000\n11 | Telemetry Pipeline  | Active    | 175000\n12 | Onboarding Redesign | Completed | 95000\n13 | Retention Forecast  | Active    | 110000\n14 | Billing Audit       | Planned   | 80000",
+            "output": "active_count | total_budget\n-------------+-------------\n3            | 495000",
+            "explanation": "Projects `10` (`210000`), `11` (`175000`), and `13` (`110000`) pass `status = 'Active'`: count = `3`, sum = `210000 + 175000 + 110000 = 495000`."
+          },
+          {
+            "title": "Example 2 — Common pitfall of forgetting status = 'Planned'",
+            "input": "Total all projects = 210000 + 175000 + 95000 + 110000 + 80000 = 670000",
+            "output": "Wrong answers: (5, 670000) or (4, 575000)",
+            "explanation": "`WHERE status = 'Active'` strictly excludes `'Completed'` (`95000`) and `'Planned'` (`80000`)."
+          }
+        ],
+        "notes": [
+          "Aggregates without `GROUP BY` always collapse all filtered rows into a single summary row (`1` row)."
+        ]
+      },
       "datasetId": "company",
       "solutionSql": "SELECT COUNT(*) AS active_count, SUM(budget) AS total_budget FROM projects WHERE status = 'Active';",
       "expectedOutput": [
         { "active_count": "3", "total_budget": "495000" }
       ],
       "hints": [
-        "Filter `projects` where `status = 'Active'` (projects 10, 11, and 13).",
-        "Sum `210000 + 175000 + 110000`."
+        "Inspect all 5 rows in `projects`: IDs `10`, `11`, and `13` have `status = 'Active'`.",
+        "Sum `210000 + 175000 + 110000` cleanly."
       ],
       "explanation": {
-        "summary": "Only 3 projects carry `'Active'` status, with combined budget `210000 + 175000 + 110000 = 495000`.",
-        "intuition": "`WHERE` filters down to Active projects first; `COUNT(*)` and `SUM(budget)` then collapse those 3 rows into 1 aggregate row.",
+        "summary": "Only **`3`** projects carry `status = 'Active'` (IDs `10, 11, 13`), producing **`active_count = 3`** and **`total_budget = 495000`**.",
+        "intuition": "`WHERE` eliminates non-active projects *before* `COUNT(*)` and `SUM(budget)` accumulate values, narrowing 5 projects down to 3 active rows and 1 summary row.",
+        "approach": "Filter `WHERE status = 'Active'` first, then count rows (`3`) and sum budgets (`210000 + 175000 + 110000`).",
         "steps": [
-          "Keep projects 10 (`210000`), 11 (`175000`), and 13 (`110000`).",
-          "Count matched rows (`3`) and sum budgets (`495000`)."
+          "**`FROM projects WHERE status = 'Active'`**: Keeps projects `10` (`210000`), `11` (`175000`), and `13` (`110000`); drops `12` (`Completed`) and `14` (`Planned`).",
+          "**`COUNT(*) AS active_count`**: Evaluates to `3`.",
+          "**`SUM(budget) AS total_budget`**: Sums `210000 + 175000 + 110000 = 495000`."
         ],
         "examples": [
           {
-            "title": "Row filter before aggregation",
-            "input": "Active projects: 210000, 175000, 110000",
-            "output": "active_count: 3 | total_budget: 495000",
-            "explanation": "Completed (`95000`) and Planned (`80000`) projects are excluded."
+            "title": "Exact query output",
+            "input": "SELECT COUNT(*) AS active_count, SUM(budget) AS total_budget FROM projects WHERE status = 'Active';",
+            "output": "active_count | total_budget\n-------------+-------------\n3            | 495000",
+            "explanation": "Produces 1 summary row: `active_count = 3`, `total_budget = 495000`."
           }
         ],
+        "complexity": {
+          "time": "O(P) single table scan",
+          "space": "O(1) accumulator registers"
+        },
         "commonMistakes": [
-          "Including `'Planned'` project budgets in the sum."
+          "Counting `'Planned'` project `14` (`80000`) as active, giving `4 | 575000`.",
+          "Counting all 5 projects (`5 | 670000`) without applying `WHERE status = 'Active'`."
         ],
-        "keyConcepts": ["Aggregate Tracing", "WHERE Filtering", "SUM"]
+        "keyConcepts": ["Aggregate Tracing", "WHERE Filtering", "COUNT(*)", "SUM"]
       },
       "points": 10,
       "validation": {
@@ -273,7 +474,37 @@
       "topicId": "window-functions",
       "difficulty": "medium",
       "title": "Properties of SQL Window Functions",
-      "description": "Select **all true statements** about window functions (`OVER (...)`) in standard SQL.",
+      "description": {
+        "summary": "Select **all accurate statements** describing SQL window functions (`OVER (...)`) in standard relational SQL.",
+        "context": "Window expressions follow strict execution rules covering output row cardinality, `PARTITION BY` isolation, rank tie handling, and logical evaluation stage relative to `WHERE` and `GROUP BY`.",
+        "tables": ["employees"],
+        "inputFormat": "Multiple-choice evaluation across `4` candidate statements (`opt_1` through `opt_4`) governing ANSI SQL window functions (`OVER (...)`).",
+        "outputFormat": "Exact subset of all valid option IDs (`opt_1`, `opt_3`, `opt_4`).",
+        "requirements": [
+          "Evaluate each statement carefully against standard ANSI SQL window semantics.",
+          "Check **every** accurate statement (multiple selections apply) and leave invalid claims unchecked."
+        ],
+        "constraints": [
+          "All-or-nothing multi-select grading: you must select **all** true statements and **no** false statements."
+        ],
+        "examples": [
+          {
+            "title": "Example 1 — Filtering on window results cleanly via CTE",
+            "input": "WITH ranked AS (\n  SELECT name, salary, DENSE_RANK() OVER (ORDER BY salary DESC) AS r\n  FROM employees\n)\nSELECT name, salary FROM ranked WHERE r = 1;",
+            "output": "name      | salary\n----------+-------\nMaya Chen | 165000",
+            "explanation": "Because window functions execute in the **`SELECT`** stage (after `WHERE`), filtering on `r = 1` must wrap the window expression inside a CTE or subquery (`opt_2` is false)."
+          },
+          {
+            "title": "Example 2 — Partition framing & gapless DENSE_RANK() ties",
+            "input": "Engineering salaries: 165000, 125000, 125000 (+ hypothetical 110000)",
+            "output": "DENSE_RANK -> 1, 2, 2, 3 (4 input rows preserved; no skipped rank 3)",
+            "explanation": "Demonstrates `opt_1` (all rows kept), `opt_3` (isolated partition framing), and `opt_4` (`DENSE_RANK()` leaves no numeric gaps after ties)."
+          }
+        ],
+        "notes": [
+          "Analytic engines such as Snowflake, BigQuery, and DuckDB add a proprietary `QUALIFY` clause for post-window filtering, whereas standard SQL (`SQLite`, `PostgreSQL`, `MySQL`, `SQL Server`) requires a CTE or subquery."
+        ]
+      },
       "datasetId": "company",
       "options": [
         { "id": "opt_1", "text": "Window functions preserve individual input rows instead of collapsing them like GROUP BY." },
@@ -283,23 +514,32 @@
       ],
       "correctOptionIds": ["opt_1", "opt_3", "opt_4"],
       "hints": [
-        "Recall that `WHERE` runs before `SELECT`, where window functions are evaluated."
+        "Recall SQL's logical execution order: `WHERE` executes before `SELECT`, where window functions run.",
+        "Compare `GROUP BY` cardinality reduction against `OVER (...)` row preservation."
       ],
       "explanation": {
-        "summary": "Window functions operate row-by-row over partitioned frames during the `SELECT`/`ORDER BY` stage, never directly inside `WHERE`.",
-        "intuition": "Because `WHERE` executes before window frames exist, filtering on a window rank requires wrapping the query in a CTE or subquery.",
+        "summary": "Options **1, 3, and 4** are accurate: window functions preserve row granularity, `PARTITION BY` isolates evaluation frames, and `DENSE_RANK()` leaves zero gaps after ties. Option **2 is false** because window expressions evaluate in `SELECT`/`ORDER BY`, never inside `WHERE`.",
+        "intuition": "Because `WHERE` executes before `SELECT`, window results do not exist yet during `WHERE` filtering. To filter rows by a window value (like top-N per department), compute the window inside a CTE or derived subquery first.",
+        "approach": "Check each statement against ANSI SQL window processing and logical query stage ordering.",
+        "steps": [
+          "**Option 1 (True)**: Unlike `GROUP BY`, `OVER (...)` appends the computed window metric alongside every surviving input row.",
+          "**Option 2 (False)**: Placing `ROW_NUMBER() OVER (...)` in `WHERE` triggers a SQL syntax/runtime error because `WHERE` runs before window evaluation.",
+          "**Option 3 (True)**: `PARTITION BY` splits rows into independent evaluation buckets (for example, restarting ranks per `department_id`).",
+          "**Option 4 (True)**: Ties `(165k, 125k, 125k, 110k)` receive `(1, 2, 2, 3)` under `DENSE_RANK()`, skipping no rank integers."
+        ],
         "examples": [
           {
-            "title": "Filtering top-1 per group with a CTE",
-            "input": "WITH ranked AS (SELECT *, DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC) AS r FROM employees) SELECT * FROM ranked WHERE r = 1;",
-            "output": "Highest earner(s) in each department",
-            "explanation": "The outer query filters on `r` after the inner query finishes window computation."
+            "title": "CTE wrapper vs illegal WHERE window usage",
+            "input": "Invalid: SELECT * FROM employees WHERE DENSE_RANK() OVER (ORDER BY salary DESC) = 1;\nValid:   WITH r AS (SELECT name, salary, DENSE_RANK() OVER (ORDER BY salary DESC) AS rk FROM employees) SELECT name, salary FROM r WHERE rk = 1;",
+            "output": "1 row: Maya Chen (165000)",
+            "explanation": "Wrapping inside CTE `r` evaluates `rk` first so the outer `WHERE rk = 1` runs legally."
           }
         ],
         "commonMistakes": [
-          "Writing `WHERE ROW_NUMBER() OVER (...) = 1`, which raises a syntax/semantic error."
+          "Selecting Option 2 under the mistaken belief that `WHERE ROW_NUMBER() OVER (...) = 1` is valid ANSI SQL.",
+          "Confusing `RANK()` (skips numbers after ties: `1, 2, 2, 4`) with `DENSE_RANK()` (`1, 2, 2, 3`)."
         ],
-        "keyConcepts": ["OVER()", "PARTITION BY", "DENSE_RANK", "Logical Execution Order"]
+        "keyConcepts": ["OVER()", "PARTITION BY", "DENSE_RANK", "Logical Execution Order", "CTE Filtering"]
       },
       "points": 20,
       "validation": {

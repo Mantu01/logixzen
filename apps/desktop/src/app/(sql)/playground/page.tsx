@@ -284,7 +284,7 @@ function PlaygroundInner(): React.ReactElement {
   const tableMap = useMemo(() => tableMapFrom(schema), [schema]);
 
   const resultExport = useMemo(
-    () => exportResultHandlers("logixzen-result"),
+    () => exportResultHandlers("logixzen-result", (msg) => setRunError(msg)),
     [],
   );
 
@@ -301,34 +301,38 @@ function PlaygroundInner(): React.ReactElement {
     async (targetFile?: QueryFile) => {
       const target = targetFile ?? activeFile;
       if (!target || target.content.trim().length === 0) return;
-      const savedPath = await saveTextFileAs(
-        target.filePath ?? target.name,
-        target.content,
-        [{ name: "SQL", extensions: ["sql"] }],
-      );
-      if (savedPath !== null) {
-        const savedName = savedPath.split(/[\\/]/).pop() ?? target.name;
-        markSaved(target.id, savedPath, savedName);
-        setSavedNotice(savedName);
-        if (savedNoticeTimerRef.current !== null) {
-          window.clearTimeout(savedNoticeTimerRef.current);
+      try {
+        const savedPath = await saveTextFileAs(
+          target.filePath ?? target.name,
+          target.content,
+          [{ name: "SQL", extensions: ["sql"] }],
+        );
+        if (savedPath !== null) {
+          const savedName = savedPath.split(/[\\/]/).pop() ?? target.name;
+          markSaved(target.id, savedPath, savedName);
+          setSavedNotice(savedName);
+          if (savedNoticeTimerRef.current !== null) {
+            window.clearTimeout(savedNoticeTimerRef.current);
+          }
+          savedNoticeTimerRef.current = window.setTimeout(() => {
+            savedNoticeTimerRef.current = null;
+            setSavedNotice(null);
+          }, 1600);
         }
-        savedNoticeTimerRef.current = window.setTimeout(() => {
-          savedNoticeTimerRef.current = null;
-          setSavedNotice(null);
-        }, 1600);
+      } catch (error) {
+        setRunError(errorMessage(error));
       }
     },
     [activeFile, markSaved],
   );
 
   const openSqlFile = useCallback(async () => {
-    const path = await window.logixzen?.dialog.openFile({
-      title: "Open SQL file",
-      filters: [{ name: "SQL", extensions: ["sql", "txt"] }],
-    });
-    if (path === null || path === undefined) return;
     try {
+      const path = await window.logixzen?.dialog.openFile({
+        title: "Open SQL file",
+        filters: [{ name: "SQL", extensions: ["sql", "txt"] }],
+      });
+      if (path === null || path === undefined) return;
       const content = await window.logixzen?.files.readText(path);
       if (typeof content !== "string") return;
       const name = path.split(/[\\/]/).pop() ?? "query.sql";
@@ -563,17 +567,22 @@ function PlaygroundInner(): React.ReactElement {
               onOpen={() => void openSqlFile()}
             />
           ) : (
-            <div className="flex h-full min-h-0">
+            <div className="flex h-full min-h-0 min-w-0 w-full overflow-hidden">
             <Group
               id="playground-horizontal"
               defaultLayout={{ editor: 72, schema: 28 }}
+              className="min-h-0 min-w-0 flex-1"
             >
-              <Panel id="editor" defaultSize="72%" minSize="40%">
-                <Group id="playground-vertical" orientation="vertical">
-                  <Panel id="query" minSize="20%">
+              <Panel id="editor" defaultSize="72%" minSize="40%" className="min-w-0">
+                <Group
+                  id="playground-vertical"
+                  orientation="vertical"
+                  className="min-h-0 min-w-0 flex-1"
+                >
+                  <Panel id="query" minSize="20%" className="min-w-0">
                     <div
                       ref={editorZoomRef}
-                      className="h-full min-h-0 overflow-hidden bg-editor"
+                      className="h-full min-h-0 min-w-0 w-full overflow-hidden bg-editor"
                     >
                       <SqlCodeEditor
                         value={sql}
@@ -598,6 +607,7 @@ function PlaygroundInner(): React.ReactElement {
                     maxSize="80%"
                     collapsible
                     collapsedSize={32}
+                    className="min-w-0"
                     onResize={(size: PanelSize) => {
                       const collapsed =
                         resultsPanelRef.current?.isCollapsed() ??
@@ -620,7 +630,7 @@ function PlaygroundInner(): React.ReactElement {
                   >
                     <div
                       ref={resultZoomRef}
-                      className="flex h-full min-h-0 flex-col bg-surface"
+                      className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden bg-surface"
                     >
                       {results.length > 1 && !resultsCollapsed ? (
                         <ResultTabs
@@ -661,6 +671,7 @@ function PlaygroundInner(): React.ReactElement {
                 collapsedSize="32px"
                 panelRef={schemaPanelRef}
                 onResize={handleSchemaResize}
+                className="min-w-0"
               >
                 <SchemaPanel
                   tables={schema}

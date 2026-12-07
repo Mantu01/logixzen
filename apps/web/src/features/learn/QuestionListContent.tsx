@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronLeft, Search } from "lucide-react";
-import { getTopicsOrdered, type Question, type Topic } from "@logixzen/shared/content";
+import {
+  formatQuestionDescription,
+  getTopicsOrdered,
+  type Question,
+  type Topic,
+} from "@logixzen/shared/content";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
@@ -83,7 +88,7 @@ export function QuestionListContent({
       if (!term) return true;
       return (
         q.title.toLowerCase().includes(term) ||
-        q.description.toLowerCase().includes(term) ||
+        formatQuestionDescription(q.description).toLowerCase().includes(term) ||
         q.tags.some((tag) => tag.toLowerCase().includes(term))
       );
     });
@@ -208,7 +213,7 @@ export function QuestionListContent({
                       {question.title}
                     </span>
                     <span className="block truncate text-[10.5px] text-muted-dim">
-                      {question.tags.join(" · ") || question.description}
+                      {question.tags.join(" · ") || question.description.summary}
                     </span>
                   </span>
 

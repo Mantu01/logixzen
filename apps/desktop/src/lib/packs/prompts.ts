@@ -42,7 +42,10 @@ Output ONLY valid raw JSON matching:
 
 SCHEMA RULES:
 - Never include a "tags" property anywhere.
-- Base fields for every question: id, type, topicId, difficulty ("easy" | "medium" | "hard"), title, description (clear Markdown prompt), datasetId, hints (string[]), explanation (REQUIRED structured object), points (number).
+- Base fields for every question: id, type, topicId, difficulty ("easy" | "medium" | "hard"), title, description (REQUIRED structured object), datasetId, hints (string[]), explanation (REQUIRED structured object), points (number).
+- Structured "description" object schema (strict):
+  - REQUIRED: "summary" (Markdown task statement), "requirements" (non-empty string[] of explicit deliverables, columns, sorting, and behaviors).
+  - OPTIONAL: "context" (string domain background), "tables" (string[] relevant tables), "inputFormat" (string input shape), "outputFormat" (string expected columns, aliases, ordering), "constraints" (string[] NULL/tie/edge bounds), "examples" (array of { "title"?, "input"?, "output"?, "explanation"? }), "notes" (string[]).
 - Structured "explanation" object schema (LeetCode-style editorial for any domain):
   - REQUIRED: "summary" (string), "examples" (non-empty array of { "title"?, "input"?, "output"?, "explanation"? }), "keyConcepts" (non-empty string[]).
   - OPTIONAL: "intuition" (string), "approach" (string), "steps" (string[]), "complexity" ({ "time"?, "space"?, "notes"? }), "commonMistakes" (string[]).

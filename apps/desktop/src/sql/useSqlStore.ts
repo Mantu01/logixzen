@@ -43,7 +43,7 @@ interface SqlStoreState {
 }
 
 interface SqlStoreActions {
-  autoConnect: () => Promise<void>;
+  autoConnect: (options?: { force?: boolean }) => Promise<void>;
   activateDataset: (
     datasetId: string | null,
     options?: { reset?: boolean },
@@ -147,7 +147,7 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
     connectionStatus: "disconnected",
     engineInstalled: false,
 
-    autoConnect: async () => {
+    autoConnect: async (options) => {
       if (activeConnectPromise !== null) {
         return activeConnectPromise;
       }
@@ -163,8 +163,6 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
           });
           return;
         }
-
-        set({ connectionStatus: "connecting", error: null });
 
         let optionId: EngineOptionId | null = null;
         if (setupBridge?.getActiveEngine) {
@@ -193,6 +191,19 @@ export const useSqlStore = create<SqlStoreState & SqlStoreActions>()(
           });
           return;
         }
+
+        const currentState = get();
+        if (
+          !options?.force &&
+          currentState.isInitialized &&
+          currentState.connectionStatus === "ready" &&
+          currentState.engineInstalled &&
+          currentState.activeOptionId === optionId
+        ) {
+          return;
+        }
+
+        set({ connectionStatus: "connecting", error: null });
 
         const entry = ENGINE_CATALOG.find((c) => c.id === optionId);
         const engineName = entry?.displayName ?? optionId;

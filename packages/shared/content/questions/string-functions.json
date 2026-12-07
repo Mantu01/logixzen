@@ -5,14 +5,81 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Upper Case Names",
-    "description": "Write a query to convert all student names to uppercase.",
+    "description": {
+      "summary": "Write a query converting every student **`name`** in **`students`** to **uppercase (`UPPER(name)`)**.",
+      "context": "Case normalization standardizes text display and legacy exports—`UPPER(text)` transforms lowercase ASCII letters `a-z` to `A-Z` per row.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Single column containing **`5`** uppercased names: `'ALICE'`, `'BOB'`, `'CHARLIE'`, `'DIANA'`, `'EVE'`.",
+      "requirements": [
+        "Select **`UPPER(name)`** from **`students`**.",
+        "Preserve all `5` student rows."
+      ],
+      "constraints": [
+        "Return all `5` transformed strings in a single column."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "UPPER(name)\n-----------\nALICE      \nBOB        \nCHARLIE    \nDIANA      \nEVE        ",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Case transformation across all 5 student names",
+          "input": "Alice, Bob, Charlie, Diana, Eve",
+          "output": "UPPER(name)\n-----------\nALICE\nBOB\nCHARLIE\nDIANA\nEVE",
+          "explanation": "Scalar function `UPPER()` transforms each row's `name` independently without filtering or grouping rows."
+        }
+      ],
+      "notes": [
+        "Some databases alias `UPPER()` as `UCASE()` (MySQL), while `UPPER()` is ANSI standard across SQLite, PostgreSQL, MySQL, and SQL Server."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use UPPER() function",
       "Apply to name column"
     ],
     "solutionSql": "SELECT UPPER(name) FROM students;",
-    "explanation": "`UPPER(text)` converts ASCII letters in strings to uppercase while leaving non-letter characters untouched. Useful for display formatting or standardizing string comparisons.\n\n**Example 1: Convert all student names to uppercase:**\n\n```sql\nSELECT UPPER(name) FROM students;\n```\n\n**Example 2: Show original and uppercase names side by side:**\n\n```sql\nSELECT name, UPPER(name) AS upper_name FROM students;\n```\n\n**Preview (`UPPER(name)`):**\n\n| name | upper_name |\n| --- | --- |\n| Alice | ALICE |\n| Bob | BOB |\n| Charlie | CHARLIE |\n| Diana | DIANA |\n| Eve | EVE |",
+    "explanation": {
+      "summary": "`UPPER(text)` converts ASCII letters in strings to uppercase while leaving non-letter characters untouched. Useful for display formatting or standardizing string comparisons.",
+      "intuition": "`UPPER(text)` converts every alphabetic character inside each row's string to uppercase.",
+      "approach": "Execute `SELECT UPPER(name) FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Scans all `5` student names.",
+        "**`UPPER(name)`**: Transforms each name (`Alice -> ALICE`, ..., `Eve -> EVE`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT UPPER(name) FROM students;",
+          "output": "UPPER(name)\n-----------\nALICE      \nBOB        \nCHARLIE    \nDIANA      \nEVE        ",
+          "explanation": "`UPPER(text)` converts ASCII letters in strings to uppercase while leaving non-letter characters untouched. Useful for display formatting or standardizing string comparisons."
+        },
+        {
+          "title": "Example 2 — Case transformation across all 5 student names",
+          "input": "Alice, Bob, Charlie, Diana, Eve",
+          "output": "UPPER(name)\n-----------\nALICE\nBOB\nCHARLIE\nDIANA\nEVE",
+          "explanation": "Scalar function `UPPER()` transforms each row's `name` independently without filtering or grouping rows."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Writing `TOUPPER(name)` or `UPPERCASE(name)` instead of standard `UPPER(name)`."
+      ],
+      "keyConcepts": [
+        "UPPER / LOWER",
+        "LENGTH",
+        "SUBSTR",
+        "CONCAT"
+      ]
+    },
     "tags": [
       "string",
       "upper"
@@ -38,14 +105,81 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Lower Case Names",
-    "description": "Write a query to convert all student names to lowercase.",
+    "description": {
+      "summary": "Write a query converting every student **`name`** in **`students`** to **lowercase (`LOWER(name)`)**.",
+      "context": "Case folding to lowercase ensures uniform email/handle formatting and case-insensitive comparisons across text columns.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Single column containing **`5`** lowercased names: `'alice'`, `'bob'`, `'charlie'`, `'diana'`, `'eve'`.",
+      "requirements": [
+        "Select **`LOWER(name)`** from **`students`**.",
+        "Return all `5` rows."
+      ],
+      "constraints": [
+        "Must apply **`LOWER(name)`** cleanly (not `UPPER`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "LOWER(name)\n-----------\nalice      \nbob        \ncharlie    \ndiana      \neve        ",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Lowercase output per student",
+          "input": "Alice, Bob, Charlie, Diana, Eve",
+          "output": "LOWER(name)\n-----------\nalice\nbob\ncharlie\ndiana\neve",
+          "explanation": "`LOWER()` converts mixed-case strings `'Alice'`..`'Eve'` to strictly lowercase `'alice'`..`'eve'`."
+        }
+      ],
+      "notes": [
+        "Standard `LOWER()` works identically across SQLite, PostgreSQL, MySQL, Oracle, and SQL Server (`LCASE()` is non-portable MySQL-only)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use LOWER() function",
       "Apply to name column"
     ],
     "solutionSql": "SELECT LOWER(name) FROM students;",
-    "explanation": "`LOWER(text)` converts uppercase characters to lowercase. Pairing `LOWER(col)` in queries helps perform predictable case-insensitive matching across SQLite, PostgreSQL, MySQL, and T-SQL.\n\n**Example 1: Lowercase student names:**\n\n```sql\nSELECT LOWER(name) FROM students;\n```\n\n**Example 2: Build lowercase student tags:**\n\n```sql\nSELECT LOWER(name) || '-' || LOWER(grade) AS slug FROM students;\n```\n\n**Preview (`LOWER(name)`):**\n\n| name | lower_name |\n| --- | --- |\n| Alice | alice |\n| Bob | bob |\n| Charlie | charlie |\n| Diana | diana |\n| Eve | eve |",
+    "explanation": {
+      "summary": "`LOWER(text)` converts uppercase characters to lowercase. Pairing `LOWER(col)` in queries helps perform predictable case-insensitive matching across SQLite, PostgreSQL, MySQL, and T-SQL.",
+      "intuition": "`LOWER(text)` converts uppercase characters to lowercase row by row.",
+      "approach": "Execute `SELECT LOWER(name) FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Scans all `5` students.",
+        "**`LOWER(name)`**: Emits `'alice'`, `'bob'`, `'charlie'`, `'diana'`, `'eve'`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT LOWER(name) FROM students;",
+          "output": "LOWER(name)\n-----------\nalice      \nbob        \ncharlie    \ndiana      \neve        ",
+          "explanation": "`LOWER(text)` converts uppercase characters to lowercase. Pairing `LOWER(col)` in queries helps perform predictable case-insensitive matching across SQLite, PostgreSQL, MySQL, and T-SQL."
+        },
+        {
+          "title": "Example 2 — Lowercase output per student",
+          "input": "Alice, Bob, Charlie, Diana, Eve",
+          "output": "LOWER(name)\n-----------\nalice\nbob\ncharlie\ndiana\neve",
+          "explanation": "`LOWER()` converts mixed-case strings `'Alice'`..`'Eve'` to strictly lowercase `'alice'`..`'eve'`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Using `TOLOWER(name)` or `LOWERCASE(name)` instead of `LOWER(name)`."
+      ],
+      "keyConcepts": [
+        "UPPER / LOWER",
+        "LENGTH",
+        "SUBSTR",
+        "CONCAT"
+      ]
+    },
     "tags": [
       "string",
       "lower"
@@ -71,14 +205,81 @@
     "type": "query",
     "difficulty": "medium",
     "title": "String Length",
-    "description": "Write a query to get student names and their character lengths.",
+    "description": {
+      "summary": "Write a query returning each student's **`name`** and its character count aliased **`name_length`** (`LENGTH(name) AS name_length`).",
+      "context": "String-length inspection validates name formatting rules, checks display truncation limits, and builds string feature reports.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`5`** rows containing columns **`name`** and **`name_length`** (`Alice: 5`, `Bob: 3`, `Charlie: 7`, `Diana: 5`, `Eve: 3`).",
+      "requirements": [
+        "Select **`name`** and **`LENGTH(name) AS name_length`** from **`students`**."
+      ],
+      "constraints": [
+        "**Alias strictly checked (`columnNamesMatter: true`):** Second column must be named **`name_length`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "name    | name_length\n--------+------------\nAlice   | 5          \nBob     | 3          \nCharlie | 7          \nDiana   | 5          \nEve     | 3          ",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Exact character counts per student name",
+          "input": "Alice (5), Bob (3), Charlie (7), Diana (5), Eve (3)",
+          "output": "name    | name_length\n--------+------------\nAlice   | 5\nBob     | 3\nCharlie | 7\nDiana   | 5\nEve     | 3",
+          "explanation": "`LENGTH()` counts exact characters in each string (`'Charlie'` has 7 letters, `'Bob'` and `'Eve'` have 3)."
+        }
+      ],
+      "notes": [
+        "Remember SQLite/PostgreSQL/MySQL use `LENGTH(str)` for character count (SQL Server uses `LEN(str)`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use LENGTH() function",
       "Select both name and length"
     ],
     "solutionSql": "SELECT name, LENGTH(name) as name_length FROM students;",
-    "explanation": "`LENGTH(text)` (named `LEN()` in SQL Server and `CHAR_LENGTH()`/`LENGTH()` in PostgreSQL/MySQL) counts characters in a string. For `NULL` input, `LENGTH(NULL)` returns `NULL`.\n\n**Example 1: Student name and character count:**\n\n```sql\nSELECT name, LENGTH(name) as name_length FROM students;\n```\n\n**Example 2: Find the longest student name first:**\n\n```sql\nSELECT name, LENGTH(name) AS name_length FROM students ORDER BY name_length DESC, name ASC;\n```\n\n**Preview (`LENGTH(name)`):**\n\n| name | name_length |\n| --- | --- |\n| Alice | 5 |\n| Bob | 3 |\n| Charlie | 7 |\n| Diana | 5 |\n| Eve | 3 |",
+    "explanation": {
+      "summary": "`LENGTH(text)` (named `LEN()` in SQL Server and `CHAR_LENGTH()`/`LENGTH()` in PostgreSQL/MySQL) counts characters in a string. For `NULL` input, `LENGTH(NULL)` returns `NULL`.",
+      "intuition": "`LENGTH(col)` maps each string to its integer character count.",
+      "approach": "Execute `SELECT name, LENGTH(name) AS name_length FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Loads all `5` students.",
+        "**`SELECT name, LENGTH(name) AS name_length`**: Outputs name beside character length (`5, 3, 7, 5, 3`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT name, LENGTH(name) as name_length FROM students;",
+          "output": "name    | name_length\n--------+------------\nAlice   | 5          \nBob     | 3          \nCharlie | 7          \nDiana   | 5          \nEve     | 3          ",
+          "explanation": "`LENGTH(text)` (named `LEN()` in SQL Server and `CHAR_LENGTH()`/`LENGTH()` in PostgreSQL/MySQL) counts characters in a string. For `NULL` input, `LENGTH(NULL)` returns `NULL`."
+        },
+        {
+          "title": "Example 2 — Exact character counts per student name",
+          "input": "Alice (5), Bob (3), Charlie (7), Diana (5), Eve (3)",
+          "output": "name    | name_length\n--------+------------\nAlice   | 5\nBob     | 3\nCharlie | 7\nDiana   | 5\nEve     | 3",
+          "explanation": "`LENGTH()` counts exact characters in each string (`'Charlie'` has 7 letters, `'Bob'` and `'Eve'` have 3)."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Omitting `AS name_length` (`columnNamesMatter: true`).",
+        "Selecting only `LENGTH(name)` without projecting `name` first."
+      ],
+      "keyConcepts": [
+        "UPPER / LOWER",
+        "LENGTH",
+        "SUBSTR",
+        "CONCAT"
+      ]
+    },
     "tags": [
       "string",
       "length"
@@ -104,14 +305,76 @@
     "type": "mcq-single",
     "difficulty": "easy",
     "title": "CONCAT Function",
-    "description": "Which function combines two or more strings in SQL?",
+    "description": {
+      "summary": "Choose which standard SQL function concatenates (joins) two or more text strings together.",
+      "context": "Dynamic greeting labels and formatted display strings concatenate multiple columns and separators in SQL queries.",
+      "inputFormat": "Options:\n- `a`: `CONCAT()`\n- `b`: `MERGE()`\n- `c`: `JOIN()`\n- `d`: `COMBINE()`",
+      "outputFormat": "Single valid option ID (`a`).",
+      "requirements": [
+        "Identify the standard SQL string concatenation function (**`CONCAT()`**)."
+      ],
+      "constraints": [
+        "Single choice: pick Option `a`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Evaluating all candidate choices",
+          "input": "a) CONCAT()\nb) MERGE()\nc) JOIN()\nd) COMBINE()",
+          "output": "Correct choice: a) CONCAT()",
+          "explanation": "Option **`a`** (`CONCAT()`) satisfies the question requirement accurately while the remaining three options apply to other operations or invalid syntax."
+        },
+        {
+          "title": "Example — String concatenation syntax across dialects",
+          "input": "CONCAT(name, ' (', grade, ')')  or  name || ' (' || grade || ')'",
+          "output": "'Alice (Freshman)' -> Option (a) CONCAT()",
+          "explanation": "`MERGE` is a table upsert statement, `JOIN` combines tables in `FROM`, and `COMBINE` is not SQL—only `CONCAT()` joins text."
+        }
+      ],
+      "notes": [
+        "Remember standard `||` (concatenation operator) also works in SQLite and PostgreSQL, while `CONCAT()` works in SQLite 3.44+, PostgreSQL, MySQL, and SQL Server."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Think about joining text",
       "Common string function"
     ],
-    "solutionSql": "",
-    "explanation": "`CONCAT(str1, str2, ...)` concatenates strings in MySQL, PostgreSQL, SQL Server, and SQLite 3.44+. In SQLite and PostgreSQL, you can also concatenate using the standard `||` operator (`str1 || str2`). Note that `JOIN()` combines tables, not scalar strings.\n\n**Example 1: Join name and grade using CONCAT():**\n\n```sql\nSELECT CONCAT(name, ' - ', grade) AS summary FROM students;\n```\n\n**Example 2: Equivalent portable SQLite/PostgreSQL syntax with ||:**\n\n```sql\nSELECT name || ' - ' || grade AS summary FROM students;\n```\n\n**Preview (`CONCAT()` output):**\n\n| summary |\n| --- |\n| Alice - Freshman |\n| Bob - Sophomore |\n| Charlie - Freshman |\n| Diana - Senior |\n| Eve - Sophomore |",
+    "explanation": {
+      "summary": "`CONCAT(str1, str2, ...)` concatenates strings in MySQL, PostgreSQL, SQL Server, and SQLite 3.44+. In SQLite and PostgreSQL, you can also concatenate using the standard `||` operator (`str1 || str2`). Note that `JOIN()` combines tables, not scalar strings.",
+      "intuition": "`CONCAT()` shortens 'concatenate', appending text arguments into one combined string.",
+      "approach": "Pick Option `a` (`CONCAT()`).",
+      "steps": [
+        "Identify `CONCAT()` (`a`) as the SQL string concatenation function.",
+        "Eliminate `MERGE`, `JOIN`, and non-existent `COMBINE`."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "a) CONCAT()\nb) MERGE()\nc) JOIN()\nd) COMBINE()",
+          "output": "Correct choice: a) CONCAT()",
+          "explanation": "`CONCAT(str1, str2, ...)` concatenates strings in MySQL, PostgreSQL, SQL Server, and SQLite 3.44+. In SQLite and PostgreSQL, you can also concatenate using the standard `||` operator (`str1 || str2`). Note that `JOIN()` combines tables, not scalar strings."
+        },
+        {
+          "title": "Example — String concatenation syntax across dialects",
+          "input": "CONCAT(name, ' (', grade, ')')  or  name || ' (' || grade || ')'",
+          "output": "'Alice (Freshman)' -> Option (a) CONCAT()",
+          "explanation": "`MERGE` is a table upsert statement, `JOIN` combines tables in `FROM`, and `COMBINE` is not SQL—only `CONCAT()` joins text."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) concept check",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Confusing table `JOIN` with string concatenation `CONCAT()`."
+      ],
+      "keyConcepts": [
+        "UPPER / LOWER",
+        "LENGTH",
+        "SUBSTR",
+        "CONCAT"
+      ]
+    },
     "tags": [
       "string",
       "theory"
@@ -162,14 +425,82 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Substring Extract",
-    "description": "Write a query to get the first 3 characters of each student name.",
+    "description": {
+      "summary": "Write a query extracting the **first `3` characters** of each student's **`name`** (`SUBSTR(name, 1, 3)`).",
+      "context": "Generating short user codes, initials, or prefix groupings relies on string slicing—where SQL differs crucially from zero-indexed languages.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Single column containing **`5`** 3-letter prefixes: `'Ali'`, `'Bob'`, `'Cha'`, `'Dia'`, `'Eve'`.",
+      "requirements": [
+        "Extract characters `1` through `3` via **`SUBSTR(name, 1, 3)`** from **`students`**.",
+        "Alias cleanly (e.g., `AS short_name`) and preserve all `5` students."
+      ],
+      "constraints": [
+        "**1-based indexing!** SQL `SUBSTR(str, start, length)` starts counting at position **`1`** (`'A'` is index `1`), NOT `0`! Passing `SUBSTR(name, 0, 3)` shifts backward and returns only `2` characters in SQLite!"
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "short_name\n----------\nAli       \nBob       \nCha       \nDia       \nEve       ",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — 1-based start=1 vs 0-based start=0 pitfall",
+          "input": "SUBSTR('Alice', 1, 3)  --> 'Ali' (3 chars starting at index 1)\nSUBSTR('Alice', 0, 3)  --> 'Al'  (WRONG in SQLite/Oracle/MySQL!)",
+          "output": "short_name\n----------\nAli\nBob\nCha\nDia\nEve",
+          "explanation": "SQL string positions always begin at index **`1`**, so `(name, 1, 3)` extracts characters 1, 2, and 3 cleanly."
+        }
+      ],
+      "notes": [
+        "In strings already of length 3 (`'Bob'`, `'Eve'`), `SUBSTR(name, 1, 3)` returns the full `'Bob'` / `'Eve'` without error."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use SUBSTR() function",
       "Syntax: SUBSTR(column, start, length)"
     ],
     "solutionSql": "SELECT SUBSTR(name, 1, 3) as short_name FROM students;",
-    "explanation": "`SUBSTR(text, start, length)` uses **1-based** indexing in SQL (unlike 0-based JavaScript/Python slices). Passing `1, 3` extracts 3 characters beginning at position 1.\n\n**Example 1: Extract first 3 characters of student names:**\n\n```sql\nSELECT SUBSTR(name, 1, 3) as short_name FROM students;\n```\n\n**Example 2: Show full name alongside 3-letter prefix:**\n\n```sql\nSELECT name, SUBSTR(name, 1, 3) AS short_name FROM students;\n```\n\n**Preview (`SUBSTR(name, 1, 3)`):**\n\n| name | short_name |\n| --- | --- |\n| Alice | Ali |\n| Bob | Bob |\n| Charlie | Cha |\n| Diana | Dia |\n| Eve | Eve |",
+    "explanation": {
+      "summary": "`SUBSTR(text, start, length)` uses **1-based** indexing in SQL (unlike 0-based JavaScript/Python slices). Passing `1, 3` extracts 3 characters beginning at position 1.",
+      "intuition": "`SUBSTR(str, 1, 3)` reads starting at character #1 for length 3.",
+      "approach": "Execute `SELECT SUBSTR(name, 1, 3) AS short_name FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Reads all `5` names.",
+        "**`SUBSTR(name, 1, 3)`**: Slices `'Ali'`, `'Bob'`, `'Cha'`, `'Dia'`, `'Eve'`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT SUBSTR(name, 1, 3) as short_name FROM students;",
+          "output": "short_name\n----------\nAli       \nBob       \nCha       \nDia       \nEve       ",
+          "explanation": "`SUBSTR(text, start, length)` uses **1-based** indexing in SQL (unlike 0-based JavaScript/Python slices). Passing `1, 3` extracts 3 characters beginning at position 1."
+        },
+        {
+          "title": "Example 2 — 1-based start=1 vs 0-based start=0 pitfall",
+          "input": "SUBSTR('Alice', 1, 3)  --> 'Ali' (3 chars starting at index 1)\nSUBSTR('Alice', 0, 3)  --> 'Al'  (WRONG in SQLite/Oracle/MySQL!)",
+          "output": "short_name\n----------\nAli\nBob\nCha\nDia\nEve",
+          "explanation": "SQL string positions always begin at index **`1`**, so `(name, 1, 3)` extracts characters 1, 2, and 3 cleanly."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Using JavaScript/Python zero-based `start = 0` (`SUBSTR(name, 0, 3)`), returning 2-character substrings `'Al'`, `'Bo'`, `'Ch'`.",
+        "Swapping length and position or forgetting `'SUBSTR'` signature."
+      ],
+      "keyConcepts": [
+        "UPPER / LOWER",
+        "LENGTH",
+        "SUBSTR",
+        "CONCAT"
+      ]
+    },
     "tags": [
       "string",
       "substring"
@@ -195,14 +526,80 @@
     "type": "fill-blank",
     "difficulty": "easy",
     "title": "Complete String Function",
-    "description": "Complete the query to get the length of names: SELECT name, ___(name) as len FROM students;",
+    "description": {
+      "summary": "Fill in the missing SQL string function name to measure character length of student names:\n\n```sql\nSELECT name, ___(name) AS len FROM students;\n```",
+      "context": "Counting text characters inline lets queries sort, validate, or display string lengths across database records.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Completed query returning `name` and `len` (`Alice: 5`, `Bob: 3`, `Charlie: 7`, `Diana: 5`, `Eve: 3`).",
+      "requirements": [
+        "Insert **`LENGTH`** (or T-SQL **`LEN`**) in place of `___`."
+      ],
+      "constraints": [
+        "Accepted function identifiers: **`LENGTH`** (ANSI/SQLite/PostgreSQL/MySQL) or **`LEN`** (SQL Server)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Template:\nSELECT name, ___(name) as len FROM students;\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "name    | len\n--------+----\nAlice   | 5  \nBob     | 3  \nCharlie | 7  \nDiana   | 5  \nEve     | 3  ",
+          "explanation": "Inserting `LENGTH` or `LEN` completes valid query `SELECT name, LENGTH(name) as len FROM students;`, matching **5** rows."
+        },
+        {
+          "title": "Example 2 — Completed query evaluation",
+          "input": "SELECT name, LENGTH(name) AS len FROM students;",
+          "output": "name    | len\n--------+----\nAlice   | 5\nBob     | 3\nCharlie | 7\nDiana   | 5\nEve     | 3",
+          "explanation": "Using `LENGTH` yields exact character counts paired with each student's name."
+        }
+      ],
+      "notes": [
+        "In PostgreSQL and SQLite, `LENGTH(str)` counts Unicode characters (`CHAR_LENGTH(str)` in MySQL avoids UTF-8 multi-byte pitfalls)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Function to get string length",
       "Starts with L"
     ],
     "solutionSql": "SELECT name, LENGTH(name) as len FROM students;",
-    "explanation": "`LENGTH(name)` computes string character counts across SQLite, PostgreSQL, and Oracle (while SQL Server uses `LEN()`). Calling it alongside `name` displays both the original label and its length.\n\n**Example 1: Student names with length:**\n\n```sql\nSELECT name, LENGTH(name) as len FROM students;\n```\n\n**Example 2: Course titles shorter than 10 characters:**\n\n```sql\nSELECT title, LENGTH(title) AS len FROM courses WHERE LENGTH(title) < 10;\n```\n\n**Preview (`LENGTH(name)`):**\n\n| name | len |\n| --- | --- |\n| Alice | 5 |\n| Bob | 3 |\n| Charlie | 7 |\n| Diana | 5 |\n| Eve | 3 |",
+    "explanation": {
+      "summary": "`LENGTH(name)` computes string character counts across SQLite, PostgreSQL, and Oracle (while SQL Server uses `LEN()`). Calling it alongside `name` displays both the original label and its length.",
+      "intuition": "`LENGTH(col)` returns character count per text entry.",
+      "approach": "Enter `LENGTH` (or `LEN`).",
+      "steps": [
+        "Inspect blank `___(name) AS len`.",
+        "Substitute `LENGTH` cleanly."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT name, LENGTH(name) as len FROM students;",
+          "output": "name    | len\n--------+----\nAlice   | 5  \nBob     | 3  \nCharlie | 7  \nDiana   | 5  \nEve     | 3  ",
+          "explanation": "`LENGTH(name)` computes string character counts across SQLite, PostgreSQL, and Oracle (while SQL Server uses `LEN()`). Calling it alongside `name` displays both the original label and its length."
+        },
+        {
+          "title": "Example 2 — Completed query evaluation",
+          "input": "SELECT name, LENGTH(name) AS len FROM students;",
+          "output": "name    | len\n--------+----\nAlice   | 5\nBob     | 3\nCharlie | 7\nDiana   | 5\nEve     | 3",
+          "explanation": "Using `LENGTH` yields exact character counts paired with each student's name."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Writing `SIZE` or `STRLEN`, which are not SQL functions."
+      ],
+      "keyConcepts": [
+        "UPPER / LOWER",
+        "LENGTH",
+        "SUBSTR",
+        "CONCAT"
+      ]
+    },
     "tags": [
       "string",
       "fill-blank"
@@ -225,14 +622,82 @@
     "type": "query",
     "difficulty": "hard",
     "title": "Concatenate Full Name",
-    "description": "Write a query to combine student name with their grade, formatted as 'Name (Grade)'.",
+    "description": {
+      "summary": "Write a query formatting each student's **`name`** and **`grade`** into a single string `'Name (Grade)'` (e.g., **`'Alice (Freshman)'`**).",
+      "context": "Display-label generation merges multiple attributes with punctuation literals (`' ('` and `')'`) directly in SQL projection.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Single formatted string column across **`5`** students (`'Alice (Freshman)'`, `'Bob (Sophomore)'`, `'Charlie (Freshman)'`, `'Diana (Senior)'`, `'Eve (Sophomore)'`).",
+      "requirements": [
+        "Combine **`name`**, literal `' ('`, **`grade`**, and literal `')'` using **`CONCAT(...)`** or ANSI concatenation operator **`||`**.",
+        "Preserve exact spacing and parentheses: single space before `'('`, no extra trailing space."
+      ],
+      "constraints": [
+        "**Exact spacing & punctuation:** Missing the space between `name` and `'('` produces `'Alice(Freshman)'` and fails value matching!"
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "student_info      \n------------------\nAlice (Freshman)  \nBob (Sophomore)   \nCharlie (Freshman)\nDiana (Senior)    \nEve (Sophomore)   ",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — CONCAT() vs || operator equivalence",
+          "input": "Option 1: SELECT CONCAT(name, ' (', grade, ')') AS student_info FROM students;\nOption 2: SELECT name || ' (' || grade || ')' AS student_info FROM students;",
+          "output": "student_info\n-----------------\nAlice (Freshman)\nBob (Sophomore)\nCharlie (Freshman)\nDiana (Senior)\nEve (Sophomore)",
+          "explanation": "Notice the leading space inside `' ('` separating `Alice` from `(Freshman)` cleanly."
+        }
+      ],
+      "notes": [
+        "Bonus dialect difference: in SQLite/PostgreSQL `'Alice' || NULL` collapses the whole string to `NULL`, whereas `CONCAT('Alice', NULL)` treats `NULL` as empty text `''`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use CONCAT() or || operator",
       "Include parentheses in output"
     ],
     "solutionSql": "SELECT CONCAT(name, ' (', grade, ')') as student_info FROM students;",
-    "explanation": "`CONCAT(a, b, ...)` joins string literals and column values sequentially and safely treats `NULL` arguments as empty strings in PostgreSQL/SQLite/SQL Server, whereas `||` propagates `NULL` if any operand is `NULL`.\n\n**Example 1: Format Name (Grade) using CONCAT:**\n\n```sql\nSELECT CONCAT(name, ' (', grade, ')') as student_info FROM students;\n```\n\n**Example 2: Equivalent formatting using || in SQLite/PostgreSQL:**\n\n```sql\nSELECT name || ' (' || grade || ')' AS student_info FROM students;\n```\n\n**Preview (`CONCAT(name, ' (', grade, ')')`):**\n\n| student_info |\n| --- |\n| Alice (Freshman) |\n| Bob (Sophomore) |\n| Charlie (Freshman) |\n| Diana (Senior) |\n| Eve (Sophomore) |",
+    "explanation": {
+      "summary": "`CONCAT(a, b, ...)` joins string literals and column values sequentially and safely treats `NULL` arguments as empty strings in PostgreSQL/SQLite/SQL Server, whereas `||` propagates `NULL` if any operand is `NULL`.",
+      "intuition": "Interleave columns and static separators (`' ('`, `')'`) inside `CONCAT(...)` or `||`.",
+      "approach": "Execute `SELECT CONCAT(name, ' (', grade, ')') AS student_info FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Reads `name` and `grade` across all `5` students.",
+        "**`CONCAT(name, ' (', grade, ')')`**: Outputs `'Alice (Freshman)'`..`'Eve (Sophomore)'`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT CONCAT(name, ' (', grade, ')') as student_info FROM students;",
+          "output": "student_info      \n------------------\nAlice (Freshman)  \nBob (Sophomore)   \nCharlie (Freshman)\nDiana (Senior)    \nEve (Sophomore)   ",
+          "explanation": "`CONCAT(a, b, ...)` joins string literals and column values sequentially and safely treats `NULL` arguments as empty strings in PostgreSQL/SQLite/SQL Server, whereas `||` propagates `NULL` if any operand is `NULL`."
+        },
+        {
+          "title": "Example 2 — CONCAT() vs || operator equivalence",
+          "input": "Option 1: SELECT CONCAT(name, ' (', grade, ')') AS student_info FROM students;\nOption 2: SELECT name || ' (' || grade || ')' AS student_info FROM students;",
+          "output": "student_info\n-----------------\nAlice (Freshman)\nBob (Sophomore)\nCharlie (Freshman)\nDiana (Senior)\nEve (Sophomore)",
+          "explanation": "Notice the leading space inside `' ('` separating `Alice` from `(Freshman)` cleanly."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Forgetting the space inside `' ('` (returning `'Alice(Freshman)'`).",
+        "Forgetting closing `')'` parenthesis."
+      ],
+      "keyConcepts": [
+        "UPPER / LOWER",
+        "LENGTH",
+        "SUBSTR",
+        "CONCAT"
+      ]
+    },
     "tags": [
       "string",
       "concat"
@@ -258,14 +723,77 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict String Result",
-    "description": "What will this query return? SELECT LENGTH('LogixZen');",
+    "description": {
+      "summary": "Predict the exact integer output returned by:\n\n```sql\nSELECT LENGTH('LogixZen');\n```",
+      "context": "Functions can operate directly on string constants without querying a table (`FROM`), evaluating character count cleanly at `SELECT` projection time.",
+      "inputFormat": "No database table required; evaluates a constant scalar SQL expression.",
+      "outputFormat": "Exact **`1`** row containing integer value **`8`** (`LENGTH('LogixZen')`).",
+      "requirements": [
+        "Count every character inside literal `'LogixZen'` (`L-o-g-i-x-Z-e-n`).",
+        "Ignore surrounding single quotes (string delimiters are not counted as characters!) and enter **`8`**."
+      ],
+      "constraints": [
+        "Exact result integer: **`8`** (`8` characters: `L`, `o`, `g`, `i`, `x`, `Z`, `e`, `n`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Constant scalar evaluation",
+          "input": "Query:\n",
+          "output": "LENGTH('LogixZen')\n------------------\n8                 ",
+          "explanation": "Tracing `undefined` yields the exact **1** expected output row shown above."
+        },
+        {
+          "title": "Example 2 — Character-by-character index count",
+          "input": "1:L | 2:o | 3:g | 4:i | 5:x | 6:Z | 7:e | 8:n",
+          "output": "LENGTH('LogixZen')\n------------------\n8",
+          "explanation": "Only characters inside the quotes are measured (`8` characters total); quotes merely delimit the literal."
+        }
+      ],
+      "notes": [
+        "Unlike C strings, SQL string length does not add a hidden NUL terminator character, and spaces inside literals *would* count."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Count the characters",
       "L-o-g-i-x-Z-e-n"
     ],
-    "solutionSql": "",
-    "explanation": "Evaluating `LENGTH('LogixZen')` counts every character in `L-o-g-i-x-Z-e-n` (`1` through `8`), returning `8`. Scalar string functions can run without any `FROM` table when applied to literals.\n\n**Example 1: Measure literal string length:**\n\n```sql\nSELECT LENGTH('LogixZen') AS char_count;\n```\n\n**Example 2: Compare lengths across multiple literals:**\n\n```sql\nSELECT LENGTH('SQL') AS sql_len, LENGTH('LogixZen') AS app_len;\n```\n\n**Preview (`SELECT LENGTH('LogixZen')`):**\n\n| char_count |\n| --- |\n| 8 |",
+    "explanation": {
+      "summary": "Evaluating `LENGTH('LogixZen')` counts every character in `L-o-g-i-x-Z-e-n` (`1` through `8`), returning `8`. Scalar string functions can run without any `FROM` table when applied to literals.",
+      "intuition": "`LENGTH('LogixZen')` counts all `8` alphabetic characters between quotes.",
+      "approach": "Count `L(1) o(2) g(3) i(4) x(5) Z(6) e(7) n(8)` -> `8`.",
+      "steps": [
+        "Strip literal single-quote delimiters -> `LogixZen`.",
+        "Count `8` letters -> outputs `1` row containing `8`."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "Query:\n",
+          "output": "LENGTH('LogixZen')\n------------------\n8                 ",
+          "explanation": "Evaluating `LENGTH('LogixZen')` counts every character in `L-o-g-i-x-Z-e-n` (`1` through `8`), returning `8`. Scalar string functions can run without any `FROM` table when applied to literals."
+        },
+        {
+          "title": "Example 2 — Character-by-character index count",
+          "input": "1:L | 2:o | 3:g | 4:i | 5:x | 6:Z | 7:e | 8:n",
+          "output": "LENGTH('LogixZen')\n------------------\n8",
+          "explanation": "Only characters inside the quotes are measured (`8` characters total); quotes merely delimit the literal."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) constant scalar expression",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Accidentally counting the surrounding single quotes (`10` instead of `8`) or miscounting at `7`."
+      ],
+      "keyConcepts": [
+        "UPPER / LOWER",
+        "LENGTH",
+        "SUBSTR",
+        "CONCAT"
+      ]
+    },
     "tags": [
       "string",
       "length"

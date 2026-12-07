@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { findDatasetByReference } from "@/lib/dataset-from-sql";
-import { compareSqlResults } from "@/lib/packs/compare";
+import { compareSqlResults } from "@logixzen/shared/sql-engine";
 import type { Question, TestCase } from "@/lib/packs/types";
 import { resolveAdaptedSetupSql, resolveQuestionSql } from "@/shared/dialect-sql";
 import type { SqlResult } from "@/shared/desktop-api";
@@ -173,7 +173,7 @@ async function gradeQuestion(
           "answer",
           "Correct option",
           passed,
-          passed ? undefined : "Selected option is wrong.",
+          passed ? undefined : "The selected option is incorrect.",
         ),
       ],
       pointsEarned: passed ? question.points : 0,
@@ -219,7 +219,7 @@ async function gradeQuestion(
         `blank-${position}`,
         `Blank ${index + 1}`,
         passed,
-        passed ? undefined : `Blank ${index + 1} is wrong.`,
+        passed ? undefined : `Blank ${index + 1} does not match an accepted answer.`,
       );
     });
     const passed = cases.every((testCase) => testCase.passed);

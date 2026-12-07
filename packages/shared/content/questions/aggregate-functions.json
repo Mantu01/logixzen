@@ -5,14 +5,81 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Count All Students",
-    "description": "Write a query to count the total number of students.",
+    "description": {
+      "summary": "Write a SQL aggregate query returning the **total number of students** in the **`students`** table.",
+      "context": "Row counting (`COUNT(*)`) folds an entire table or filtered slice into one integer metric for capacity checks and summary dashboards.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** row containing **`COUNT(*)`** equal to **`5`**.",
+      "requirements": [
+        "Use **`COUNT(*)`** in the `SELECT` projection.",
+        "Read from **`students`** without filtering out rows."
+      ],
+      "constraints": [
+        "Count all `5` student rows including those with `NULL` values in `phone` or `email`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "COUNT(*)\n--------\n5       ",
+          "explanation": "Executing the reference query against the seeded students data produces **1** verified row."
+        },
+        {
+          "title": "Example 2 — Why COUNT(email) would undercount",
+          "input": "email values: alice@..., bob@..., charlie@..., NULL (Diana), NULL (Eve)",
+          "output": "COUNT(*) = 5  vs  COUNT(email) = 3",
+          "explanation": "`COUNT(*)` counts table rows unconditionally, whereas `COUNT(column)` drops `NULL` entries (`Diana`, `Eve`)."
+        }
+      ],
+      "notes": [
+        "Without `GROUP BY`, any query with `COUNT(*)` collapses all rows into `1` summary row (even returning `0` on empty tables)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use COUNT(*) function",
       "Counts all rows"
     ],
     "solutionSql": "SELECT COUNT(*) FROM students;",
-    "explanation": "`COUNT(*)` counts all rows produced by the `FROM` and `WHERE` stages. It counts rows regardless of `NULL`s in any column and returns `0` (not `NULL`) if zero rows match.\n\n**Example 1: Total row count of students:**\n\n```sql\nSELECT COUNT(*) FROM students;\n```\n\n**Example 2: Filtered row count with an alias:**\n\n```sql\nSELECT COUNT(*) AS freshman_count FROM students WHERE grade = 'Freshman';\n```\n\n**Preview (`COUNT(*)`):**\n\n| total_students |\n| --- |\n| 5 |",
+    "explanation": {
+      "summary": "`COUNT(*)` counts all rows produced by the `FROM` and `WHERE` stages. It counts rows regardless of `NULL`s in any column and returns `0` (not `NULL`) if zero rows match.",
+      "intuition": "`COUNT(*)` increments once per row flowing out of `FROM students`.",
+      "approach": "Execute `SELECT COUNT(*) FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Scans all `5` seeded rows.",
+        "**`COUNT(*)`**: Returns integer scalar `5`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT COUNT(*) FROM students;",
+          "output": "COUNT(*)\n--------\n5       ",
+          "explanation": "`COUNT(*)` counts all rows produced by the `FROM` and `WHERE` stages. It counts rows regardless of `NULL`s in any column and returns `0` (not `NULL`) if zero rows match."
+        },
+        {
+          "title": "Example 2 — Why COUNT(email) would undercount",
+          "input": "email values: alice@..., bob@..., charlie@..., NULL (Diana), NULL (Eve)",
+          "output": "COUNT(*) = 5  vs  COUNT(email) = 3",
+          "explanation": "`COUNT(*)` counts table rows unconditionally, whereas `COUNT(column)` drops `NULL` entries (`Diana`, `Eve`)."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Using `COUNT(phone)` or `COUNT(email)`, yielding `3` instead of `5`."
+      ],
+      "keyConcepts": [
+        "COUNT",
+        "SUM / AVG",
+        "MIN / MAX",
+        "Scalar Aggregation"
+      ]
+    },
     "tags": [
       "aggregate",
       "count"
@@ -38,14 +105,82 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Average Age",
-    "description": "Write a query to calculate the average age of all students.",
+    "description": {
+      "summary": "Write a SQL query to calculate the **average age (`AVG(age)`)** across all rows in **`students`**.",
+      "context": "`AVG(column)` computes the arithmetic mean over all non-null numeric entries (`sum / non_null_count`), returning a floating-point average even for integer columns.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** row containing **`AVG(age)`** = **`20.4`**.",
+      "requirements": [
+        "Use **`AVG(age)`** inside `SELECT`.",
+        "Query from **`students`**."
+      ],
+      "constraints": [
+        "Arithmetic verification: `(20 + 21 + 19 + 22 + 20) / 5.0 = 102 / 5.0 = 20.4`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "AVG(age)\n--------\n20.4    ",
+          "explanation": "Executing the reference query against the seeded students data produces **1** verified row."
+        },
+        {
+          "title": "Example 2 — Exact mean arithmetic across seeded students",
+          "input": "Ages: Alice (20), Bob (21), Charlie (19), Diana (22), Eve (20)",
+          "output": "AVG(age)\n--------\n20.4",
+          "explanation": "Total sum is `102` across `5` non-null ages, yielding `20.4` (no integer truncation)."
+        }
+      ],
+      "notes": [
+        "`AVG()` ignores `NULL` inputs in both numerator and denominator (`SUM / COUNT(col)`), rather than treating `NULL` as `0`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use AVG() function",
       "Apply to age column"
     ],
     "solutionSql": "SELECT AVG(age) FROM students;",
-    "explanation": "`AVG(column)` adds all non-`NULL` numeric values and divides by the count of non-`NULL` rows (`(20 + 21 + 19 + 22 + 20) / 5 = 20.4`). Wrap in `ROUND(AVG(...), 2)` for clean fixed-decimal reporting.\n\n**Example 1: Mean student age across all students:**\n\n```sql\nSELECT AVG(age) FROM students;\n```\n\n**Example 2: Average student age alongside youngest & oldest:**\n\n```sql\nSELECT MIN(age) AS min_age, ROUND(AVG(age), 2) AS avg_age, MAX(age) AS max_age FROM students;\n```\n\n**Preview (`MIN`, `AVG`, `MAX` of `age`):**\n\n| min_age | avg_age | max_age |\n| --- | --- | --- |\n| 19 | 20.4 | 22 |",
+    "explanation": {
+      "summary": "`AVG(column)` adds all non-`NULL` numeric values and divides by the count of non-`NULL` rows (`(20 + 21 + 19 + 22 + 20) / 5 = 20.4`). Wrap in `ROUND(AVG(...), 2)` for clean fixed-decimal reporting.",
+      "intuition": "`AVG(age)` divides the sum of student ages (`102`) by the number of non-null ages (`5`).",
+      "approach": "Execute `SELECT AVG(age) FROM students;`.",
+      "steps": [
+        "Sum `age` across all `5` students: `20 + 21 + 19 + 22 + 20 = 102`.",
+        "Divide by non-null count `5`: `20.4`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT AVG(age) FROM students;",
+          "output": "AVG(age)\n--------\n20.4    ",
+          "explanation": "`AVG(column)` adds all non-`NULL` numeric values and divides by the count of non-`NULL` rows (`(20 + 21 + 19 + 22 + 20) / 5 = 20.4`). Wrap in `ROUND(AVG(...), 2)` for clean fixed-decimal reporting."
+        },
+        {
+          "title": "Example 2 — Exact mean arithmetic across seeded students",
+          "input": "Ages: Alice (20), Bob (21), Charlie (19), Diana (22), Eve (20)",
+          "output": "AVG(age)\n--------\n20.4",
+          "explanation": "Total sum is `102` across `5` non-null ages, yielding `20.4` (no integer truncation)."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Writing `MEAN(age)` or `AVERAGE(age)` instead of SQL's `AVG(age)`.",
+        "Trying to divide `SUM(age) / COUNT(*)` manually with integer arithmetic (in SQLite/Postgres `int / int` truncates to `20`!)."
+      ],
+      "keyConcepts": [
+        "COUNT",
+        "SUM / AVG",
+        "MIN / MAX",
+        "Scalar Aggregation"
+      ]
+    },
     "tags": [
       "aggregate",
       "average"
@@ -71,14 +206,80 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Maximum Age",
-    "description": "Write a query to find the oldest student's age.",
+    "description": {
+      "summary": "Write a query using **`MAX(age)`** to find the **oldest student's numeric age** in **`students`**.",
+      "context": "Extremum aggregates (`MAX`, `MIN`) find upper and lower bounds in a single scan without sorting all rows.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** row containing **`MAX(age)`** = **`22`** (`Diana`'s age).",
+      "requirements": [
+        "Select **`MAX(age)`** from **`students`**."
+      ],
+      "constraints": [
+        "Return strictly the maximum age integer (`22`), **not** `ORDER BY age DESC LIMIT 1` returning extra columns (keep 1 scalar column)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "MAX(age)\n--------\n22      ",
+          "explanation": "Executing the reference query against the seeded students data produces **1** verified row."
+        },
+        {
+          "title": "Example 2 — MAX(age) vs ORDER BY age DESC LIMIT 1",
+          "input": "SELECT MAX(age) FROM students;",
+          "output": "MAX(age)\n--------\n22",
+          "explanation": "`MAX(age)` computes the scalar maximum directly (`22`), ignoring any `NULL` values if present."
+        }
+      ],
+      "notes": [
+        "`MAX()` also works on `TEXT` (lexicographically latest) and ISO `DATE` columns (`YYYY-MM-DD`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use MAX() function",
       "Get the highest age value"
     ],
     "solutionSql": "SELECT MAX(age) FROM students;",
-    "explanation": "`MAX(column)` returns the highest non-`NULL` value in a column. It works across numeric, date, and text columns (returning alphabetically last for text).\n\n**Example 1: Oldest student age:**\n\n```sql\nSELECT MAX(age) FROM students;\n```\n\n**Example 2: Combine with WHERE using scalar subquery to see who it is:**\n\n```sql\nSELECT name, age FROM students WHERE age = (SELECT MAX(age) FROM students);\n```\n\n**Preview (Oldest student matching `MAX(age)`):**\n\n| name | age |\n| --- | --- |\n| Diana | 22 |",
+    "explanation": {
+      "summary": "`MAX(column)` returns the highest non-`NULL` value in a column. It works across numeric, date, and text columns (returning alphabetically last for text).",
+      "intuition": "`MAX(age)` tracks the highest seen non-null integer across all `5` students.",
+      "approach": "Execute `SELECT MAX(age) FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Scans ages `{20, 21, 19, 22, 20}`.",
+        "**`MAX(age)`**: Returns `22` (`Diana`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT MAX(age) FROM students;",
+          "output": "MAX(age)\n--------\n22      ",
+          "explanation": "`MAX(column)` returns the highest non-`NULL` value in a column. It works across numeric, date, and text columns (returning alphabetically last for text)."
+        },
+        {
+          "title": "Example 2 — MAX(age) vs ORDER BY age DESC LIMIT 1",
+          "input": "SELECT MAX(age) FROM students;",
+          "output": "MAX(age)\n--------\n22",
+          "explanation": "`MAX(age)` computes the scalar maximum directly (`22`), ignoring any `NULL` values if present."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Projecting `name, MAX(age)` without understanding grouping—which fails strict SQL validation."
+      ],
+      "keyConcepts": [
+        "COUNT",
+        "SUM / AVG",
+        "MIN / MAX",
+        "Scalar Aggregation"
+      ]
+    },
     "tags": [
       "aggregate",
       "max"
@@ -104,14 +305,80 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Minimum Age",
-    "description": "Write a query to find the youngest student's age.",
+    "description": {
+      "summary": "Write a query using **`MIN(age)`** to find the **youngest student's numeric age** in **`students`**.",
+      "context": "Companion to `MAX()`, `MIN(column)` locates the smallest non-null value in an expression column.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** row containing **`MIN(age)`** = **`19`** (`Charlie`'s age).",
+      "requirements": [
+        "Select **`MIN(age)`** from **`students`**."
+      ],
+      "constraints": [
+        "Return the single integer minimum (`19`), disregarding `NULL` if column were nullable."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "MIN(age)\n--------\n19      ",
+          "explanation": "Executing the reference query against the seeded students data produces **1** verified row."
+        },
+        {
+          "title": "Example 2 — Inspecting all 5 ages for minimum",
+          "input": "Ages: 20 (Alice), 21 (Bob), 19 (Charlie), 22 (Diana), 20 (Eve)",
+          "output": "MIN(age)\n--------\n19",
+          "explanation": "Minimum over `{20, 21, 19, 22, 20}` is `19`."
+        }
+      ],
+      "notes": [
+        "If an input table is completely empty (`0` rows), `MIN()` returns `NULL` rather than throwing an error."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use MIN() function",
       "Get the lowest age value"
     ],
     "solutionSql": "SELECT MIN(age) FROM students;",
-    "explanation": "`MIN(column)` scans non-`NULL` values and returns the smallest one (`19`, belonging to `Charlie`). If all rows are `NULL`, `MIN()` returns `NULL`.\n\n**Example 1: Minimum student age:**\n\n```sql\nSELECT MIN(age) FROM students;\n```\n\n**Example 2: Find both min and max course credit values:**\n\n```sql\nSELECT MIN(credits) AS min_credits, MAX(credits) AS max_credits FROM courses;\n```\n\n**Preview (`MIN(age)` & `MAX(age)`):**\n\n| min_age | max_age |\n| --- | --- |\n| 19 | 22 |",
+    "explanation": {
+      "summary": "`MIN(column)` scans non-`NULL` values and returns the smallest one (`19`, belonging to `Charlie`). If all rows are `NULL`, `MIN()` returns `NULL`.",
+      "intuition": "`MIN(age)` evaluates the lowest numeric value (`19`) across `students`.",
+      "approach": "Execute `SELECT MIN(age) FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Evaluates `{20, 21, 19, 22, 20}`.",
+        "**`MIN(age)`**: Returns `19` (`Charlie`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT MIN(age) FROM students;",
+          "output": "MIN(age)\n--------\n19      ",
+          "explanation": "`MIN(column)` scans non-`NULL` values and returns the smallest one (`19`, belonging to `Charlie`). If all rows are `NULL`, `MIN()` returns `NULL`."
+        },
+        {
+          "title": "Example 2 — Inspecting all 5 ages for minimum",
+          "input": "Ages: 20 (Alice), 21 (Bob), 19 (Charlie), 22 (Diana), 20 (Eve)",
+          "output": "MIN(age)\n--------\n19",
+          "explanation": "Minimum over `{20, 21, 19, 22, 20}` is `19`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Selecting `name` alongside `MIN(age)` without a subquery or `GROUP BY`."
+      ],
+      "keyConcepts": [
+        "COUNT",
+        "SUM / AVG",
+        "MIN / MAX",
+        "Scalar Aggregation"
+      ]
+    },
     "tags": [
       "aggregate",
       "min"
@@ -137,14 +404,82 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Sum of Credits",
-    "description": "Write a query to calculate the total credit hours across all courses.",
+    "description": {
+      "summary": "Write a query to calculate the **total credit hours (`SUM(credits)`)** across all rows in **`courses`**.",
+      "context": "`SUM(column)` totals a numeric column across qualifying rows—here measuring cumulative credit capacity across the entire course catalog.",
+      "tables": [
+        "courses"
+      ],
+      "inputFormat": "Table **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)",
+      "outputFormat": "Exact **`1`** row containing **`SUM(credits)`** = **`18`**.",
+      "requirements": [
+        "Use **`SUM(credits)`** inside `SELECT`.",
+        "Read from the **`courses`** table (not `students` or `enrollments`)."
+      ],
+      "constraints": [
+        "Sum across all 5 courses: `Algebra (4) + English Literature (3) + Physics (4) + World History (3) + Calculus (4) = 18`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded courses evaluation",
+          "input": "courses (5 rows):\nid | title              | teacher_id | credits\n---+--------------------+------------+--------\n1  | Algebra            | 1          | 4      \n2  | English Literature | 2          | 3      \n3  | Physics            | 3          | 4      \n4  | World History      | 4          | 3      \n5  | Calculus           | 1          | 4      ",
+          "output": "SUM(credits)\n------------\n18          ",
+          "explanation": "Executing the reference query against the seeded courses data produces **1** verified row."
+        },
+        {
+          "title": "Example 2 — Adding all 5 seeded course credit values",
+          "input": "Algebra: 4 | English Literature: 3 | Physics: 4 | World History: 3 | Calculus: 4",
+          "output": "SUM(credits)\n------------\n18",
+          "explanation": "Adding `4 + 3 + 4 + 3 + 4` totals `18` credit hours."
+        }
+      ],
+      "notes": [
+        "Using `COUNT(credits)` counts how many courses exist (`5`), whereas `SUM(credits)` adds the credit numbers (`18`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use SUM() function",
       "Apply to credits column"
     ],
     "solutionSql": "SELECT SUM(credits) FROM courses;",
-    "explanation": "`SUM(column)` totals all non-`NULL` numeric entries across matching rows (`4 + 3 + 4 + 3 + 4 = 18`). Unlike `COUNT(*)`, `SUM()` returns `NULL` when the input set is empty — use `COALESCE(SUM(...), 0)` when a zero fallback is needed.\n\n**Example 1: Total credit hours across courses:**\n\n```sql\nSELECT SUM(credits) FROM courses;\n```\n\n**Example 2: Filtered sum of credits for teacher 1:**\n\n```sql\nSELECT teacher_id, SUM(credits) AS teacher_credits FROM courses WHERE teacher_id = 1 GROUP BY teacher_id;\n```\n\n**Preview (`SUM(credits)`):**\n\n| total_credits |\n| --- |\n| 18 |",
+    "explanation": {
+      "summary": "`SUM(column)` totals all non-`NULL` numeric entries across matching rows (`4 + 3 + 4 + 3 + 4 = 18`). Unlike `COUNT(*)`, `SUM()` returns `NULL` when the input set is empty — use `COALESCE(SUM(...), 0)` when a zero fallback is needed.",
+      "intuition": "`SUM(credits)` accumulates `credits` across all `5` courses.",
+      "approach": "Execute `SELECT SUM(credits) FROM courses;`.",
+      "steps": [
+        "**`FROM courses`**: Loads `{4, 3, 4, 3, 4}`.",
+        "**`SUM(credits)`**: Totals `18`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT SUM(credits) FROM courses;",
+          "output": "SUM(credits)\n------------\n18          ",
+          "explanation": "`SUM(column)` totals all non-`NULL` numeric entries across matching rows (`4 + 3 + 4 + 3 + 4 = 18`). Unlike `COUNT(*)`, `SUM()` returns `NULL` when the input set is empty — use `COALESCE(SUM(...), 0)` when a zero fallback is needed."
+        },
+        {
+          "title": "Example 2 — Adding all 5 seeded course credit values",
+          "input": "Algebra: 4 | English Literature: 3 | Physics: 4 | World History: 3 | Calculus: 4",
+          "output": "SUM(credits)\n------------\n18",
+          "explanation": "Adding `4 + 3 + 4 + 3 + 4` totals `18` credit hours."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Using `COUNT(credits)` (`5`) instead of `SUM(credits)` (`18`).",
+        "Using `TOTAL(credits)` (SQLite-specific extension that returns float `18.0`, failing standard SQL portability)."
+      ],
+      "keyConcepts": [
+        "COUNT",
+        "SUM / AVG",
+        "MIN / MAX",
+        "Scalar Aggregation"
+      ]
+    },
     "tags": [
       "aggregate",
       "sum"
@@ -170,14 +505,76 @@
     "type": "mcq-single",
     "difficulty": "easy",
     "title": "Aggregate Functions",
-    "description": "Which function returns the total of a column's values?",
+    "description": {
+      "summary": "Choose which standard SQL aggregate function computes the **arithmetic sum** of a column's numeric values.",
+      "context": "Distinguishing `SUM()` from `COUNT()`, `AVG()`, and SQLite-specific `TOTAL()` ensures queries work reliably across all SQL databases.",
+      "inputFormat": "Options:\n- `a`: `SUM()`\n- `b`: `COUNT()`\n- `c`: `AVG()`\n- `d`: `TOTAL()`",
+      "outputFormat": "Single correct option ID (`a`).",
+      "requirements": [
+        "Select the ANSI SQL aggregate function that adds numeric values together (**`SUM()`**)."
+      ],
+      "constraints": [
+        "Avoid non-standard `TOTAL()` (`d`) which is only a SQLite quirk."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Evaluating all candidate choices",
+          "input": "a) SUM()\nb) COUNT()\nc) AVG()\nd) TOTAL()",
+          "output": "Correct choice: a) SUM()",
+          "explanation": "Option **`a`** (`SUM()`) satisfies the question requirement accurately while the remaining three options apply to other operations or invalid syntax."
+        },
+        {
+          "title": "Example — Aggregate comparison on credits {4, 3, 4, 3, 4}",
+          "input": "SUM(credits) vs COUNT(credits) vs AVG(credits)",
+          "output": "SUM = 18  |  COUNT = 5  |  AVG = 3.6",
+          "explanation": "`SUM()` adds values (`18`), `COUNT()` counts rows/non-null items (`5`), and `AVG()` divides sum by count (`3.6`)."
+        }
+      ],
+      "notes": [
+        "In ANSI SQL, `SUM()` returns `NULL` when zero non-null values exist (`COALESCE(SUM(x), 0)` converts empty sums to `0`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Think about addition",
       "It's one of the basic aggregate functions"
     ],
-    "solutionSql": "",
-    "explanation": "`SUM()` computes the arithmetic total of non-`NULL` values in a column. `COUNT()` counts rows/values, `AVG()` computes the mean, and `TOTAL()` is only a SQLite-specific extension (unlike standard SQL `SUM()`).\n\n**Example 1: Sum all course credits:**\n\n```sql\nSELECT SUM(credits) AS total_credits FROM courses;\n```\n\n**Example 2: Sum all student ages alongside student count:**\n\n```sql\nSELECT COUNT(*) AS n, SUM(age) AS sum_ages, AVG(age) AS mean_age FROM students;\n```\n\n**Preview (`COUNT`, `SUM`, `AVG` comparison):**\n\n| n | sum_ages | mean_age |\n| --- | --- | --- |\n| 5 | 102 | 20.4 |",
+    "explanation": {
+      "summary": "`SUM()` computes the arithmetic total of non-`NULL` values in a column. `COUNT()` counts rows/values, `AVG()` computes the mean, and `TOTAL()` is only a SQLite-specific extension (unlike standard SQL `SUM()`).",
+      "intuition": "`SUM()` corresponds directly to arithmetic summation across column values.",
+      "approach": "Pick Option `a` (`SUM()`).",
+      "steps": [
+        "Match `SUM()` -> arithmetic addition (`a`).",
+        "Eliminate `COUNT()` (row counting), `AVG()` (mean), and `TOTAL()` (non-standard)."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "a) SUM()\nb) COUNT()\nc) AVG()\nd) TOTAL()",
+          "output": "Correct choice: a) SUM()",
+          "explanation": "`SUM()` computes the arithmetic total of non-`NULL` values in a column. `COUNT()` counts rows/values, `AVG()` computes the mean, and `TOTAL()` is only a SQLite-specific extension (unlike standard SQL `SUM()`)."
+        },
+        {
+          "title": "Example — Aggregate comparison on credits {4, 3, 4, 3, 4}",
+          "input": "SUM(credits) vs COUNT(credits) vs AVG(credits)",
+          "output": "SUM = 18  |  COUNT = 5  |  AVG = 3.6",
+          "explanation": "`SUM()` adds values (`18`), `COUNT()` counts rows/non-null items (`5`), and `AVG()` divides sum by count (`3.6`)."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) concept check",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Confusing `COUNT()` (tallying rows) with `SUM()` (adding numeric column values), or guessing `TOTAL()`."
+      ],
+      "keyConcepts": [
+        "COUNT",
+        "SUM / AVG",
+        "MIN / MAX",
+        "Scalar Aggregation"
+      ]
+    },
     "tags": [
       "aggregate",
       "theory"
@@ -228,14 +625,82 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Multiple Aggregates",
-    "description": "Write a query to get the count and average age of students.",
+    "description": {
+      "summary": "Write a single SQL query returning both the **total student count** aliased as **`count`** and **average age** aliased as **`avg_age`** from **`students`**.",
+      "context": "Combining multiple aggregates side-by-side computes multi-metric executive KPIs in a single table pass, requiring explicit aliases so output columns stay predictable.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** row with columns **`count`** (`5`) and **`avg_age`** (`20.4`).",
+      "requirements": [
+        "Select **`COUNT(*) AS count`** and **`AVG(age) AS avg_age`** separated by a comma.",
+        "Read from **`students`**."
+      ],
+      "constraints": [
+        "**Aliases strictly verified (`columnNamesMatter: true`):** Exact column names **`count`** and **`avg_age`** are required."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count | avg_age\n------+--------\n5     | 20.4   ",
+          "explanation": "Executing the reference query against the seeded students data produces **1** verified row."
+        },
+        {
+          "title": "Example 2 — Live metric calculation across 5 students",
+          "input": "Students: 5 rows, ages {20, 21, 19, 22, 20} -> sum = 102",
+          "output": "count | avg_age\n------+--------\n5     | 20.4",
+          "explanation": "Computes `COUNT(*) = 5` and `AVG(age) = 102 / 5.0 = 20.4` under exact column names `count` and `avg_age`."
+        }
+      ],
+      "notes": [
+        "Avoid referencing alias `count` inside another expression in the same `SELECT` list (SQL evaluates all `SELECT` items logically in parallel)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Combine COUNT and AVG",
       "Separate with comma"
     ],
     "solutionSql": "SELECT COUNT(*) as count, AVG(age) as avg_age FROM students;",
-    "explanation": "A single `SELECT` without `GROUP BY` can compute multiple aggregates in one pass over the table. Aliases (`AS count`, `AS avg_age`) give clean, readable column headers in UI tables and downstream code.\n\n**Example 1: Multiple aggregates in one query:**\n\n```sql\nSELECT COUNT(*) as count, AVG(age) as avg_age FROM students;\n```\n\n**Example 2: Same query with rounded average and phone count:**\n\n```sql\nSELECT COUNT(*) AS count, ROUND(AVG(age), 2) AS avg_age, COUNT(phone) AS phones FROM students;\n```\n\n**Preview (`COUNT(*)` and `AVG(age)`):**\n\n| count | avg_age |\n| --- | --- |\n| 5 | 20.4 |",
+    "explanation": {
+      "summary": "A single `SELECT` without `GROUP BY` can compute multiple aggregates in one pass over the table. Aliases (`AS count`, `AS avg_age`) give clean, readable column headers in UI tables and downstream code.",
+      "intuition": "Multiple comma-separated aggregates summarize the same dataset in one single-row scan.",
+      "approach": "Execute `SELECT COUNT(*) AS count, AVG(age) AS avg_age FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Reads all `5` students once.",
+        "**`COUNT(*) AS count`**: Evaluates to `5`.",
+        "**`AVG(age) AS avg_age`**: Evaluates to `20.4`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT COUNT(*) as count, AVG(age) as avg_age FROM students;",
+          "output": "count | avg_age\n------+--------\n5     | 20.4   ",
+          "explanation": "A single `SELECT` without `GROUP BY` can compute multiple aggregates in one pass over the table. Aliases (`AS count`, `AS avg_age`) give clean, readable column headers in UI tables and downstream code."
+        },
+        {
+          "title": "Example 2 — Live metric calculation across 5 students",
+          "input": "Students: 5 rows, ages {20, 21, 19, 22, 20} -> sum = 102",
+          "output": "count | avg_age\n------+--------\n5     | 20.4",
+          "explanation": "Computes `COUNT(*) = 5` and `AVG(age) = 102 / 5.0 = 20.4` under exact column names `count` and `avg_age`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Omitting `AS count` or `AS avg_age`, leaving default expression headers (`COUNT(*)`, `AVG(age)`) which fail strict column checking."
+      ],
+      "keyConcepts": [
+        "COUNT",
+        "SUM / AVG",
+        "MIN / MAX",
+        "Scalar Aggregation"
+      ]
+    },
     "tags": [
       "aggregate",
       "multiple"
@@ -261,14 +726,80 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict Aggregate Result",
-    "description": "What will this query return? SELECT COUNT(*) AS count FROM courses;",
+    "description": {
+      "summary": "Predict the exact output returned by:\n\n```sql\nSELECT COUNT(*) AS count FROM courses;\n```",
+      "context": "Always verify the *target table* carefully (`courses`, not `students` or `enrollments`) before calculating expected aggregate output.",
+      "tables": [
+        "courses"
+      ],
+      "inputFormat": "Table **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)",
+      "outputFormat": "Exact **`1`** row containing column **`count`** = **`5`**.",
+      "requirements": [
+        "Count the seeded rows in **`courses`** (`Algebra`, `English Literature`, `Physics`, `World History`, `Calculus`).",
+        "Enter **`5`** under column **`count`**."
+      ],
+      "constraints": [
+        "Exact column header **`count`** and integer value **`5`** (`courses` has `5` rows; `enrollments` has `10`; `teachers` has `4`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded courses evaluation",
+          "input": "Query:\n\n\nSeed rows (courses):\nid | title              | teacher_id | credits\n---+--------------------+------------+--------\n1  | Algebra            | 1          | 4      \n2  | English Literature | 2          | 3      \n3  | Physics            | 3          | 4      \n4  | World History      | 4          | 3      \n5  | Calculus           | 1          | 4      ",
+          "output": "count\n-----\n5    ",
+          "explanation": "Tracing `undefined` yields the exact **1** expected output row shown above."
+        },
+        {
+          "title": "Example 2 — All 5 seeded rows in courses",
+          "input": "1: Algebra | 2: English Literature | 3: Physics | 4: World History | 5: Calculus",
+          "output": "count\n-----\n5",
+          "explanation": "All `5` rows in `courses` are counted regardless of credit value or teacher assignment."
+        }
+      ],
+      "notes": [
+        "Remember: `teachers` = `4` rows, `students` = `5` rows, `courses` = `5` rows, `enrollments` = `10` rows."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "How many courses are there?",
       "COUNT(*) counts all rows"
     ],
-    "solutionSql": "",
-    "explanation": "`COUNT(*)` over an unfiltered table counts every row in `courses`. Since there are 5 course records (`Algebra`, `English Literature`, `Physics`, `World History`, `Calculus`), the query outputs a single row with `5`.\n\n**Example 1: Count all courses:**\n\n```sql\nSELECT COUNT(*) AS count FROM courses;\n```\n\n**Example 2: Count courses per credit value:**\n\n```sql\nSELECT credits, COUNT(*) AS course_count FROM courses GROUP BY credits;\n```\n\n**Preview (`SELECT COUNT(*) AS count FROM courses`):**\n\n| count |\n| --- |\n| 5 |",
+    "explanation": {
+      "summary": "`COUNT(*)` over an unfiltered table counts every row in `courses`. Since there are 5 course records (`Algebra`, `English Literature`, `Physics`, `World History`, `Calculus`), the query outputs a single row with `5`.",
+      "intuition": "`COUNT(*)` on `courses` returns the total number of offered courses (`5`).",
+      "approach": "Count `courses` records (`1..5`) -> return `count: 5`.",
+      "steps": [
+        "**`FROM courses`**: Identifies `5` rows (`id 1..5`).",
+        "**`SELECT COUNT(*) AS count`**: Outputs `1` row with `count = 5`."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "Query:\n\n\nSeed rows (courses):\nid | title              | teacher_id | credits\n---+--------------------+------------+--------\n1  | Algebra            | 1          | 4      \n2  | English Literature | 2          | 3      \n3  | Physics            | 3          | 4      \n4  | World History      | 4          | 3      \n5  | Calculus           | 1          | 4      ",
+          "output": "count\n-----\n5    ",
+          "explanation": "`COUNT(*)` over an unfiltered table counts every row in `courses`. Since there are 5 course records (`Algebra`, `English Literature`, `Physics`, `World History`, `Calculus`), the query outputs a single row with `5`."
+        },
+        {
+          "title": "Example 2 — All 5 seeded rows in courses",
+          "input": "1: Algebra | 2: English Literature | 3: Physics | 4: World History | 5: Calculus",
+          "output": "count\n-----\n5",
+          "explanation": "All `5` rows in `courses` are counted regardless of credit value or teacher assignment."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Counting `teachers` (`4`) or `enrollments` (`10`) by mistake instead of `courses` (`5`)."
+      ],
+      "keyConcepts": [
+        "COUNT",
+        "SUM / AVG",
+        "MIN / MAX",
+        "Scalar Aggregation"
+      ]
+    },
     "tags": [
       "aggregate",
       "count"

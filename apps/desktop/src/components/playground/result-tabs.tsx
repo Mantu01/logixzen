@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { SqlResult } from "@/shared/desktop-api";
 import { stripLeadingComments } from "@/shared/sql";
@@ -29,6 +29,20 @@ export function ResultTabs({
   index: number;
   onSelect: (index: number) => void;
 }): React.ReactElement {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    const activeTab = tabRefs.current[index];
+    if (activeTab) {
+      activeTab.scrollIntoView({
+        behavior: "auto",
+        block: "nearest",
+        inline: "nearest",
+      });
+    }
+  }, [index, results.length]);
+
   const errorIndices = useMemo(
     () =>
       results.reduce<number[]>((acc, item, idx) => {
@@ -44,12 +58,22 @@ export function ResultTabs({
     onSelect(nextAfter ?? errorIndices[0]!);
   };
 
+  const handleWheel = (event: React.WheelEvent<HTMLDivElement>): void => {
+    const el = scrollRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      el.scrollLeft += event.deltaY;
+    }
+  };
+
   return (
-    <div className="flex h-8 shrink-0 items-stretch border-b border-border bg-surface-alt">
+    <div className="flex h-8 w-full min-w-0 shrink-0 items-stretch border-b border-border bg-surface-alt">
       <div
+        ref={scrollRef}
         role="tablist"
         aria-label="Query results"
-        className="flex min-w-0 flex-1 items-stretch overflow-x-auto"
+        onWheel={handleWheel}
+        className="scrollbar-thin flex min-w-0 flex-1 items-stretch overflow-x-auto"
       >
         {results.map((result, i) => {
           const fullSql = queries[i] ?? `Statement ${i + 1}`;
@@ -65,6 +89,9 @@ export function ResultTabs({
             <Tooltip key={i}>
               <TooltipTrigger asChild>
                 <button
+                  ref={(node) => {
+                    tabRefs.current[i] = node;
+                  }}
                   type="button"
                   role="tab"
                   aria-selected={active}

@@ -49,7 +49,7 @@ interface QuickPrompt {
 
 const MODEL_CHANGED_EVENT = "logixzen:ai-model-changed";
 const SETTINGS_PATH = "/settings?tab=assistant";
-const CONTINUE_PROMPT =
+const CONTINUE_INSTRUCTION =
   "Continue cleanly from the exact point where your previous response paused without repeating already written sections.";
 
 function createId(prefix: string): string {
@@ -291,9 +291,7 @@ function ProcessAccordion({
 
   const hasError = steps.some((s) => s.status === "error");
   const isRunning = streaming || steps.some((s) => s.status === "running");
-  const label = streaming
-    ? `Thinking · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`
-    : `Thinking · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
+  const label = `Thinking · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
 
   return (
     <div className="ai-process">
@@ -561,16 +559,17 @@ export function AiDrawer({
     persistThreads(threads, activeThread.id, next);
   };
 
-  const runTurn = async (
-    promptText: string,
-    options?: { resumeIndex?: number },
-  ): Promise<void> => {
+  const runTurn = async (promptText: string): Promise<void> => {
     const prompt = promptText.trim();
     if (prompt.length === 0 || running || !ready) return;
 
-    const resumeIdx = options?.resumeIndex;
-    const isResume = resumeIdx !== undefined;
-    const baseItem = isResume ? activeThread.items[resumeIdx] : undefined;
+    const latestItem = activeThread.items[activeThread.items.length - 1];
+    const isFollowUpContinue =
+      latestItem?.role === "assistant" &&
+      latestItem.aborted === true &&
+      /^continue[.!?]*$/i.test(prompt);
+    const agentPrompt = isFollowUpContinue ? CONTINUE_INSTRUCTION : prompt;
+    const historySnapshot = activeThread.history;
 
     cancelledRef.current = false;
     const streamId = createId("stream");
@@ -583,31 +582,28 @@ export function AiDrawer({
     setLiveText("");
     setLiveSteps([]);
     setLiveProcessOpen(true);
-    if (!isResume) {
-      setInput("");
-      const userItem: ThreadItem = {
-        id: createId("u"),
-        role: "user",
-        text: prompt,
-        tools: [],
-      };
-      updateCurrentThread((cur) => ({
-        ...cur,
-        title: cur.items.length === 0 ? prompt.slice(0, 48) : cur.title,
-        updatedAt: Date.now(),
-        items: [...cur.items, userItem],
-      }));
-    }
+    setInput("");
+
+    const userItem: ThreadItem = {
+      id: createId("u"),
+      role: "user",
+      text: prompt,
+      tools: [],
+    };
+    updateCurrentThread((cur) => ({
+      ...cur,
+      title: cur.items.length === 0 ? prompt.slice(0, 48) : cur.title,
+      updatedAt: Date.now(),
+      items: [...cur.items, userItem],
+    }));
 
     let latestSteps: AiProcessStep[] = [];
     const collectedTools: AgentToolStep[] = [];
-    const baseTools = baseItem?.tools ?? [];
-    const baseSteps = baseItem ? legacyStepsFromItem(baseItem) : [];
 
     try {
       const outcome = await runAgentSession({
-        userText: prompt,
-        history: activeThread.history,
+        userText: agentPrompt,
+        history: historySnapshot,
         context,
         modelId: activeModel.id,
         streamId,
@@ -626,44 +622,28 @@ export function AiDrawer({
         isCancelled: () => cancelledRef.current,
       });
 
-      const mergedText = isResume
-        ? [baseItem?.text, outcome.text || liveTextRef.current]
-            .filter(Boolean)
-            .join(baseItem?.text && (outcome.text || liveTextRef.current) ? "\n" : "")
-        : outcome.text || liveTextRef.current;
-      const mergedThinking = isResume
-        ? [baseItem?.thinking, outcome.thinking || liveThinkingRef.current]
-            .filter(Boolean)
-            .join("\n\n")
-        : outcome.thinking || liveThinkingRef.current;
-      const mergedTools = isResume
-        ? [...baseTools, ...outcome.toolSteps]
-        : outcome.toolSteps;
+      const responseText = outcome.text || liveTextRef.current;
+      const responseThinking = outcome.thinking || liveThinkingRef.current;
       const finalSteps =
         outcome.processSteps.length > 0 ? outcome.processSteps : latestSteps;
-      const mergedSteps = isResume ? [...baseSteps, ...finalSteps] : finalSteps;
       const wasAborted = outcome.status === "aborted";
 
-      if (mergedText || mergedThinking || mergedSteps.length > 0 || !wasAborted) {
-        const assistantItem: ThreadItem = {
-          id: baseItem?.id ?? createId("a"),
-          role: "assistant",
-          text: mergedText || (wasAborted ? "(Paused before output)" : "(Empty response)"),
-          ...(mergedThinking ? { thinking: mergedThinking } : {}),
-          tools: mergedTools,
-          ...(mergedSteps.length > 0 ? { steps: mergedSteps } : {}),
-          ...(wasAborted ? { aborted: true } : {}),
-        };
+      const assistantItem: ThreadItem = {
+        id: createId("a"),
+        role: "assistant",
+        text: responseText || (wasAborted ? "Response paused before completion." : "(Empty response)"),
+        ...(responseThinking ? { thinking: responseThinking } : {}),
+        tools: outcome.toolSteps,
+        ...(finalSteps.length > 0 ? { steps: finalSteps } : {}),
+        ...(wasAborted ? { aborted: true } : {}),
+      };
 
-        updateCurrentThread((cur) => ({
-          ...cur,
-          updatedAt: Date.now(),
-          history: outcome.messages,
-          items: isResume
-            ? cur.items.map((it, idx) => (idx === resumeIdx ? assistantItem : it))
-            : [...cur.items, assistantItem],
-        }));
-      }
+      updateCurrentThread((cur) => ({
+        ...cur,
+        updatedAt: Date.now(),
+        history: outcome.messages,
+        items: [...cur.items, assistantItem],
+      }));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message !== "Cancelled") {
@@ -1004,7 +984,7 @@ export function AiDrawer({
           </div>
         ) : (
           <div className="ai-thread">
-            {activeThread.items.map((item, idx) => {
+            {activeThread.items.map((item) => {
               if (item.role === "user") {
                 return (
                   <div key={item.id} className="ai-message-user">
@@ -1025,25 +1005,7 @@ export function AiDrawer({
               return (
                 <article key={item.id} className="ai-message">
                   <div className="ai-message-head">
-                    <span className="ai-message-role">
-                      Assistant
-                      {item.aborted ? (
-                        <span className="ai-paused-badge">Paused</span>
-                      ) : null}
-                    </span>
-                    <div className="ai-message-meta">
-                      {item.aborted && !running ? (
-                        <button
-                          type="button"
-                          className="ai-text-btn is-primary"
-                          onClick={() =>
-                            void runTurn(CONTINUE_PROMPT, { resumeIndex: idx })
-                          }
-                        >
-                          Continue
-                        </button>
-                      ) : null}
-                    </div>
+                    <span className="ai-message-role">Assistant</span>
                   </div>
 
                   <ProcessAccordion
@@ -1195,9 +1157,7 @@ export function AiDrawer({
                 type="button"
                 size="xs"
                 variant="outline"
-                onClick={() =>
-                  void runTurn(CONTINUE_PROMPT, { resumeIndex: lastPausedIndex })
-                }
+                onClick={() => void runTurn("Continue")}
               >
                 Continue
               </Button>

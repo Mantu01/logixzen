@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import Module from "node:module";
@@ -38,9 +39,20 @@ const REPO_ROOT = path.resolve(
   path.dirname(new URL(import.meta.url).pathname.replace(/^\/([a-zA-Z]:)/, "$1")),
   "../../..",
 );
-const DIST_ELECTRON = path.join(REPO_ROOT, "apps/desktop/dist-electron");
-const { AddonManager } = req(path.join(DIST_ELECTRON, "electron/addons/manager.js"));
-const { closeAppDb } = req(path.join(DIST_ELECTRON, "electron/app-db.js"));
+const APP_ROOT = path.join(REPO_ROOT, "apps/desktop");
+const DIST_ELECTRON = path.join(APP_ROOT, "dist-electron");
+let addonsDist = DIST_ELECTRON;
+if (!fs.existsSync(path.join(DIST_ELECTRON, "electron/addons/manager.js"))) {
+  addonsDist = path.join(TEST_ROOT, "dist-electron");
+  const tscBin = req.resolve("typescript/bin/tsc", { paths: [APP_ROOT] });
+  execFileSync(
+    process.execPath,
+    [tscBin, "-p", "tsconfig.electron.json", "--outDir", addonsDist],
+    { cwd: APP_ROOT, stdio: "pipe" },
+  );
+}
+const { AddonManager } = req(path.join(addonsDist, "electron/addons/manager.js"));
+const { closeAppDb } = req(path.join(addonsDist, "electron/app-db.js"));
 const { ADDON_ID } = { ADDON_ID: "com.logixzen.ai-assistant" };
 
 test.after(() => {

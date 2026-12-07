@@ -274,7 +274,7 @@ export function EditorTabStrip({
             label="Copy File Name"
             onSelect={() => {
               setContextMenu(null);
-              void navigator.clipboard.writeText(contextFile.name);
+              void navigator.clipboard?.writeText(contextFile.name).catch(() => undefined);
             }}
           />
           <ContextMenuItem
@@ -283,7 +283,7 @@ export function EditorTabStrip({
             onSelect={() => {
               setContextMenu(null);
               if (contextFile.filePath) {
-                void navigator.clipboard.writeText(contextFile.filePath);
+                void navigator.clipboard?.writeText(contextFile.filePath).catch(() => undefined);
               }
             }}
           />

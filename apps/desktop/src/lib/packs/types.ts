@@ -2,7 +2,9 @@ import type {
   Dataset,
   ExplanationComplexity,
   ExplanationExample,
+  QuestionDescription,
   QuestionExplanation,
+  QuestionType,
   Topic,
 } from "@logixzen/shared/content";
 import type { EngineDialect } from "@/shared/engines";
@@ -11,7 +13,9 @@ export type {
   Dataset,
   ExplanationComplexity,
   ExplanationExample,
+  QuestionDescription,
   QuestionExplanation,
+  QuestionType,
   Topic,
 };
 
@@ -20,15 +24,6 @@ export type PackKind = "databases" | "questions" | "notes" | "bundle";
 export type DialectSqlMap = Partial<Record<EngineDialect, string>>;
 
 export type QuestionDifficulty = "easy" | "medium" | "hard";
-
-export type QuestionType =
-  | "query"
-  | "debug-query"
-  | "dml-check"
-  | "mcq-single"
-  | "mcq-multi"
-  | "fill-blank"
-  | "predict-output";
 
 export interface ValidationConfig {
   orderMatters: boolean;
@@ -59,7 +54,7 @@ export interface BaseQuestion {
   topicId: string;
   difficulty: QuestionDifficulty;
   title: string;
-  description: string;
+  description: QuestionDescription;
   datasetId: string;
   hints: string[];
   explanation: QuestionExplanation;

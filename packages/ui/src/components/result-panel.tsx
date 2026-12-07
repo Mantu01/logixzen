@@ -230,9 +230,9 @@ export function PlaygroundResultPanel({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
+    <div className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden bg-surface">
       {!hideHeader ? (
-        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-surface px-2.5">
+        <div className="scrollbar-thin flex h-8 w-full min-w-0 shrink-0 items-center gap-2 overflow-x-auto border-b border-border bg-surface px-2.5">
           {onToggleCollapse ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -394,11 +394,11 @@ export function PlaygroundResultPanel({
               setViewportHeight(el.clientHeight);
             }
           }}
-          className="min-h-0 flex-1 overflow-auto bg-editor"
+          className="scrollbar-thin min-h-0 min-w-0 w-full flex-1 overflow-auto bg-editor"
         >
           <Table
             noWrapper
-            className="min-w-full table-fixed border-separate border-spacing-0 bg-surface font-mono"
+            className="table-fixed border-separate border-spacing-0 bg-surface font-mono"
             style={{ width: totalTableWidth, fontSize }}
           >
             <colgroup>
@@ -409,7 +409,10 @@ export function PlaygroundResultPanel({
             </colgroup>
             <TableHeader className="sticky top-0 z-20 [&_tr]:border-0">
               <TableRow className="border-0 hover:bg-transparent">
-                <TableHead className="sticky left-0 z-30 h-8 border-r border-b border-border bg-surface-alt px-2 text-right font-mono text-[10px] font-semibold text-muted-dim">
+                <TableHead
+                  style={{ width: INDEX_COL_WIDTH, minWidth: INDEX_COL_WIDTH, maxWidth: INDEX_COL_WIDTH }}
+                  className="sticky left-0 z-30 h-8 border-r border-b border-border bg-surface-alt px-2 text-right font-mono text-[10px] font-semibold text-muted-dim"
+                >
                   #
                 </TableHead>
                 {columns.map((column) => (
@@ -451,7 +454,10 @@ export function PlaygroundResultPanel({
                       useVirtual ? { height: VIRTUAL_ROW_HEIGHT } : undefined
                     }
                   >
-                    <TableCell className="numeric sticky left-0 z-10 border-r border-b border-border bg-surface-alt/90 px-2 py-1 text-right text-[10px] text-muted-dim group-hover:bg-surface-hover">
+                    <TableCell
+                      style={{ width: INDEX_COL_WIDTH, minWidth: INDEX_COL_WIDTH, maxWidth: INDEX_COL_WIDTH }}
+                      className="numeric sticky left-0 z-10 border-r border-b border-border bg-surface-alt px-2 py-1 text-right text-[10px] text-muted-dim group-hover:bg-surface-hover"
+                    >
                       {rowNumber}
                     </TableCell>
                     {columns.map((column) => {

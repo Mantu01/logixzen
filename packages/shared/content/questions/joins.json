@@ -5,14 +5,87 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Simple INNER JOIN",
-    "description": "Write a query to get student names and their course titles using JOIN.",
+    "description": {
+      "summary": "Write a query joining **`students`**, **`enrollments`**, and **`courses`** to return each student's **`name`** and enrolled course **`title`**.",
+      "context": "Many-to-many relationships (many students take many courses) connect through a bridge table (`enrollments`) carrying both `student_id` and `course_id` foreign keys.",
+      "tables": [
+        "students",
+        "enrollments",
+        "courses"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)\n\nTable **`enrollments`** (`10` rows):\n- `id` (`INTEGER PK`), `student_id` (`INTEGER FK -> students.id`), `course_id` (`INTEGER FK -> courses.id`)\n- `grade` (`TEXT`: A, A-, B+, B), `semester` (`TEXT`: Fall 2023, Spring 2024)\n\nTable **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)",
+      "outputFormat": "Exact **`10`** enrollment rows with columns **`name`** and **`title`** (two rows per student).",
+      "requirements": [
+        "Join **`students s`** to **`enrollments e`** on **`s.id = e.student_id`**.",
+        "Chain a second join to **`courses c`** on **`e.course_id = c.id`**.",
+        "Project **`s.name`** and **`c.title`**."
+      ],
+      "constraints": [
+        "Both joins must specify matching foreign keys (`s.id = e.student_id` and `e.course_id = c.id`)—omitting `ON` causes a Cartesian product (`5 * 10 * 5 = 250` rows!).",
+        "`Alice` attends `Algebra` & `English Literature`; `Bob` `Algebra` & `Physics`; `Charlie` `English Literature` & `World History`; `Diana` `Algebra` & `Calculus`; `Eve` `Physics` & `World History`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students + enrollments + courses evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              \n\nenrollments (10 rows):\nid | student_id | course_id | grade | semester \n---+------------+-----------+-------+----------\n1  | 1          | 1         | A     | Fall 2023\n2  | 1          | 2         | B     | Fall 2023\n3  | 2          | 1         | A     | Fall 2023\n4  | 2          | 3         | B+    | Fall 2023\n5  | 3          | 2         | A-    | Fall 2023",
+          "output": "name    | title             \n--------+-------------------\nAlice   | Algebra           \nAlice   | English Literature\nBob     | Algebra           \nBob     | Physics           \nCharlie | English Literature\n... (10 total rows)",
+          "explanation": "Executing the reference query against the seeded students + enrollments + courses data produces **10** verified rows."
+        },
+        {
+          "title": "Example 2 — Junction table traversal for Alice and Bob",
+          "input": "enrollments rows 1..4: (student 1 -> course 1, 2), (student 2 -> course 1, 3)",
+          "output": "name  | title\n------+-------------------\nAlice | Algebra\nAlice | English Literature\nBob   | Algebra\nBob   | Physics\n... (10 rows total)",
+          "explanation": "Following `students -> enrollments -> courses` resolves numeric IDs `(1, 2, 3)` into readable names and course titles."
+        }
+      ],
+      "notes": [
+        "Remember `enrollments` itself has `grade` (letter grade `'A'`, `'B'`) just like `students.grade` (`'Freshman'`), so always qualify column names via table aliases (`s.name`, `c.title`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Join students and enrollments tables",
       "Then join with courses"
     ],
     "solutionSql": "SELECT s.name, c.title FROM students s JOIN enrollments e ON s.id = e.student_id JOIN courses c ON e.course_id = c.id;",
-    "explanation": "`INNER JOIN` (shorthand `JOIN`) combines matching rows across tables using an `ON` condition. Because `enrollments` links students (`student_id`) and courses (`course_id`), joining through `enrollments` pairs each student with each course they take.\n\n**Example 1: Student names paired with enrolled course titles:**\n\n```sql\nSELECT s.name, c.title FROM students s JOIN enrollments e ON s.id = e.student_id JOIN courses c ON e.course_id = c.id;\n```\n\n**Example 2: Include semester and grade from the junction table:**\n\n```sql\nSELECT s.name, c.title, e.grade, e.semester FROM students s JOIN enrollments e ON s.id = e.student_id JOIN courses c ON e.course_id = c.id ORDER BY s.name, c.title LIMIT 5;\n```\n\n**Preview (First 5 of 10 student-course pairs):**\n\n| name | title |\n| --- | --- |\n| Alice | Algebra |\n| Alice | English Literature |\n| Bob | Algebra |\n| Bob | Physics |\n| Charlie | English Literature |\n\n*Showing 5 of 10 rows.*",
+    "explanation": {
+      "summary": "`INNER JOIN` (shorthand `JOIN`) combines matching rows across tables using an `ON` condition. Because `enrollments` links students (`student_id`) and courses (`course_id`), joining through `enrollments` pairs each student with each course they take.",
+      "intuition": "Walk across the bridge table `enrollments` from `students` on `student_id` and then across to `courses` on `course_id`.",
+      "approach": "Chain two `INNER JOIN` clauses using short aliases `s`, `e`, and `c`.",
+      "steps": [
+        "**`FROM students s JOIN enrollments e ON s.id = e.student_id`**: Produces `10` student-enrollment pairs.",
+        "**`JOIN courses c ON e.course_id = c.id`**: Resolves each `course_id` to its `title`.",
+        "**`SELECT s.name, c.title`**: Emits `10` `(name, title)` pairs."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT s.name, c.title FROM students s JOIN enrollments e ON s.id = e.student_id JOIN courses c ON e.course_id = c.id;",
+          "output": "name    | title             \n--------+-------------------\nAlice   | Algebra           \nAlice   | English Literature\nBob     | Algebra           \nBob     | Physics           \nCharlie | English Literature\n... (10 total rows)",
+          "explanation": "`INNER JOIN` (shorthand `JOIN`) combines matching rows across tables using an `ON` condition. Because `enrollments` links students (`student_id`) and courses (`course_id`), joining through `enrollments` pairs each student with each course they take."
+        },
+        {
+          "title": "Example 2 — Junction table traversal for Alice and Bob",
+          "input": "enrollments rows 1..4: (student 1 -> course 1, 2), (student 2 -> course 1, 3)",
+          "output": "name  | title\n------+-------------------\nAlice | Algebra\nAlice | English Literature\nBob   | Algebra\nBob   | Physics\n... (10 rows total)",
+          "explanation": "Following `students -> enrollments -> courses` resolves numeric IDs `(1, 2, 3)` into readable names and course titles."
+        }
+      ],
+      "complexity": {
+        "time": "O(N + M) indexed/hash join across students, enrollments, courses",
+        "space": "O(min(N, M)) join hash table"
+      },
+      "commonMistakes": [
+        "Attempting to join `students` directly to `courses` on `s.id = c.id` (their numeric IDs have no foreign-key relationship!).",
+        "Forgetting `ON` join predicates and triggering a cross join explosion."
+      ],
+      "keyConcepts": [
+        "INNER JOIN",
+        "LEFT JOIN",
+        "Foreign Keys",
+        "Multi-Table Queries"
+      ]
+    },
     "tags": [
       "join",
       "inner"
@@ -38,14 +111,83 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Join with Filter",
-    "description": "Write a query to get teacher names and their course titles.",
+    "description": {
+      "summary": "Write a query joining **`teachers`** and **`courses`** to list each teacher's **`name`** paired with their taught course **`title`**.",
+      "context": "A one-to-many relationship (`1` teacher can teach `1+` courses via `courses.teacher_id`) connects child `courses` directly to parent `teachers` without needing a bridge table.",
+      "tables": [
+        "teachers",
+        "courses"
+      ],
+      "inputFormat": "Table **`teachers`** (`4` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Dr. Smith, Prof. Johnson, Dr. Williams, Prof. Brown)\n- `subject` (`TEXT`: Math, English, Science, History), `department` (`TEXT`: Science, Humanities)\n\nTable **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)",
+      "outputFormat": "Exact **`5`** course rows with columns **`name`** and **`title`** (`Dr. Smith` appears twice: `Algebra` and `Calculus`).",
+      "requirements": [
+        "Join **`teachers t`** with **`courses c`** on **`t.id = c.teacher_id`**.",
+        "Project **`t.name`** and **`c.title`**."
+      ],
+      "constraints": [
+        "Join strictly on **`t.id = c.teacher_id`** (never `t.id = c.id`, which would wrongly map Calculus id=5 to nonexistent teacher 5!)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded teachers + courses evaluation",
+          "input": "teachers (4 rows):\nid | name          | subject | department\n---+---------------+---------+-----------\n1  | Dr. Smith     | Math    | Science   \n2  | Prof. Johnson | English | Humanities\n3  | Dr. Williams  | Science | Science   \n4  | Prof. Brown   | History | Humanities\n\ncourses (5 rows):\nid | title              | teacher_id | credits\n---+--------------------+------------+--------\n1  | Algebra            | 1          | 4      \n2  | English Literature | 2          | 3      \n3  | Physics            | 3          | 4      \n4  | World History      | 4          | 3      \n5  | Calculus           | 1          | 4      ",
+          "output": "name          | title             \n--------------+-------------------\nDr. Smith     | Algebra           \nProf. Johnson | English Literature\nDr. Williams  | Physics           \nProf. Brown   | World History     \nDr. Smith     | Calculus          ",
+          "explanation": "Executing the reference query against the seeded teachers + courses data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — One-to-many multiplication for Dr. Smith (teacher_id = 1)",
+          "input": "courses with teacher_id=1: id=1 (Algebra), id=5 (Calculus)",
+          "output": "name         | title\n-------------+-------------------\nDr. Smith    | Algebra\nProf. Johnson| English Literature\nDr. Williams | Physics\nProf. Brown  | World History\nDr. Smith    | Calculus",
+          "explanation": "`Dr. Smith` matches `2` rows in `courses`, appearing twice cleanly alongside each taught course."
+        }
+      ],
+      "notes": [
+        "Because `courses` has 5 courses and every course references a valid `teacher_id`, an `INNER JOIN` emits all `5` courses."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Join teachers and courses tables",
       "Match on teacher_id"
     ],
     "solutionSql": "SELECT t.name, c.title FROM teachers t JOIN courses c ON t.id = c.teacher_id;",
-    "explanation": "A one-to-many relationship connects `teachers` (`id`, one) to `courses` (`teacher_id`, many). Joining on `t.id = c.teacher_id` repeats a teacher row once per course they teach (e.g. `Dr. Smith` appears twice for `Algebra` and `Calculus`).\n\n**Example 1: Teacher names and assigned courses:**\n\n```sql\nSELECT t.name, c.title FROM teachers t JOIN courses c ON t.id = c.teacher_id;\n```\n\n**Example 2: Include department and filter to 4-credit courses:**\n\n```sql\nSELECT t.name, t.department, c.title, c.credits FROM teachers t JOIN courses c ON t.id = c.teacher_id WHERE c.credits = 4;\n```\n\n**Preview (Teachers and their courses):**\n\n| name | title |\n| --- | --- |\n| Dr. Smith | Algebra |\n| Prof. Johnson | English Literature |\n| Dr. Williams | Physics |\n| Prof. Brown | World History |\n| Dr. Smith | Calculus |",
+    "explanation": {
+      "summary": "A one-to-many relationship connects `teachers` (`id`, one) to `courses` (`teacher_id`, many). Joining on `t.id = c.teacher_id` repeats a teacher row once per course they teach (e.g. `Dr. Smith` appears twice for `Algebra` and `Calculus`).",
+      "intuition": "One-to-many foreign key `courses.teacher_id -> teachers.id` links each course to its instructor.",
+      "approach": "Execute `SELECT t.name, c.title FROM teachers t JOIN courses c ON t.id = c.teacher_id;`.",
+      "steps": [
+        "**`FROM teachers t JOIN courses c ON t.id = c.teacher_id`**: Matches all `5` courses to teachers `1..4`.",
+        "**`SELECT t.name, c.title`**: Outputs the `5` `(instructor, course)` pairs."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT t.name, c.title FROM teachers t JOIN courses c ON t.id = c.teacher_id;",
+          "output": "name          | title             \n--------------+-------------------\nDr. Smith     | Algebra           \nProf. Johnson | English Literature\nDr. Williams  | Physics           \nProf. Brown   | World History     \nDr. Smith     | Calculus          ",
+          "explanation": "A one-to-many relationship connects `teachers` (`id`, one) to `courses` (`teacher_id`, many). Joining on `t.id = c.teacher_id` repeats a teacher row once per course they teach (e.g. `Dr. Smith` appears twice for `Algebra` and `Calculus`)."
+        },
+        {
+          "title": "Example 2 — One-to-many multiplication for Dr. Smith (teacher_id = 1)",
+          "input": "courses with teacher_id=1: id=1 (Algebra), id=5 (Calculus)",
+          "output": "name         | title\n-------------+-------------------\nDr. Smith    | Algebra\nProf. Johnson| English Literature\nDr. Williams | Physics\nProf. Brown  | World History\nDr. Smith    | Calculus",
+          "explanation": "`Dr. Smith` matches `2` rows in `courses`, appearing twice cleanly alongside each taught course."
+        }
+      ],
+      "complexity": {
+        "time": "O(N + M) indexed/hash join across teachers, courses",
+        "space": "O(min(N, M)) join hash table"
+      },
+      "commonMistakes": [
+        "Joining on `t.id = c.id` instead of foreign key `t.id = c.teacher_id`.",
+        "Writing `SELECT name, title` without clarifying which table if `courses` also had a `name`."
+      ],
+      "keyConcepts": [
+        "INNER JOIN",
+        "LEFT JOIN",
+        "Foreign Keys",
+        "Multi-Table Queries"
+      ]
+    },
     "tags": [
       "join",
       "teacher"
@@ -71,14 +213,76 @@
     "type": "mcq-single",
     "difficulty": "easy",
     "title": "JOIN Types",
-    "description": "Which JOIN returns only matching rows from both tables?",
+    "description": {
+      "summary": "Identify which SQL join type returns **strictly rows that have a match in both joined tables**.",
+      "context": "Join families determine how unmatched rows behave: inner joins keep only intersections, outer joins preserve left/right orphans with `NULL`, and cross joins pair everything.",
+      "inputFormat": "Options:\n- `a`: `INNER JOIN`\n- `b`: `LEFT JOIN`\n- `c`: `RIGHT JOIN`\n- `d`: `CROSS JOIN`",
+      "outputFormat": "Single correct option ID (`a`).",
+      "requirements": [
+        "Pick the join type keeping strictly intersection rows (**`INNER JOIN`**)."
+      ],
+      "constraints": [
+        "Single choice: pick Option `a`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Evaluating all candidate choices",
+          "input": "a) INNER JOIN\nb) LEFT JOIN\nc) RIGHT JOIN\nd) CROSS JOIN",
+          "output": "Correct choice: a) INNER JOIN",
+          "explanation": "Option **`a`** (`INNER JOIN`) satisfies the question requirement accurately while the remaining three options apply to other operations or invalid syntax."
+        },
+        {
+          "title": "Example — Join family behavior when left or right rows lack partners",
+          "input": "Left rows matched vs unmatched: Alice (matched), Hypothetical Frank (no enrollments)",
+          "output": "INNER JOIN -> drops Frank | LEFT JOIN -> keeps Frank with NULL right cols | CROSS JOIN -> Cartesian M*N",
+          "explanation": "Only `INNER JOIN` (often written simply as `JOIN`) discards rows missing partners in either table."
+        }
+      ],
+      "notes": [
+        "Writing bare `JOIN` in ANSI SQL is always shorthand for `INNER JOIN`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "It's the most common JOIN type",
       "Also called inner join"
     ],
-    "solutionSql": "",
-    "explanation": "`INNER JOIN` keeps only rows where the join predicate matches in both tables. By contrast, `LEFT JOIN` retains unmatched left rows, `RIGHT JOIN` retains unmatched right rows, and `CROSS JOIN` emits the full Cartesian product.\n\n**Example 1: INNER JOIN students with enrollments:**\n\n```sql\nSELECT s.name, e.course_id, e.grade FROM students s INNER JOIN enrollments e ON s.id = e.student_id LIMIT 5;\n```\n\n**Example 2: INNER JOIN courses with teachers:**\n\n```sql\nSELECT c.title, t.name AS teacher FROM courses c INNER JOIN teachers t ON c.teacher_id = t.id;\n```\n\n**Preview (`INNER JOIN` courses & teachers):**\n\n| title | teacher |\n| --- | --- |\n| Algebra | Dr. Smith |\n| English Literature | Prof. Johnson |\n| Physics | Dr. Williams |\n| World History | Prof. Brown |\n| Calculus | Dr. Smith |",
+    "explanation": {
+      "summary": "`INNER JOIN` keeps only rows where the join predicate matches in both tables. By contrast, `LEFT JOIN` retains unmatched left rows, `RIGHT JOIN` retains unmatched right rows, and `CROSS JOIN` emits the full Cartesian product.",
+      "intuition": "`INNER JOIN` computes relational intersection (`A ∩ B`) along the `ON` condition.",
+      "approach": "Select Option `a` (`INNER JOIN`).",
+      "steps": [
+        "Match intersection behavior to **`INNER JOIN`** (`a`).",
+        "Eliminate `LEFT`/`RIGHT` outer joins (keep unmatched rows) and `CROSS JOIN` (unconditional M x N product)."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "a) INNER JOIN\nb) LEFT JOIN\nc) RIGHT JOIN\nd) CROSS JOIN",
+          "output": "Correct choice: a) INNER JOIN",
+          "explanation": "`INNER JOIN` keeps only rows where the join predicate matches in both tables. By contrast, `LEFT JOIN` retains unmatched left rows, `RIGHT JOIN` retains unmatched right rows, and `CROSS JOIN` emits the full Cartesian product."
+        },
+        {
+          "title": "Example — Join family behavior when left or right rows lack partners",
+          "input": "Left rows matched vs unmatched: Alice (matched), Hypothetical Frank (no enrollments)",
+          "output": "INNER JOIN -> drops Frank | LEFT JOIN -> keeps Frank with NULL right cols | CROSS JOIN -> Cartesian M*N",
+          "explanation": "Only `INNER JOIN` (often written simply as `JOIN`) discards rows missing partners in either table."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) concept check",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Confusing `INNER JOIN` with `LEFT JOIN` (preserves all left rows) or `CROSS JOIN`."
+      ],
+      "keyConcepts": [
+        "INNER JOIN",
+        "LEFT JOIN",
+        "Foreign Keys",
+        "Multi-Table Queries"
+      ]
+    },
     "tags": [
       "join",
       "theory"
@@ -129,14 +333,87 @@
     "type": "query",
     "difficulty": "hard",
     "title": "Multiple JOINs",
-    "description": "Write a query to get student names, course titles, and teacher names.",
+    "description": {
+      "summary": "Write a 4-table query retrieving each student's **`name`**, enrolled course **`title`**, and that course instructor's **`name`** aliased as **`teacher_name`**.",
+      "context": "Real reporting dashboards frequently traverse entire normalized chains (`students -> enrollments -> courses -> teachers`) and alias colliding column names (`t.name AS teacher_name`) to prevent duplicate header confusion.",
+      "tables": [
+        "students",
+        "enrollments",
+        "courses",
+        "teachers"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)\n\nTable **`enrollments`** (`10` rows):\n- `id` (`INTEGER PK`), `student_id` (`INTEGER FK -> students.id`), `course_id` (`INTEGER FK -> courses.id`)\n- `grade` (`TEXT`: A, A-, B+, B), `semester` (`TEXT`: Fall 2023, Spring 2024)\n\nTable **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)\n\nTable **`teachers`** (`4` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Dr. Smith, Prof. Johnson, Dr. Williams, Prof. Brown)\n- `subject` (`TEXT`: Math, English, Science, History), `department` (`TEXT`: Science, Humanities)",
+      "outputFormat": "Exact **`10`** rows with columns **`name`**, **`title`**, **`teacher_name`**.",
+      "requirements": [
+        "Chain 3 joins across `students s`, `enrollments e` (`s.id = e.student_id`), `courses c` (`e.course_id = c.id`), and `teachers t` (`c.teacher_id = t.id`).",
+        "Project **`s.name`**, **`c.title`**, and **`t.name AS teacher_name`**."
+      ],
+      "constraints": [
+        "Qualify `s.name` vs `t.name` using aliases (`s.`, `t.`); both tables share column `name`!",
+        "Every one of the `10` enrollments traces cleanly to a course (`c`) and instructor (`t`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students + enrollments + courses + teachers evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              \n\nenrollments (10 rows):\nid | student_id | course_id | grade | semester \n---+------------+-----------+-------+----------\n1  | 1          | 1         | A     | Fall 2023\n2  | 1          | 2         | B     | Fall 2023\n3  | 2          | 1         | A     | Fall 2023\n4  | 2          | 3         | B+    | Fall 2023\n5  | 3          | 2         | A-    | Fall 2023",
+          "output": "name    | title              | teacher_name \n--------+--------------------+--------------\nAlice   | Algebra            | Dr. Smith    \nAlice   | English Literature | Prof. Johnson\nBob     | Algebra            | Dr. Smith    \nBob     | Physics            | Dr. Williams \nCharlie | English Literature | Prof. Johnson\n... (10 total rows)",
+          "explanation": "Executing the reference query against the seeded students + enrollments + courses + teachers data produces **10** verified rows."
+        },
+        {
+          "title": "Example 2 — Tracing Alice's 2 enrollments across all 4 tables",
+          "input": "Alice (s.id=1) -> enrollments (course 1, 2) -> Algebra (teacher 1: Dr. Smith), English Lit (teacher 2: Prof. Johnson)",
+          "output": "name  | title              | teacher_name\n------+--------------------+--------------\nAlice | Algebra            | Dr. Smith\nAlice | English Literature | Prof. Johnson\n... (10 rows total)",
+          "explanation": "Each hop follows its foreign key: `s.id = e.student_id -> e.course_id = c.id -> c.teacher_id = t.id`."
+        }
+      ],
+      "notes": [
+        "Always disambiguate duplicate column names (`s.name`, `t.name`) across joined tables with readable aliases like `teacher_name`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Join three tables",
       "students -> enrollments -> courses -> teachers"
     ],
     "solutionSql": "SELECT s.name, c.title, t.name as teacher_name FROM students s JOIN enrollments e ON s.id = e.student_id JOIN courses c ON e.course_id = c.id JOIN teachers t ON c.teacher_id = t.id;",
-    "explanation": "Chaining three `JOIN`s traverses `students -> enrollments -> courses -> teachers`. Short table aliases (`s`, `e`, `c`, `t`) clarify which table supplies every column and prevent ambiguity on `id` and `name`.\n\n**Example 1: Four-table join showing student, course, and teacher:**\n\n```sql\nSELECT s.name, c.title, t.name as teacher_name FROM students s JOIN enrollments e ON s.id = e.student_id JOIN courses c ON e.course_id = c.id JOIN teachers t ON c.teacher_id = t.id;\n```\n\n**Example 2: Filter to Spring 2024 enrollments only:**\n\n```sql\nSELECT s.name, c.title, t.name AS teacher_name, e.grade FROM students s JOIN enrollments e ON s.id = e.student_id JOIN courses c ON e.course_id = c.id JOIN teachers t ON c.teacher_id = t.id WHERE e.semester = 'Spring 2024';\n```\n\n**Preview (4-table join for Spring 2024):**\n\n| name | title | teacher_name | grade |\n| --- | --- | --- | --- |\n| Charlie | World History | Prof. Brown | B |\n| Diana | Calculus | Dr. Smith | A- |\n| Eve | World History | Prof. Brown | A |",
+    "explanation": {
+      "summary": "Chaining three `JOIN`s traverses `students -> enrollments -> courses -> teachers`. Short table aliases (`s`, `e`, `c`, `t`) clarify which table supplies every column and prevent ambiguity on `id` and `name`.",
+      "intuition": "Chain each foreign key step left-to-right from `students` through `enrollments` and `courses` to `teachers`.",
+      "approach": "Execute the 3-join pipeline projecting `s.name, c.title, t.name AS teacher_name`.",
+      "steps": [
+        "**`students s JOIN enrollments e ON s.id = e.student_id`**: `10` enrollments.",
+        "**`JOIN courses c ON e.course_id = c.id`**: Attaches course titles & `teacher_id`.",
+        "**`JOIN teachers t ON c.teacher_id = t.id`**: Resolves teacher names (`AS teacher_name`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT s.name, c.title, t.name as teacher_name FROM students s JOIN enrollments e ON s.id = e.student_id JOIN courses c ON e.course_id = c.id JOIN teachers t ON c.teacher_id = t.id;",
+          "output": "name    | title              | teacher_name \n--------+--------------------+--------------\nAlice   | Algebra            | Dr. Smith    \nAlice   | English Literature | Prof. Johnson\nBob     | Algebra            | Dr. Smith    \nBob     | Physics            | Dr. Williams \nCharlie | English Literature | Prof. Johnson\n... (10 total rows)",
+          "explanation": "Chaining three `JOIN`s traverses `students -> enrollments -> courses -> teachers`. Short table aliases (`s`, `e`, `c`, `t`) clarify which table supplies every column and prevent ambiguity on `id` and `name`."
+        },
+        {
+          "title": "Example 2 — Tracing Alice's 2 enrollments across all 4 tables",
+          "input": "Alice (s.id=1) -> enrollments (course 1, 2) -> Algebra (teacher 1: Dr. Smith), English Lit (teacher 2: Prof. Johnson)",
+          "output": "name  | title              | teacher_name\n------+--------------------+--------------\nAlice | Algebra            | Dr. Smith\nAlice | English Literature | Prof. Johnson\n... (10 rows total)",
+          "explanation": "Each hop follows its foreign key: `s.id = e.student_id -> e.course_id = c.id -> c.teacher_id = t.id`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N + M) indexed/hash join across students, enrollments, courses, teachers",
+        "space": "O(min(N, M)) join hash table"
+      },
+      "commonMistakes": [
+        "Omitting `s.` / `t.` qualifiers on `name`, causing `ambiguous column name: name`.",
+        "Joining `teachers` onto `enrollments` directly (no `teacher_id` exists in `enrollments`)."
+      ],
+      "keyConcepts": [
+        "INNER JOIN",
+        "LEFT JOIN",
+        "Foreign Keys",
+        "Multi-Table Queries"
+      ]
+    },
     "tags": [
       "join",
       "multiple"
@@ -162,14 +439,81 @@
     "type": "debug-query",
     "difficulty": "medium",
     "title": "Fix JOIN Syntax",
-    "description": "This query has an error. Fix it: SELECT * FROM students JOIN enrollments students.id = enrollments.student_id;",
+    "description": {
+      "summary": "Debug and repair the broken `JOIN` syntax missing its join condition keyword:\n\n```sql\nSELECT * FROM students JOIN enrollments students.id = enrollments.student_id;\n```",
+      "context": "Every conditional `JOIN` (`INNER`, `LEFT`, `RIGHT`) requires the **`ON`** keyword (or `USING (...)`) right after the joined table name to introduce the boolean matching rule.",
+      "tables": [
+        "students",
+        "enrollments"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)\n\nTable **`enrollments`** (`10` rows):\n- `id` (`INTEGER PK`), `student_id` (`INTEGER FK -> students.id`), `course_id` (`INTEGER FK -> courses.id`)\n- `grade` (`TEXT`: A, A-, B+, B), `semester` (`TEXT`: Fall 2023, Spring 2024)",
+      "outputFormat": "All joined **`students + enrollments`** columns (`11` columns total) across all **`10`** matching enrollment rows.",
+      "requirements": [
+        "Insert keyword **`ON`** between `enrollments` and `students.id = enrollments.student_id`."
+      ],
+      "constraints": [
+        "Keep `SELECT *` and full equality predicate `students.id = enrollments.student_id` intact."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students + enrollments evaluation",
+          "input": "Broken SQL:\nSELECT * FROM students JOIN enrollments students.id = enrollments.student_id;\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "student_id | name    | student_grade | course_id | course_grade | semester \n-----------+---------+---------------+-----------+--------------+----------\n1          | Alice   | Freshman      | 1         | A            | Fall 2023\n1          | Alice   | Freshman      | 2         | B            | Fall 2023\n2          | Bob     | Sophomore     | 1         | A            | Fall 2023\n2          | Bob     | Sophomore     | 3         | B+           | Fall 2023\n3          | Charlie | Freshman      | 2         | A-           | Fall 2023\n... (10 total rows)",
+          "explanation": "Repairing `SELECT * FROM students JOIN enrollments students.id = enrollments.student_id;` into `SELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;` eliminates the defect and emits all **10** expected rows."
+        },
+        {
+          "title": "Example 2 — Repaired JOIN syntax and sample key output slice",
+          "input": "Broken: ... JOIN enrollments students.id = enrollments.student_id;  (missing ON!)\nFixed:  ... JOIN enrollments ON students.id = enrollments.student_id;",
+          "output": "students.id | name  | course_id | e.grade | semester  (10 rows x 11 cols)\n------------+-------+-----------+---------+----------\n1           | Alice | 1         | A       | Fall 2023\n1           | Alice | 2         | B       | Fall 2023\n... (8 more enrollment rows)",
+          "explanation": "Inserting `ON` fixes the parser error and pairs all `5` students cleanly with their `10` enrollments."
+        }
+      ],
+      "notes": [
+        "Remember `ON` joins arbitrary predicates (`a.x = b.y`), whereas `USING (col)` only works when both tables name the FK identically (here `id` vs `student_id` differ, so `ON` is mandatory!)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Missing ON keyword",
       "JOIN needs ON clause"
     ],
     "solutionSql": "SELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;",
-    "explanation": "`JOIN` requires the `ON` keyword before the matching condition (`table1.col = table2.col`). Omitting `ON` produces a syntax error near `students.id` because SQL expects `ON` or `USING` right after the joined table name.\n\n**Example 1: Fixed join with ON keyword:**\n\n```sql\nSELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;\n```\n\n**Example 2: Alternative compact form with table aliases:**\n\n```sql\nSELECT s.name, e.course_id, e.grade FROM students s JOIN enrollments e ON s.id = e.student_id;\n```\n\n**Preview (Fixed join output):**\n\n| name | course_id | grade |\n| --- | --- | --- |\n| Alice | 1 | A |\n| Alice | 2 | B |\n| Bob | 1 | A |\n| Bob | 3 | B+ |\n| Charlie | 2 | A- |\n\n*Showing 5 of 10 rows.*",
+    "explanation": {
+      "summary": "`JOIN` requires the `ON` keyword before the matching condition (`table1.col = table2.col`). Omitting `ON` produces a syntax error near `students.id` because SQL expects `ON` or `USING` right after the joined table name.",
+      "intuition": "`JOIN <table>` must immediately precede `ON <condition>`.",
+      "approach": "Execute `SELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;`.",
+      "steps": [
+        "Inspect missing delimiter between table `enrollments` and condition `students.id = ...`.",
+        "Insert `ON` keyword right before `students.id`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;",
+          "output": "student_id | name    | student_grade | course_id | course_grade | semester \n-----------+---------+---------------+-----------+--------------+----------\n1          | Alice   | Freshman      | 1         | A            | Fall 2023\n1          | Alice   | Freshman      | 2         | B            | Fall 2023\n2          | Bob     | Sophomore     | 1         | A            | Fall 2023\n2          | Bob     | Sophomore     | 3         | B+           | Fall 2023\n3          | Charlie | Freshman      | 2         | A-           | Fall 2023\n... (10 total rows)",
+          "explanation": "`JOIN` requires the `ON` keyword before the matching condition (`table1.col = table2.col`). Omitting `ON` produces a syntax error near `students.id` because SQL expects `ON` or `USING` right after the joined table name."
+        },
+        {
+          "title": "Example 2 — Repaired JOIN syntax and sample key output slice",
+          "input": "Broken: ... JOIN enrollments students.id = enrollments.student_id;  (missing ON!)\nFixed:  ... JOIN enrollments ON students.id = enrollments.student_id;",
+          "output": "students.id | name  | course_id | e.grade | semester  (10 rows x 11 cols)\n------------+-------+-----------+---------+----------\n1           | Alice | 1         | A       | Fall 2023\n1           | Alice | 2         | B       | Fall 2023\n... (8 more enrollment rows)",
+          "explanation": "Inserting `ON` fixes the parser error and pairs all `5` students cleanly with their `10` enrollments."
+        }
+      ],
+      "complexity": {
+        "time": "O(N + M) indexed/hash join across students, enrollments",
+        "space": "O(min(N, M)) join hash table"
+      },
+      "commonMistakes": [
+        "Replacing `ON` with `WHERE` instead of keeping `ON` inside the `JOIN` clause."
+      ],
+      "keyConcepts": [
+        "INNER JOIN",
+        "LEFT JOIN",
+        "Foreign Keys",
+        "Multi-Table Queries"
+      ]
+    },
     "tags": [
       "debug",
       "join"
@@ -196,14 +540,88 @@
     "type": "query",
     "difficulty": "hard",
     "title": "LEFT JOIN Example",
-    "description": "Write a query to get all students and their courses, including students with no enrollments.",
+    "description": {
+      "summary": "Write a query using **`LEFT JOIN`** to list **all students** (`s.name`) and their course **`c.title`**, ensuring students with zero enrollments would still remain included.",
+      "context": "`INNER JOIN` silently drops parent records having `0` matching child records. Chaining **`LEFT JOIN`** from `students` onward guarantees every student appears at least once with `NULL` right-side columns if unenrolled.",
+      "tables": [
+        "students",
+        "enrollments",
+        "courses"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)\n\nTable **`enrollments`** (`10` rows):\n- `id` (`INTEGER PK`), `student_id` (`INTEGER FK -> students.id`), `course_id` (`INTEGER FK -> courses.id`)\n- `grade` (`TEXT`: A, A-, B+, B), `semester` (`TEXT`: Fall 2023, Spring 2024)\n\nTable **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)",
+      "outputFormat": "All **`10`** rows (`s.name`, `c.title`) in the current seed dataset—preserving any student without courses with `title = NULL`.",
+      "requirements": [
+        "Start with **`FROM students s`**.",
+        "Use **`LEFT JOIN enrollments e ON s.id = e.student_id`**.",
+        "Keep preserving unmatched rows cleanly via **`LEFT JOIN courses c ON e.course_id = c.id`**.",
+        "Select **`s.name`** and **`c.title`**."
+      ],
+      "constraints": [
+        "**Preserve left chain completely:** Never switch the second join (`courses`) back to **`INNER JOIN`**! If an unenrolled student has `e.course_id = NULL`, a trailing `INNER JOIN courses` would drop them again!",
+        "In the current `school` seed dataset every student happens to take `2` courses (`10` output rows), yet using consecutive `LEFT JOIN`s enforces outer semantics on any dataset."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students + enrollments + courses evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              \n\nenrollments (10 rows):\nid | student_id | course_id | grade | semester \n---+------------+-----------+-------+----------\n1  | 1          | 1         | A     | Fall 2023\n2  | 1          | 2         | B     | Fall 2023\n3  | 2          | 1         | A     | Fall 2023\n4  | 2          | 3         | B+    | Fall 2023\n5  | 3          | 2         | A-    | Fall 2023",
+          "output": "name    | title             \n--------+-------------------\nAlice   | Algebra           \nAlice   | English Literature\nBob     | Algebra           \nBob     | Physics           \nCharlie | English Literature\n... (10 total rows)",
+          "explanation": "Executing the reference query against the seeded students + enrollments + courses data produces **10** verified rows."
+        },
+        {
+          "title": "Example 2 — Why the second join MUST also be LEFT JOIN",
+          "input": "Hypothetical student #6 (Frank) with 0 enrollments:\n  After LEFT JOIN enrollments: (Frank, e.course_id=NULL)\n  With trailing INNER JOIN courses -> Frank DROPPED!\n  With trailing LEFT JOIN courses  -> (Frank, NULL) PRESERVED!",
+          "output": "name  | title\n------+-------------------\nAlice | Algebra\nAlice | English Literature\n... (10 rows; Frank | NULL if unenrolled)",
+          "explanation": "Using `LEFT JOIN` on *every* step downstream of an outer join prevents accidental null-row elimination."
+        }
+      ],
+      "notes": [
+        "Remember: placing a filter on the right table (`WHERE c.credits = 4`) turns a `LEFT JOIN` effectively back into an `INNER JOIN` unless placed inside `ON`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use LEFT JOIN to keep all students",
       "Right table is enrollments"
     ],
     "solutionSql": "SELECT s.name, c.title FROM students s LEFT JOIN enrollments e ON s.id = e.student_id LEFT JOIN courses c ON e.course_id = c.id;",
-    "explanation": "`LEFT JOIN` returns every row from the left table (`students`) even if zero rows match in the right table (`enrollments`). Unmatched right-side columns evaluate to `NULL`. When chaining multiple joins after a `LEFT JOIN`, keep subsequent joins `LEFT JOIN` as well or an inner join would drop the unmatched `NULL` rows!\n\n**Example 1: All students and enrolled courses via LEFT JOIN chain:**\n\n```sql\nSELECT s.name, c.title FROM students s LEFT JOIN enrollments e ON s.id = e.student_id LEFT JOIN courses c ON e.course_id = c.id;\n```\n\n**Example 2: Count enrollments safely with LEFT JOIN:**\n\n```sql\nSELECT s.name, COUNT(c.id) AS course_count FROM students s LEFT JOIN enrollments e ON s.id = e.student_id LEFT JOIN courses c ON e.course_id = c.id GROUP BY s.id, s.name;\n```\n\n**Preview (First 5 of 10 `LEFT JOIN` rows):**\n\n| name | title |\n| --- | --- |\n| Alice | Algebra |\n| Alice | English Literature |\n| Bob | Algebra |\n| Bob | Physics |\n| Charlie | English Literature |\n\n*Showing 5 of 10 rows.*",
+    "explanation": {
+      "summary": "`LEFT JOIN` returns every row from the left table (`students`) even if zero rows match in the right table (`enrollments`). Unmatched right-side columns evaluate to `NULL`. When chaining multiple joins after a `LEFT JOIN`, keep subsequent joins `LEFT JOIN` as well or an inner join would drop the unmatched `NULL` rows!",
+      "intuition": "`LEFT JOIN` retains every left-table student row whether or not `enrollments` or `courses` has a matching row.",
+      "approach": "Execute `SELECT s.name, c.title FROM students s LEFT JOIN enrollments e ON s.id = e.student_id LEFT JOIN courses c ON e.course_id = c.id;`.",
+      "steps": [
+        "**`FROM students s`**: Anchors all `students` on the left.",
+        "**`LEFT JOIN enrollments e ... LEFT JOIN courses c ...`**: Preserves every student across both hops.",
+        "**`SELECT s.name, c.title`**: Outputs all `10` student-course pairs."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT s.name, c.title FROM students s LEFT JOIN enrollments e ON s.id = e.student_id LEFT JOIN courses c ON e.course_id = c.id;",
+          "output": "name    | title             \n--------+-------------------\nAlice   | Algebra           \nAlice   | English Literature\nBob     | Algebra           \nBob     | Physics           \nCharlie | English Literature\n... (10 total rows)",
+          "explanation": "`LEFT JOIN` returns every row from the left table (`students`) even if zero rows match in the right table (`enrollments`). Unmatched right-side columns evaluate to `NULL`. When chaining multiple joins after a `LEFT JOIN`, keep subsequent joins `LEFT JOIN` as well or an inner join would drop the unmatched `NULL` rows!"
+        },
+        {
+          "title": "Example 2 — Why the second join MUST also be LEFT JOIN",
+          "input": "Hypothetical student #6 (Frank) with 0 enrollments:\n  After LEFT JOIN enrollments: (Frank, e.course_id=NULL)\n  With trailing INNER JOIN courses -> Frank DROPPED!\n  With trailing LEFT JOIN courses  -> (Frank, NULL) PRESERVED!",
+          "output": "name  | title\n------+-------------------\nAlice | Algebra\nAlice | English Literature\n... (10 rows; Frank | NULL if unenrolled)",
+          "explanation": "Using `LEFT JOIN` on *every* step downstream of an outer join prevents accidental null-row elimination."
+        }
+      ],
+      "complexity": {
+        "time": "O(N + M) indexed/hash join across students, enrollments, courses",
+        "space": "O(min(N, M)) join hash table"
+      },
+      "commonMistakes": [
+        "Using `INNER JOIN courses` on the second join (which undoes the first `LEFT JOIN` whenever a student lacks enrollments).",
+        "Using `INNER JOIN` on both joins."
+      ],
+      "keyConcepts": [
+        "INNER JOIN",
+        "LEFT JOIN",
+        "Foreign Keys",
+        "Multi-Table Queries"
+      ]
+    },
     "tags": [
       "join",
       "left"
@@ -229,14 +647,81 @@
     "type": "fill-blank",
     "difficulty": "medium",
     "title": "Complete JOIN Query",
-    "description": "Complete the query: SELECT * FROM students ___ enrollments ON students.id = enrollments.student_id;",
+    "description": {
+      "summary": "Fill in the missing SQL join keyword to combine **`students`** and **`enrollments`**:\n\n```sql\nSELECT * FROM students ___ enrollments ON students.id = enrollments.student_id;\n```",
+      "context": "Combine parent `students` rows with matching child `enrollments` rows across their foreign-key link using standard `JOIN` or explicit `INNER JOIN`.",
+      "tables": [
+        "students",
+        "enrollments"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)\n\nTable **`enrollments`** (`10` rows):\n- `id` (`INTEGER PK`), `student_id` (`INTEGER FK -> students.id`), `course_id` (`INTEGER FK -> courses.id`)\n- `grade` (`TEXT`: A, A-, B+, B), `semester` (`TEXT`: Fall 2023, Spring 2024)",
+      "outputFormat": "Valid query pairing all `5` students with their **`10`** enrollments.",
+      "requirements": [
+        "Replace `___` cleanly with **`JOIN`** (or **`INNER JOIN`**)."
+      ],
+      "constraints": [
+        "Accepted answers: **`JOIN`** or **`INNER JOIN`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students + enrollments evaluation",
+          "input": "Template:\nSELECT * FROM students ___ enrollments ON students.id = enrollments.student_id;\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "student_id | name    | student_grade | course_id | course_grade | semester \n-----------+---------+---------------+-----------+--------------+----------\n1          | Alice   | Freshman      | 1         | A            | Fall 2023\n1          | Alice   | Freshman      | 2         | B            | Fall 2023\n2          | Bob     | Sophomore     | 1         | A            | Fall 2023\n2          | Bob     | Sophomore     | 3         | B+           | Fall 2023\n3          | Charlie | Freshman      | 2         | A-           | Fall 2023\n... (10 total rows)",
+          "explanation": "Inserting `JOIN` or `INNER JOIN` completes valid query `SELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;`, matching **10** rows."
+        },
+        {
+          "title": "Example 2 — Matching enrollment rows produced by JOIN",
+          "input": "SELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;",
+          "output": "10 joined rows (Alice x2, Bob x2, Charlie x2, Diana x2, Eve x2)",
+          "explanation": "Because each of the `5` students has `2` enrollment rows (`e.student_id`), the inner join matches all `10` records."
+        }
+      ],
+      "notes": [
+        "Both `JOIN` and `INNER JOIN` compile to identical execution plans in SQLite, PostgreSQL, MySQL, and SQL Server."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Keyword to join tables",
       "Most common join type"
     ],
     "solutionSql": "SELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;",
-    "explanation": "Both `JOIN` and `INNER JOIN` mean the exact same operation in SQL (`INNER` is optional). It emits combined rows only where `students.id = enrollments.student_id` holds.\n\n**Example 1: Standard shorthand JOIN:**\n\n```sql\nSELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;\n```\n\n**Example 2: Explicit INNER JOIN with selected columns:**\n\n```sql\nSELECT students.name, enrollments.course_id, enrollments.grade FROM students INNER JOIN enrollments ON students.id = enrollments.student_id LIMIT 5;\n```\n\n**Preview (Students & Enrollments join):**\n\n| name | course_id | grade |\n| --- | --- | --- |\n| Alice | 1 | A |\n| Alice | 2 | B |\n| Bob | 1 | A |\n| Bob | 3 | B+ |\n| Charlie | 2 | A- |\n\n*Showing 5 of 10 rows.*",
+    "explanation": {
+      "summary": "Both `JOIN` and `INNER JOIN` mean the exact same operation in SQL (`INNER` is optional). It emits combined rows only where `students.id = enrollments.student_id` holds.",
+      "intuition": "`FROM tableA JOIN tableB ON ...` is SQL's core table-linking syntax.",
+      "approach": "Insert `JOIN` (or `INNER JOIN`).",
+      "steps": [
+        "Examine template `FROM students ___ enrollments ON ...`.",
+        "Insert `JOIN` to connect matching primary/foreign IDs."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;",
+          "output": "student_id | name    | student_grade | course_id | course_grade | semester \n-----------+---------+---------------+-----------+--------------+----------\n1          | Alice   | Freshman      | 1         | A            | Fall 2023\n1          | Alice   | Freshman      | 2         | B            | Fall 2023\n2          | Bob     | Sophomore     | 1         | A            | Fall 2023\n2          | Bob     | Sophomore     | 3         | B+           | Fall 2023\n3          | Charlie | Freshman      | 2         | A-           | Fall 2023\n... (10 total rows)",
+          "explanation": "Both `JOIN` and `INNER JOIN` mean the exact same operation in SQL (`INNER` is optional). It emits combined rows only where `students.id = enrollments.student_id` holds."
+        },
+        {
+          "title": "Example 2 — Matching enrollment rows produced by JOIN",
+          "input": "SELECT * FROM students JOIN enrollments ON students.id = enrollments.student_id;",
+          "output": "10 joined rows (Alice x2, Bob x2, Charlie x2, Diana x2, Eve x2)",
+          "explanation": "Because each of the `5` students has `2` enrollment rows (`e.student_id`), the inner join matches all `10` records."
+        }
+      ],
+      "complexity": {
+        "time": "O(N + M) indexed/hash join across students, enrollments",
+        "space": "O(min(N, M)) join hash table"
+      },
+      "commonMistakes": [
+        "Writing a comma without removing `ON` (`FROM students , enrollments ON ...` is a syntax error)."
+      ],
+      "keyConcepts": [
+        "INNER JOIN",
+        "LEFT JOIN",
+        "Foreign Keys",
+        "Multi-Table Queries"
+      ]
+    },
     "tags": [
       "join",
       "fill-blank"
@@ -259,14 +744,82 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict JOIN Result",
-    "description": "What will this query return? SELECT COUNT(*) AS count FROM students JOIN enrollments ON students.id = enrollments.student_id;",
+    "description": {
+      "summary": "Predict the exact row count returned by:\n\n```sql\nSELECT COUNT(*) AS count\nFROM students\nJOIN enrollments ON students.id = enrollments.student_id;\n```",
+      "context": "Predicting join cardinality compares row multiplicity: when `1` parent matches `K` child rows, an inner join outputs **`K`** rows—here each of the `10` enrollments matches `1` valid student.",
+      "tables": [
+        "students",
+        "enrollments"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)\n\nTable **`enrollments`** (`10` rows):\n- `id` (`INTEGER PK`), `student_id` (`INTEGER FK -> students.id`), `course_id` (`INTEGER FK -> courses.id`)\n- `grade` (`TEXT`: A, A-, B+, B), `semester` (`TEXT`: Fall 2023, Spring 2024)",
+      "outputFormat": "Exact **`1`** summary row containing **`count`** = **`10`**.",
+      "requirements": [
+        "Check how many rows in `enrollments` match an existing `students.id` (`10` enrollments across `students 1..5`).",
+        "Enter **`10`** under column **`count`**."
+      ],
+      "constraints": [
+        "Do **not** answer `5` (count of students)! Joining 1 student to 2 enrollments multiplies into 2 output rows per student (`5 x 2 = 10`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students + enrollments evaluation",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n10   ",
+          "explanation": "Tracing `undefined` yields the exact **1** expected output row shown above."
+        },
+        {
+          "title": "Example 2 — Multiplicity breakdown per student",
+          "input": "Alice (id=1): 2 enrollments\nBob (id=2): 2 | Charlie (id=3): 2 | Diana (id=4): 2 | Eve (id=5): 2",
+          "output": "count\n-----\n10",
+          "explanation": "Each enrollment row carries a valid `student_id` (`1..5`), yielding `2 + 2 + 2 + 2 + 2 = 10` joined rows before `COUNT(*)` counts them."
+        }
+      ],
+      "notes": [
+        "Joining a parent table to a child table normally retains child-level granularity (`10` rows), not parent granularity (`5` rows)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "How many enrollment records exist?",
       "Each enrollment creates one row"
     ],
-    "solutionSql": "",
-    "explanation": "Every enrollment row references one valid student (`10` enrollments across `5` students, `2` per student). Thus an `INNER JOIN` between `students` and `enrollments` outputs `10` joined rows, making `COUNT(*)` return `10`.\n\n**Example 1: Count joined student-enrollment pairs:**\n\n```sql\nSELECT COUNT(*) AS count FROM students JOIN enrollments ON students.id = enrollments.student_id;\n```\n\n**Example 2: Break down the 10 enrollments by semester:**\n\n```sql\nSELECT e.semester, COUNT(*) AS rows_in_semester FROM students s JOIN enrollments e ON s.id = e.student_id GROUP BY e.semester;\n```\n\n**Preview (`COUNT(*)` on joined rows):**\n\n| count |\n| --- |\n| 10 |",
+    "explanation": {
+      "summary": "Every enrollment row references one valid student (`10` enrollments across `5` students, `2` per student). Thus an `INNER JOIN` between `students` and `enrollments` outputs `10` joined rows, making `COUNT(*)` return `10`.",
+      "intuition": "Each of the `10` valid child rows in `enrollments` pairs once with its matching parent student row.",
+      "approach": "Trace `10` matching joined rows -> `COUNT(*) = 10`.",
+      "steps": [
+        "Note `enrollments` contains `10` rows referencing `student_id IN {1,2,3,4,5}`.",
+        "`JOIN` emits `10` paired rows.",
+        "`COUNT(*) AS count` evaluates to `10`."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n10   ",
+          "explanation": "Every enrollment row references one valid student (`10` enrollments across `5` students, `2` per student). Thus an `INNER JOIN` between `students` and `enrollments` outputs `10` joined rows, making `COUNT(*)` return `10`."
+        },
+        {
+          "title": "Example 2 — Multiplicity breakdown per student",
+          "input": "Alice (id=1): 2 enrollments\nBob (id=2): 2 | Charlie (id=3): 2 | Diana (id=4): 2 | Eve (id=5): 2",
+          "output": "count\n-----\n10",
+          "explanation": "Each enrollment row carries a valid `student_id` (`1..5`), yielding `2 + 2 + 2 + 2 + 2 = 10` joined rows before `COUNT(*)` counts them."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Answering `5` (number of students) or `50` (`5 * 10` cross join without `ON`)."
+      ],
+      "keyConcepts": [
+        "INNER JOIN",
+        "LEFT JOIN",
+        "Foreign Keys",
+        "Multi-Table Queries"
+      ]
+    },
     "tags": [
       "join",
       "count"

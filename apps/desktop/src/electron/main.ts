@@ -69,18 +69,30 @@ function registerAppProtocol(): void {
   });
 }
 
-function navigate(path: string): void {
-  const window = mainWindow;
-  if (window === null) {
-    return;
-  }
-  window.show();
-  window.focus();
+let pendingRoute: string | null = null;
+
+function dispatchNavigate(window: BrowserWindow, path: string): void {
+  if (window.isDestroyed()) return;
   if (app.isPackaged || window.webContents.getURL().startsWith(DEV_SERVER_URL)) {
     window.webContents.send("navigate", path);
   } else {
     void window.loadURL(`${DEV_SERVER_URL}${path}`);
   }
+}
+
+function navigate(path: string): void {
+  const window = mainWindow;
+  if (window === null || window.isDestroyed()) {
+    return;
+  }
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  if (window.webContents.isLoadingMainFrame()) {
+    pendingRoute = path;
+    return;
+  }
+  dispatchNavigate(window, path);
 }
 
 function isDevServerReady(url: string): Promise<boolean> {
@@ -163,6 +175,7 @@ function createWindow(): BrowserWindow {
     show: false,
     frame: false,
     backgroundColor: "#0d1117",
+    icon: join(__dirname, "../../logo.png"),
     title: "LogixZen",
     webPreferences: {
       preload: join(__dirname, "preload.js"),
@@ -170,6 +183,24 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+
+  window.webContents.on("did-finish-load", () => {
+    if (pendingRoute !== null) {
+      const next = pendingRoute;
+      pendingRoute = null;
+      dispatchNavigate(window, next);
+    }
+  });
+
+  window.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL) => {
+    if (errorCode === -3 || window.isDestroyed()) return;
+    if (app.isPackaged && validatedURL !== `${APP_ORIGIN}/index.html`) {
+      void window.loadURL(`${APP_ORIGIN}/index.html`);
+      return;
+    }
+    const html = `<body style="margin:0;background:#0d1117;color:#e6edf3;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="max-width:440px;border:1px solid #30363d;padding:20px;background:#161b22"><h2 style="margin:0 0 8px;font-size:15px;">Unable to load view</h2><p style="margin:0;font-size:13px;color:#8b949e;">${errorDescription} (${errorCode})</p></div></body>`;
+    void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   });
 
   window.webContents.setBackgroundThrottling(true);

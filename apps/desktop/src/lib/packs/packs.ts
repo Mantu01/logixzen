@@ -1,4 +1,9 @@
-import { DatasetSchema, QuestionExplanationSchema, TopicSchema } from "@logixzen/shared/content";
+import {
+  DatasetSchema,
+  QuestionDescriptionSchema,
+  QuestionExplanationSchema,
+  TopicSchema,
+} from "@logixzen/shared/content";
 import type { EngineDialect } from "@/shared/engines";
 import { errorMessage, slugify, unwrapCodeFence } from "@/shared/format";
 import type {
@@ -14,6 +19,7 @@ import type {
   PackKind,
   PackParseResult,
   Question,
+  QuestionDescription,
   QuestionDifficulty,
   QuestionExplanation,
   QuestionsPack,
@@ -251,6 +257,73 @@ export function coerceQuestionExplanation(
   };
 }
 
+export function coerceQuestionDescription(raw: unknown): QuestionDescription {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const parsed = QuestionDescriptionSchema.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    const rec = raw as Record<string, unknown>;
+    const summary = nonEmptyString(rec.summary) ?? "Complete the task below.";
+    const requirements =
+      Array.isArray(rec.requirements) && rec.requirements.length > 0
+        ? rec.requirements.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : [summary];
+    const validExamples =
+      Array.isArray(rec.examples) && rec.examples.length > 0
+        ? rec.examples.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+        : [];
+    return {
+      summary,
+      requirements: requirements.length > 0 ? requirements : [summary],
+      ...(nonEmptyString(rec.context) ? { context: String(rec.context).trim() } : {}),
+      ...(Array.isArray(rec.tables) && rec.tables.length > 0
+        ? { tables: rec.tables.filter((t): t is string => typeof t === "string" && t.trim().length > 0) }
+        : {}),
+      ...(nonEmptyString(rec.inputFormat) ? { inputFormat: String(rec.inputFormat).trim() } : {}),
+      ...(nonEmptyString(rec.outputFormat) ? { outputFormat: String(rec.outputFormat).trim() } : {}),
+      ...(Array.isArray(rec.constraints) && rec.constraints.length > 0
+        ? {
+            constraints: rec.constraints.filter(
+              (c): c is string => typeof c === "string" && c.trim().length > 0,
+            ),
+          }
+        : {}),
+      ...(validExamples.length > 0 ? { examples: validExamples } : {}),
+      ...(Array.isArray(rec.notes) && rec.notes.length > 0
+        ? { notes: rec.notes.filter((n): n is string => typeof n === "string" && n.trim().length > 0) }
+        : {}),
+    };
+  }
+  const text = typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : "Complete the task below.";
+  return {
+    summary: text,
+    requirements: [text],
+  };
+}
+
+function parseDescription(
+  value: unknown,
+): { ok: true; data: QuestionDescription } | { ok: false; path: string; message: string } {
+  const rec = asRecord(value);
+  if (!rec) {
+    return {
+      ok: false,
+      path: "description",
+      message: "description object is required (with summary and requirements)",
+    };
+  }
+  const parsed = QuestionDescriptionSchema.safeParse(rec);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const subPath = issue?.path?.length ? `description.${issue.path.join(".")}` : "description";
+    return {
+      ok: false,
+      path: subPath,
+      message: issue?.message ?? "invalid description structure",
+    };
+  }
+  return { ok: true, data: parsed.data };
+}
+
 function parseExplanation(
   value: unknown,
 ): { ok: true; data: QuestionExplanation } | { ok: false; path: string; message: string } {
@@ -299,8 +372,10 @@ function parseQuestion(value: unknown, index: number): SafeParseResult<Question>
   const title = nonEmptyString(rec.title);
   if (!title) return failQuestion("title", "title is required");
 
-  const description = nonEmptyString(rec.description);
-  if (!description) return failQuestion("description", "description is required");
+  const descriptionResult = parseDescription(rec.description);
+  if (!descriptionResult.ok) {
+    return failQuestion(descriptionResult.path, descriptionResult.message);
+  }
 
   const difficulty = normalizeDifficulty(rec.difficulty ?? "medium");
   if (!difficulty) {
@@ -348,7 +423,7 @@ function parseQuestion(value: unknown, index: number): SafeParseResult<Question>
     topicId,
     difficulty,
     title,
-    description,
+    description: descriptionResult.data,
     datasetId,
     hints,
     explanation: explanationResult.data,

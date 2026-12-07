@@ -5,7 +5,40 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Filter by Grade",
-    "description": "Write a query to get all students who are in the 'Freshman' grade.",
+    "description": {
+      "summary": "Write a query returning **all columns** from **`students`** for students whose **`grade`** equals **`'Freshman'`**.",
+      "context": "Text equality filters narrow a table down to an exact category cohort before projections or aggregates run.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`6`** columns for **`2`** matching rows (`Alice`, `Charlie`).",
+      "requirements": [
+        "Select all columns (`SELECT *`) from **`students`**.",
+        "Filter rows using **`WHERE grade = 'Freshman'`**."
+      ],
+      "constraints": [
+        "Wrap string literal `'Freshman'` in single quotes with exact capitalization.",
+        "Exclude `'Sophomore'` (`Bob`, `Eve`) and `'Senior'` (`Diana`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name    | age | grade    | phone    | email             \n---+---------+-----+----------+----------+-------------------\n1  | Alice   | 20  | Freshman | 555-0101 | alice@school.edu  \n3  | Charlie | 19  | Freshman | NULL     | charlie@school.edu",
+          "explanation": "Executing the reference query against the seeded students data produces **2** verified rows."
+        },
+        {
+          "title": "Example 2 — Filtered-out grades",
+          "input": "Bob (Sophomore), Diana (Senior), Eve (Sophomore)",
+          "output": "(0 rows matched from these 3 records)",
+          "explanation": "None of these rows satisfy `grade = 'Freshman'`, so `WHERE` eliminates them."
+        }
+      ],
+      "notes": [
+        "In SQLite text equality (`=`) is case-sensitive by default: `'freshman'` will not match `'Freshman'`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use WHERE to filter results",
@@ -13,7 +46,42 @@
       "Use = for comparison"
     ],
     "solutionSql": "SELECT * FROM students WHERE grade = 'Freshman';",
-    "explanation": "`WHERE` filters rows row-by-row right after `FROM` reads the table. Single quotes wrap string literals (`'Freshman'`), and string equality is case-sensitive in SQLite and PostgreSQL by default.\n\n**Example 1: Exact text match with WHERE:**\n\n```sql\nSELECT * FROM students WHERE grade = 'Freshman';\n```\n\n**Example 2: Case-insensitive comparison using LOWER():**\n\n```sql\nSELECT id, name, grade FROM students WHERE LOWER(grade) = 'freshman';\n```\n\n**Preview (`grade = 'Freshman'`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 1 | Alice | 20 | Freshman |\n| 3 | Charlie | 19 | Freshman |",
+    "explanation": {
+      "summary": "`WHERE` filters rows row-by-row right after `FROM` reads the table. Single quotes wrap string literals (`'Freshman'`), and string equality is case-sensitive in SQLite and PostgreSQL by default.",
+      "intuition": "The `WHERE` clause evaluates `grade = 'Freshman'` row by row, forwarding only matching records to `SELECT`.",
+      "approach": "Execute `SELECT * FROM students WHERE grade = 'Freshman';`.",
+      "steps": [
+        "**`FROM students`**: Reads all `5` students.",
+        "**`WHERE grade = 'Freshman'`**: Retains `Alice (id=1)` and `Charlie (id=3)`; drops `Bob`, `Diana`, and `Eve`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students WHERE grade = 'Freshman';",
+          "output": "id | name    | age | grade    | phone    | email             \n---+---------+-----+----------+----------+-------------------\n1  | Alice   | 20  | Freshman | 555-0101 | alice@school.edu  \n3  | Charlie | 19  | Freshman | NULL     | charlie@school.edu",
+          "explanation": "`WHERE` filters rows row-by-row right after `FROM` reads the table. Single quotes wrap string literals (`'Freshman'`), and string equality is case-sensitive in SQLite and PostgreSQL by default."
+        },
+        {
+          "title": "Example 2 — Filtered-out grades",
+          "input": "Bob (Sophomore), Diana (Senior), Eve (Sophomore)",
+          "output": "(0 rows matched from these 3 records)",
+          "explanation": "None of these rows satisfy `grade = 'Freshman'`, so `WHERE` eliminates them."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Omitting single quotes around `Freshman` (parsed as a column name).",
+        "Using lowercase `'freshman'` or double equality `==`."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "where",
       "filter"
@@ -39,14 +107,81 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Filter by Age",
-    "description": "Write a query to get students who are older than 20 years old.",
+    "description": {
+      "summary": "Write a query retrieving **all columns** for students **strictly older than `20`** (`age > 20`).",
+      "context": "Numeric range filters distinguish strict inequalities (`>`) from inclusive inequalities (`>=`) at boundary values like age `20`.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`6`** columns for **`2`** students: **`Bob`** (`age = 21`) and **`Diana`** (`age = 22`).",
+      "requirements": [
+        "Select all columns (`SELECT *`) from **`students`**.",
+        "Apply strict inequality **`WHERE age > 20`**."
+      ],
+      "constraints": [
+        "**Strict boundary check:** `Alice` (`age = 20`) and `Eve` (`age = 20`) must be **excluded** (`20 > 20` is false).",
+        "`Charlie` (`age = 19`) is also excluded."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name  | age | grade     | phone    | email         \n---+-------+-----+-----------+----------+---------------\n2  | Bob   | 21  | Sophomore | 555-0102 | bob@school.edu\n4  | Diana | 22  | Senior    | 555-0104 | NULL          ",
+          "explanation": "Executing the reference query against the seeded students data produces **2** verified rows."
+        },
+        {
+          "title": "Example 2 — Strict > vs inclusive >= boundary contrast",
+          "input": "Alice (20), Eve (20), Bob (21), Diana (22)",
+          "output": "WHERE age > 20  -> 2 rows (Bob, Diana)\nWHERE age >= 20 -> 4 rows (includes Alice and Eve)",
+          "explanation": "'Older than 20' means strictly greater (`>`), excluding 20-year-olds `Alice` and `Eve`."
+        }
+      ],
+      "notes": [
+        "Never quote numeric literals (`age > 20`, not `age > '20'`) so SQL performs numeric rather than lexicographic comparison."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use WHERE with > operator",
       "The column is age"
     ],
     "solutionSql": "SELECT * FROM students WHERE age > 20;",
-    "explanation": "Numeric comparison operators (`>`, `>=`, `<`, `<=`, `=`, `<>`) compare integer and decimal columns directly. `age > 20` excludes 20 itself and retains ages 21 and above.\n\n**Example 1: Strict greater-than filter:**\n\n```sql\nSELECT * FROM students WHERE age > 20;\n```\n\n**Example 2: Inclusive greater-or-equal filter (`>=`):**\n\n```sql\nSELECT id, name, age FROM students WHERE age >= 20 ORDER BY age DESC;\n```\n\n**Preview (`age > 20`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 2 | Bob | 21 | Sophomore |\n| 4 | Diana | 22 | Senior |",
+    "explanation": {
+      "summary": "Numeric comparison operators (`>`, `>=`, `<`, `<=`, `=`, `<>`) compare integer and decimal columns directly. `age > 20` excludes 20 itself and retains ages 21 and above.",
+      "intuition": "`>` checks strict superiority over `20`, admitting `21` and `22` while rejecting `20` and `19`.",
+      "approach": "Execute `SELECT * FROM students WHERE age > 20;`.",
+      "steps": [
+        "**`FROM students`**: Loads all `5` rows (`ages: 20, 21, 19, 22, 20`).",
+        "**`WHERE age > 20`**: Keeps `Bob (21)` and `Diana (22)`; discards `Alice (20)`, `Charlie (19)`, and `Eve (20)`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students WHERE age > 20;",
+          "output": "id | name  | age | grade     | phone    | email         \n---+-------+-----+-----------+----------+---------------\n2  | Bob   | 21  | Sophomore | 555-0102 | bob@school.edu\n4  | Diana | 22  | Senior    | 555-0104 | NULL          ",
+          "explanation": "Numeric comparison operators (`>`, `>=`, `<`, `<=`, `=`, `<>`) compare integer and decimal columns directly. `age > 20` excludes 20 itself and retains ages 21 and above."
+        },
+        {
+          "title": "Example 2 — Strict > vs inclusive >= boundary contrast",
+          "input": "Alice (20), Eve (20), Bob (21), Diana (22)",
+          "output": "WHERE age > 20  -> 2 rows (Bob, Diana)\nWHERE age >= 20 -> 4 rows (includes Alice and Eve)",
+          "explanation": "'Older than 20' means strictly greater (`>`), excluding 20-year-olds `Alice` and `Eve`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Using `>= 20`, which accidentally includes `Alice` and `Eve`."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "where",
       "comparison"
@@ -72,14 +207,80 @@
     "type": "mcq-single",
     "difficulty": "easy",
     "title": "AND Operator",
-    "description": "Which query gets students who are Freshmen AND older than 20?",
+    "description": {
+      "summary": "Choose the SQL query that correctly retrieves students who are **`Freshman` AND older than `20`**.",
+      "context": "Logical operators combine predicates cleanly: `AND` requires every condition to be true simultaneously, whereas `OR` matches rows satisfying at least one condition.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Options:\n- `a`: `SELECT * FROM students WHERE grade = 'Freshman' AND age > 20;`\n- `b`: `SELECT * FROM students WHERE grade = 'Freshman' OR age > 20;`\n- `c`: `SELECT * FROM students WHERE grade = 'Freshman' OR age < 20;`\n- `d`: `SELECT * FROM students WHERE grade = 'Freshman' AND age < 20;`",
+      "outputFormat": "Single correct option ID (`a`).",
+      "requirements": [
+        "Verify that both conditions (**`grade = 'Freshman'`** and **`age > 20`**) must hold together.",
+        "Match strict inequality (`> 20`, not `< 20`) joined by **`AND`**."
+      ],
+      "constraints": [
+        "Note: against the current `school` seed data this query legally returns `0` rows (since Freshmen Alice is `20` and Charlie is `19`), which is still the correct logical query (`a`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Evaluating all candidate choices",
+          "input": "a) SELECT * FROM students WHERE grade = 'Freshman' AND age > 20;\nb) SELECT * FROM students WHERE grade = 'Freshman' OR age > 20;\nc) SELECT * FROM students WHERE grade = 'Freshman' OR age < 20;\nd) SELECT * FROM students WHERE grade = 'Freshman' AND age < 20;",
+          "output": "Correct choice: a) SELECT * FROM students WHERE grade = 'Freshman' AND age > 20;",
+          "explanation": "Option **`a`** (`SELECT * FROM students WHERE grade = 'Freshman' AND age > 20;`) satisfies the question requirement accurately while the remaining three options apply to other operations or invalid syntax."
+        },
+        {
+          "title": "Example — Truth-table evaluation on seeded students",
+          "input": "Alice (Freshman, 20) | Bob (Sophomore, 21) | Charlie (Freshman, 19)",
+          "output": "Option (a) AND: TRUE & FALSE -> FALSE for Alice; FALSE & TRUE -> FALSE for Bob -> 0 rows\nOption (b) OR: returns 4 rows wrongly",
+          "explanation": "`AND` enforces both `'Freshman'` and `> 20` together, whereas `OR` matches non-Freshman `Bob (21)` and non-over-20 `Alice`."
+        }
+      ],
+      "notes": [
+        "Even when a query matches `0` seeded rows on current test data, exact predicate semantics still determine correctness."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "AND requires both conditions to be true",
       "Combine conditions with AND"
     ],
-    "solutionSql": "",
-    "explanation": "Logical `AND` requires BOTH boolean conditions to be `TRUE` for a row to pass, whereas `OR` accepts rows where EITHER condition is `TRUE`. Because `AND` has higher precedence than `OR`, always use parentheses when mixing them.\n\n**Example 1: Require both grade and age conditions with AND:**\n\n```sql\nSELECT id, name, age, grade FROM students WHERE grade = 'Freshman' AND age >= 20;\n```\n\n**Example 2: Contrast with OR (matches either condition):**\n\n```sql\nSELECT id, name, age, grade FROM students WHERE grade = 'Freshman' OR age > 20;\n```\n\n**Preview (`OR` vs `AND`: Freshman or `age > 20`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 1 | Alice | 20 | Freshman |\n| 2 | Bob | 21 | Sophomore |\n| 3 | Charlie | 19 | Freshman |\n| 4 | Diana | 22 | Senior |",
+    "explanation": {
+      "summary": "Logical `AND` requires BOTH boolean conditions to be `TRUE` for a row to pass, whereas `OR` accepts rows where EITHER condition is `TRUE`. Because `AND` has higher precedence than `OR`, always use parentheses when mixing them.",
+      "intuition": "`AND` takes the intersection of two boolean filters (`grade = 'Freshman'` intersecting `age > 20`).",
+      "approach": "Select Option `a` (`WHERE grade = 'Freshman' AND age > 20`).",
+      "steps": [
+        "Eliminate `b` and `c`: they use `OR`, matching rows meeting only one condition.",
+        "Eliminate `d`: uses `age < 20` (younger than 20) instead of `age > 20` (older than 20).",
+        "Confirm **`a`** matches both `'Freshman'` AND `age > 20`."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "a) SELECT * FROM students WHERE grade = 'Freshman' AND age > 20;\nb) SELECT * FROM students WHERE grade = 'Freshman' OR age > 20;\nc) SELECT * FROM students WHERE grade = 'Freshman' OR age < 20;\nd) SELECT * FROM students WHERE grade = 'Freshman' AND age < 20;",
+          "output": "Correct choice: a) SELECT * FROM students WHERE grade = 'Freshman' AND age > 20;",
+          "explanation": "Logical `AND` requires BOTH boolean conditions to be `TRUE` for a row to pass, whereas `OR` accepts rows where EITHER condition is `TRUE`. Because `AND` has higher precedence than `OR`, always use parentheses when mixing them."
+        },
+        {
+          "title": "Example — Truth-table evaluation on seeded students",
+          "input": "Alice (Freshman, 20) | Bob (Sophomore, 21) | Charlie (Freshman, 19)",
+          "output": "Option (a) AND: TRUE & FALSE -> FALSE for Alice; FALSE & TRUE -> FALSE for Bob -> 0 rows\nOption (b) OR: returns 4 rows wrongly",
+          "explanation": "`AND` enforces both `'Freshman'` and `> 20` together, whereas `OR` matches non-Freshman `Bob (21)` and non-over-20 `Alice`."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) concept check",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Choosing `OR` (`b`) thinking English lists combine via union instead of intersection."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "where",
       "logical"
@@ -130,14 +331,82 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Multiple Conditions",
-    "description": "Write a query to get students who are in grade 'Senior' OR older than 21.",
+    "description": {
+      "summary": "Write a query returning **all columns** from **`students`** for students whose **`grade = 'Senior'` OR `age > 21`**.",
+      "context": "`OR` widens a filter so any record satisfying at least one branch passes through to output.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`6`** columns for **`1`** matching row (**`Diana`**: `Senior`, `age = 22`).",
+      "requirements": [
+        "Select all columns (`SELECT *`) from **`students`**.",
+        "Combine `grade = 'Senior'` and `age > 21` using **`OR`**."
+      ],
+      "constraints": [
+        "Use strict **`>`** (`age > 21`, excluding `Bob` who is `age = 21` and `'Sophomore'`).",
+        "Notice `Diana` satisfies *both* branches, appearing once (never duplicated by `OR`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name  | age | grade  | phone    | email\n---+-------+-----+--------+----------+------\n4  | Diana | 22  | Senior | 555-0104 | NULL ",
+          "explanation": "Executing the reference query against the seeded students data produces **1** verified row."
+        },
+        {
+          "title": "Example 2 — Row deduplication inherent in OR",
+          "input": "Diana matches grade='Senior' (TRUE) AND age > 21 (22 > 21 = TRUE)",
+          "output": "Returned ONCE: 4 | Diana | 22 | Senior | 555-0104 | NULL",
+          "explanation": "Boolean `OR` inside a single `WHERE` tests each table row once (`TRUE OR TRUE = TRUE`), never duplicating rows."
+        }
+      ],
+      "notes": [
+        "`Bob (21, Sophomore)` fails both `grade = 'Senior'` and strict `age > 21`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use OR to combine conditions",
       "Either condition can be true"
     ],
     "solutionSql": "SELECT * FROM students WHERE grade = 'Senior' OR age > 21;",
-    "explanation": "The `OR` operator includes every row satisfying at least one predicate. Notice Diana matches BOTH (`Senior` and `age = 22 > 21`), yet appears only once in the output because SQL scans each row once against the combined predicate.\n\n**Example 1: Match either Senior grade or age > 21:**\n\n```sql\nSELECT * FROM students WHERE grade = 'Senior' OR age > 21;\n```\n\n**Example 2: Match Sophomore or age >= 22:**\n\n```sql\nSELECT id, name, age, grade FROM students WHERE grade = 'Sophomore' OR age >= 22;\n```\n\n**Preview (`grade = 'Senior' OR age > 21`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 4 | Diana | 22 | Senior |",
+    "explanation": {
+      "summary": "The `OR` operator includes every row satisfying at least one predicate. Notice Diana matches BOTH (`Senior` and `age = 22 > 21`), yet appears only once in the output because SQL scans each row once against the combined predicate.",
+      "intuition": "`WHERE cond1 OR cond2` emits each row once whenever either `cond1` or `cond2` evaluates to true.",
+      "approach": "Execute `SELECT * FROM students WHERE grade = 'Senior' OR age > 21;`.",
+      "steps": [
+        "**`FROM students`**: Evaluates all `5` students against `grade = 'Senior' OR age > 21`.",
+        "Only **`Diana`** matches (`id = 4`), emitting `1` row."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students WHERE grade = 'Senior' OR age > 21;",
+          "output": "id | name  | age | grade  | phone    | email\n---+-------+-----+--------+----------+------\n4  | Diana | 22  | Senior | 555-0104 | NULL ",
+          "explanation": "The `OR` operator includes every row satisfying at least one predicate. Notice Diana matches BOTH (`Senior` and `age = 22 > 21`), yet appears only once in the output because SQL scans each row once against the combined predicate."
+        },
+        {
+          "title": "Example 2 — Row deduplication inherent in OR",
+          "input": "Diana matches grade='Senior' (TRUE) AND age > 21 (22 > 21 = TRUE)",
+          "output": "Returned ONCE: 4 | Diana | 22 | Senior | 555-0104 | NULL",
+          "explanation": "Boolean `OR` inside a single `WHERE` tests each table row once (`TRUE OR TRUE = TRUE`), never duplicating rows."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Using `AND` instead of `OR` (accidentally drops hypothetical non-Senior 22-year-olds or 20-year-old Seniors).",
+        "Using `age >= 21`, wrongly catching `Bob (21)`."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "where",
       "logical"
@@ -163,14 +432,82 @@
     "type": "query",
     "difficulty": "medium",
     "title": "IN Operator",
-    "description": "Write a query to get students whose grade is either 'Freshman' or 'Senior'.",
+    "description": {
+      "summary": "Write a query using the **`IN`** operator to fetch **all columns** for students in grade **`'Freshman'`** or **`'Senior'`**.",
+      "context": "`column IN (v1, v2, ...)` expresses discrete set membership concisely instead of chaining repetitive `column = v1 OR column = v2 OR ...` checks.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`6`** columns for **`3`** students: **`Alice`** (`Freshman`), **`Charlie`** (`Freshman`), and **`Diana`** (`Senior`).",
+      "requirements": [
+        "Select all columns (`SELECT *`) from **`students`**.",
+        "Use **`WHERE grade IN ('Freshman', 'Senior')`**."
+      ],
+      "constraints": [
+        "Exclude `'Sophomore'` students (`Bob` and `Eve`).",
+        "Enclose every string value inside single quotes inside the parentheses."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name    | age | grade    | phone    | email             \n---+---------+-----+----------+----------+-------------------\n1  | Alice   | 20  | Freshman | 555-0101 | alice@school.edu  \n3  | Charlie | 19  | Freshman | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior   | 555-0104 | NULL              ",
+          "explanation": "Executing the reference query against the seeded students data produces **3** verified rows."
+        },
+        {
+          "title": "Example 2 — Set exclusion (`Bob` and `Eve`)",
+          "input": "Bob (Sophomore), Eve (Sophomore)",
+          "output": "(0 rows returned for Sophomores)",
+          "explanation": "`'Sophomore'` is outside `('Freshman', 'Senior')`, so both Sophomores are filtered out."
+        }
+      ],
+      "notes": [
+        "Be careful with **`NOT IN (..., NULL)`** in other queries: if `NULL` appears inside `IN`/`NOT IN`, three-valued logic causes `NOT IN` to return zero rows."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use IN to check multiple values",
       "Syntax: column IN (value1, value2)"
     ],
     "solutionSql": "SELECT * FROM students WHERE grade IN ('Freshman', 'Senior');",
-    "explanation": "`IN (v1, v2, ...)` tests whether a column matches any item in a list — cleaner and less error-prone than chained `grade = ... OR grade = ...`. Watch out for `NOT IN` when the list or subquery might contain `NULL`.\n\n**Example 1: Concise list check using IN:**\n\n```sql\nSELECT * FROM students WHERE grade IN ('Freshman', 'Senior');\n```\n\n**Example 2: Exclude values using NOT IN:**\n\n```sql\nSELECT id, name, grade FROM students WHERE grade NOT IN ('Freshman', 'Senior');\n```\n\n**Preview (`grade IN ('Freshman', 'Senior')`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 1 | Alice | 20 | Freshman |\n| 3 | Charlie | 19 | Freshman |\n| 4 | Diana | 22 | Senior |",
+    "explanation": {
+      "summary": "`IN (v1, v2, ...)` tests whether a column matches any item in a list — cleaner and less error-prone than chained `grade = ... OR grade = ...`. Watch out for `NOT IN` when the list or subquery might contain `NULL`.",
+      "intuition": "`x IN (a, b)` is shorthand for `(x = a OR x = b)`.",
+      "approach": "Execute `SELECT * FROM students WHERE grade IN ('Freshman', 'Senior');`.",
+      "steps": [
+        "**`FROM students`**: Scans all `5` students.",
+        "**`WHERE grade IN ('Freshman', 'Senior')`**: Retains `Alice`, `Charlie`, and `Diana` (`3` rows)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students WHERE grade IN ('Freshman', 'Senior');",
+          "output": "id | name    | age | grade    | phone    | email             \n---+---------+-----+----------+----------+-------------------\n1  | Alice   | 20  | Freshman | 555-0101 | alice@school.edu  \n3  | Charlie | 19  | Freshman | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior   | 555-0104 | NULL              ",
+          "explanation": "`IN (v1, v2, ...)` tests whether a column matches any item in a list — cleaner and less error-prone than chained `grade = ... OR grade = ...`. Watch out for `NOT IN` when the list or subquery might contain `NULL`."
+        },
+        {
+          "title": "Example 2 — Set exclusion (`Bob` and `Eve`)",
+          "input": "Bob (Sophomore), Eve (Sophomore)",
+          "output": "(0 rows returned for Sophomores)",
+          "explanation": "`'Sophomore'` is outside `('Freshman', 'Senior')`, so both Sophomores are filtered out."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Using square brackets `['Freshman', 'Senior']` instead of parentheses `(...)`.",
+        "Forgetting single quotes around string values inside `IN`."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "where",
       "in-operator"
@@ -196,14 +533,82 @@
     "type": "query",
     "difficulty": "medium",
     "title": "LIKE Pattern Match",
-    "description": "Write a query to get all teachers whose department starts with 'S'.",
+    "description": {
+      "summary": "Write a query using **`LIKE`** to find all **`teachers`** whose **`department`** starts with capital letter **`'S'`**.",
+      "context": "Pattern matching with `LIKE` lets queries search prefixes, suffixes, and substrings cleanly using `%` (zero or more characters) and `_` (exactly one character).",
+      "tables": [
+        "teachers"
+      ],
+      "inputFormat": "Table **`teachers`** (`4` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Dr. Smith, Prof. Johnson, Dr. Williams, Prof. Brown)\n- `subject` (`TEXT`: Math, English, Science, History), `department` (`TEXT`: Science, Humanities)",
+      "outputFormat": "All **`4`** columns (`id`, `name`, `subject`, `department`) for the **`2`** `'Science'` teachers (**`Dr. Smith`**, **`Dr. Williams`**).",
+      "requirements": [
+        "Select all columns (`SELECT *`) from **`teachers`**.",
+        "Match department prefixes cleanly using **`WHERE department LIKE 'S%'`**."
+      ],
+      "constraints": [
+        "Exclude `'Humanities'` instructors (`Prof. Johnson`, `Prof. Brown`).",
+        "`'S%'` matches strings beginning with `S`; **`'%S%'`** would also match strings containing `S` anywhere later."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded teachers evaluation",
+          "input": "teachers (4 rows):\nid | name          | subject | department\n---+---------------+---------+-----------\n1  | Dr. Smith     | Math    | Science   \n2  | Prof. Johnson | English | Humanities\n3  | Dr. Williams  | Science | Science   \n4  | Prof. Brown   | History | Humanities",
+          "output": "id | name         | subject | department\n---+--------------+---------+-----------\n1  | Dr. Smith    | Math    | Science   \n3  | Dr. Williams | Science | Science   ",
+          "explanation": "Executing the reference query against the seeded teachers data produces **2** verified rows."
+        },
+        {
+          "title": "Example 2 — Wildcard placement ('S%' vs '%S%' vs '%S')",
+          "input": "Values: 'Science', 'Humanities', 'CS'",
+          "output": "'S%' -> matches only 'Science'\n'%s' -> matches 'Humanities' if case-insensitive (in SQLite LIKE is ASCII case-insensitive!)",
+          "explanation": "Placing `%` only after `'S'` anchors the pattern to strings *starting with* `S`."
+        }
+      ],
+      "notes": [
+        "Note: SQLite `LIKE` is case-insensitive for ASCII letters (`a-z`), whereas PostgreSQL `LIKE` is case-sensitive (`ILIKE` is case-insensitive). Always match expected case `'S%'`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use LIKE with % wildcard",
       "'S%' matches any string starting with S"
     ],
     "solutionSql": "SELECT * FROM teachers WHERE department LIKE 'S%';",
-    "explanation": "`LIKE` matches text patterns using `%` (zero or more characters) and `_` (exactly one character). `\"S%\"` retains any value starting with `S` regardless of length.\n\n**Example 1: Teachers whose department starts with 'S':**\n\n```sql\nSELECT * FROM teachers WHERE department LIKE 'S%';\n```\n\n**Example 2: Single-character wildcard and substring search:**\n\n```sql\nSELECT name, subject, department FROM teachers WHERE name LIKE 'Dr.%';\n```\n\n**Preview (`department LIKE 'S%'`):**\n\n| id | name | subject | department |\n| --- | --- | --- | --- |\n| 1 | Dr. Smith | Math | Science |\n| 3 | Dr. Williams | Science | Science |",
+    "explanation": {
+      "summary": "`LIKE` matches text patterns using `%` (zero or more characters) and `_` (exactly one character). `\"S%\"` retains any value starting with `S` regardless of length.",
+      "intuition": "`'S%'` requires character 1 to be `S` followed by zero or more arbitrary characters.",
+      "approach": "Execute `SELECT * FROM teachers WHERE department LIKE 'S%';`.",
+      "steps": [
+        "**`FROM teachers`**: Reads all `4` instructor rows.",
+        "**`WHERE department LIKE 'S%'`**: Matches `'Science'` rows (`Dr. Smith`, `Dr. Williams`); discards `'Humanities'`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM teachers WHERE department LIKE 'S%';",
+          "output": "id | name         | subject | department\n---+--------------+---------+-----------\n1  | Dr. Smith    | Math    | Science   \n3  | Dr. Williams | Science | Science   ",
+          "explanation": "`LIKE` matches text patterns using `%` (zero or more characters) and `_` (exactly one character). `\"S%\"` retains any value starting with `S` regardless of length."
+        },
+        {
+          "title": "Example 2 — Wildcard placement ('S%' vs '%S%' vs '%S')",
+          "input": "Values: 'Science', 'Humanities', 'CS'",
+          "output": "'S%' -> matches only 'Science'\n'%s' -> matches 'Humanities' if case-insensitive (in SQLite LIKE is ASCII case-insensitive!)",
+          "explanation": "Placing `%` only after `'S'` anchors the pattern to strings *starting with* `S`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Using equality `=` instead of `LIKE` (`department = 'S%'` looks literally for the two characters `S%`).",
+        "Using `*` (`'S*'`) instead of SQL wildcard `%`."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "where",
       "like"
@@ -229,14 +634,81 @@
     "type": "debug-query",
     "difficulty": "medium",
     "title": "Fix WHERE Clause",
-    "description": "This query has an error. Fix it: SELECT name FROM students WHERE age = 'twenty';",
+    "description": {
+      "summary": "Debug and repair the type-mismatch bug in the broken query:\n\n```sql\nSELECT name FROM students WHERE age = 'twenty';\n```",
+      "context": "`age` is defined as an **`INTEGER`** column (`19..22`). Comparing an integer column against spelled-out English text `'twenty'` matches zero rows because `'twenty'` is not numeric `20`.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Single column **`name`** for the **`2`** students aged **`20`** (`Alice`, `Eve`).",
+      "requirements": [
+        "Replace `'twenty'` with unquoted integer literal **`20`**.",
+        "Preserve `SELECT name FROM students WHERE age = 20;`."
+      ],
+      "constraints": [
+        "Return `Alice` and `Eve` cleanly (`2` rows)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Broken SQL:\nSELECT name FROM students WHERE age = 'twenty';\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "name \n-----\nAlice\nEve  ",
+          "explanation": "Repairing `SELECT name FROM students WHERE age = 'twenty';` into `SELECT name FROM students WHERE age = 20;` eliminates the defect and emits all **2** expected rows."
+        },
+        {
+          "title": "Example 2 — Broken string literal vs repaired numeric literal",
+          "input": "Broken: WHERE age = 'twenty' -> compares INTEGER age to string 'twenty' (0 matches)\nFixed:  WHERE age = 20       -> matches rows with age = 20",
+          "output": "name\n-----\nAlice\nEve",
+          "explanation": "Integer comparisons expect numeric digits without quotes (`20`), matching `Alice (20)` and `Eve (20)`."
+        }
+      ],
+      "notes": [
+        "Always check data types in the schema: numeric columns use unquoted numbers (`20`), text columns use single-quoted literals (`'Freshman'`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Age is a number, not a string",
       "Remove quotes around the number"
     ],
     "solutionSql": "SELECT name FROM students WHERE age = 20;",
-    "explanation": "Integer columns should be compared against unquoted numeric literals (`20`), not spelled-out text words (`'twenty'`). Unquoted numeric literals prevent unexpected string-to-number coercion differences across SQL engines.\n\n**Example 1: Valid numeric comparison:**\n\n```sql\nSELECT name FROM students WHERE age = 20;\n```\n\n**Example 2: Range comparison with numbers:**\n\n```sql\nSELECT name, age FROM students WHERE age BETWEEN 20 AND 21;\n```\n\n**Preview (`age = 20`):**\n\n| name |\n| --- |\n| Alice |\n| Eve |",
+    "explanation": {
+      "summary": "Integer columns should be compared against unquoted numeric literals (`20`), not spelled-out text words (`'twenty'`). Unquoted numeric literals prevent unexpected string-to-number coercion differences across SQL engines.",
+      "intuition": "Changing text word `'twenty'` into integer `20` aligns filter value type and content with `students.age`.",
+      "approach": "Write `SELECT name FROM students WHERE age = 20;`.",
+      "steps": [
+        "Locate broken literal `'twenty'` in `WHERE age = 'twenty'`.",
+        "Replace `'twenty'` with unquoted `20`.",
+        "Match `Alice` (`age = 20`) and `Eve` (`age = 20`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT name FROM students WHERE age = 20;",
+          "output": "name \n-----\nAlice\nEve  ",
+          "explanation": "Integer columns should be compared against unquoted numeric literals (`20`), not spelled-out text words (`'twenty'`). Unquoted numeric literals prevent unexpected string-to-number coercion differences across SQL engines."
+        },
+        {
+          "title": "Example 2 — Broken string literal vs repaired numeric literal",
+          "input": "Broken: WHERE age = 'twenty' -> compares INTEGER age to string 'twenty' (0 matches)\nFixed:  WHERE age = 20       -> matches rows with age = 20",
+          "output": "name\n-----\nAlice\nEve",
+          "explanation": "Integer comparisons expect numeric digits without quotes (`20`), matching `Alice (20)` and `Eve (20)`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Keeping `'20'` inside quotes (even though SQLite coerces numeric strings in `INTEGER` columns, PostgreSQL and strict SQL reject `INT = TEXT`). Always write unquoted `20`."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "debug",
       "where"
@@ -263,14 +735,83 @@
     "type": "query",
     "difficulty": "hard",
     "title": "Combined Conditions",
-    "description": "Write a query to get students who are Freshmen OR Sophomores, but only if they are older than 19.",
+    "description": {
+      "summary": "Write a query to get **all columns** for students who are **`Freshman` OR `Sophomore`**, **AND** strictly **older than `19`** (`age > 19`).",
+      "context": "Combining `OR` and `AND` in the same `WHERE` clause introduces SQL's highest-impact logic pitfall: `AND` has higher operator precedence than `OR`.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`6`** columns for **`3`** students: **`Alice`** (`Freshman, 20`), **`Bob`** (`Sophomore, 21`), **`Eve`** (`Sophomore, 20`).",
+      "requirements": [
+        "Select all columns (`SELECT *`) from **`students`**.",
+        "Group `(grade = 'Freshman' OR grade = 'Sophomore')` inside parentheses (or use `grade IN ('Freshman', 'Sophomore')`).",
+        "Require **`age > 19`** for both class levels via `AND age > 19`."
+      ],
+      "constraints": [
+        "**Operator precedence:** Writing `grade = 'Freshman' OR grade = 'Sophomore' AND age > 19` without parentheses binds `AND` first (`Freshman of ANY age` OR `Sophomore > 19`), which would falsely admit `Charlie` (`Freshman, age = 19`)!",
+        "Exclude `Charlie` (`age = 19` fails `> 19`) and `Diana` (`grade = 'Senior'`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name  | age | grade     | phone    | email           \n---+-------+-----+-----------+----------+-----------------\n1  | Alice | 20  | Freshman  | 555-0101 | alice@school.edu\n2  | Bob   | 21  | Sophomore | 555-0102 | bob@school.edu  \n5  | Eve   | 20  | Sophomore | NULL     | NULL            ",
+          "explanation": "Executing the reference query against the seeded students data produces **3** verified rows."
+        },
+        {
+          "title": "Example 2 — Parentheses precedence failure on Charlie (Freshman, age 19)",
+          "input": "No parens: WHERE grade = 'Freshman' OR grade = 'Sophomore' AND age > 19\nParsed as: (grade = 'Freshman') OR (grade = 'Sophomore' AND age > 19)",
+          "output": "Incorrectly includes Charlie (Freshman, age 19) -> 4 rows instead of 3!",
+          "explanation": "Without parentheses, `AND` captures only `'Sophomore' AND age > 19`, leaving `'Freshman'` unguarded by `age > 19`."
+        }
+      ],
+      "notes": [
+        "Equivalently, `WHERE grade IN ('Freshman', 'Sophomore') AND age > 19;` avoids mixed `OR`/`AND` precedence completely."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use parentheses to group conditions",
       "Combine OR and AND properly"
     ],
     "solutionSql": "SELECT * FROM students WHERE (grade = 'Freshman' OR grade = 'Sophomore') AND age > 19;",
-    "explanation": "In SQL operator precedence, `AND` binds tighter than `OR` (just like multiplication binds tighter than addition). Without parentheses, `A OR B AND C` means `A OR (B AND C)`, which would let 19-year-old Freshmen slip through!\n\n**Example 1: Parentheses enforce OR before AND:**\n\n```sql\nSELECT * FROM students WHERE (grade = 'Freshman' OR grade = 'Sophomore') AND age > 19;\n```\n\n**Example 2: Equivalent rewrite using IN + AND:**\n\n```sql\nSELECT id, name, age, grade FROM students WHERE grade IN ('Freshman', 'Sophomore') AND age > 19;\n```\n\n**Preview (Grouped `(Freshman OR Sophomore) AND age > 19`):**\n\n| id | name | age | grade |\n| --- | --- | --- | --- |\n| 1 | Alice | 20 | Freshman |\n| 2 | Bob | 21 | Sophomore |\n| 5 | Eve | 20 | Sophomore |",
+    "explanation": {
+      "summary": "In SQL operator precedence, `AND` binds tighter than `OR` (just like multiplication binds tighter than addition). Without parentheses, `A OR B AND C` means `A OR (B AND C)`, which would let 19-year-old Freshmen slip through!",
+      "intuition": "Parenthesizing the `OR` clause forces SQL to evaluate class membership first, then apply `age > 19` to both Freshmen and Sophomores.",
+      "approach": "Execute `SELECT * FROM students WHERE (grade = 'Freshman' OR grade = 'Sophomore') AND age > 19;`.",
+      "steps": [
+        "**`(grade = 'Freshman' OR grade = 'Sophomore')`**: Selects `{Alice (20), Bob (21), Charlie (19), Eve (20)}`; eliminates `Diana (Senior)`.",
+        "**`AND age > 19`**: Eliminates `Charlie (19)`, leaving `Alice (20)`, `Bob (21)`, and `Eve (20)`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students WHERE (grade = 'Freshman' OR grade = 'Sophomore') AND age > 19;",
+          "output": "id | name  | age | grade     | phone    | email           \n---+-------+-----+-----------+----------+-----------------\n1  | Alice | 20  | Freshman  | 555-0101 | alice@school.edu\n2  | Bob   | 21  | Sophomore | 555-0102 | bob@school.edu  \n5  | Eve   | 20  | Sophomore | NULL     | NULL            ",
+          "explanation": "In SQL operator precedence, `AND` binds tighter than `OR` (just like multiplication binds tighter than addition). Without parentheses, `A OR B AND C` means `A OR (B AND C)`, which would let 19-year-old Freshmen slip through!"
+        },
+        {
+          "title": "Example 2 — Parentheses precedence failure on Charlie (Freshman, age 19)",
+          "input": "No parens: WHERE grade = 'Freshman' OR grade = 'Sophomore' AND age > 19\nParsed as: (grade = 'Freshman') OR (grade = 'Sophomore' AND age > 19)",
+          "output": "Incorrectly includes Charlie (Freshman, age 19) -> 4 rows instead of 3!",
+          "explanation": "Without parentheses, `AND` captures only `'Sophomore' AND age > 19`, leaving `'Freshman'` unguarded by `age > 19`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Omitting parentheses around the `OR` pair, which leaks `Charlie (19)` into the output.",
+        "Using `>= 19` instead of strict `> 19`."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "where",
       "complex"
@@ -296,14 +837,79 @@
     "type": "fill-blank",
     "difficulty": "easy",
     "title": "Complete the WHERE Clause",
-    "description": "Complete the query to get teachers who teach Math: SELECT * FROM teachers WHERE subject ___ 'Math';",
+    "description": {
+      "summary": "Fill in the missing comparison operator to retrieve **`teachers`** whose **`subject`** equals **`'Math'`**:\n\n```sql\nSELECT * FROM teachers WHERE subject ___ 'Math';\n```",
+      "context": "Unlike many programming languages (`C`, `Java`, `Python`, `JS`) that use `==` for equality and `=` for assignment, standard SQL uses single **`=`** for comparison inside predicates.",
+      "tables": [
+        "teachers"
+      ],
+      "inputFormat": "Table **`teachers`** (`4` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Dr. Smith, Prof. Johnson, Dr. Williams, Prof. Brown)\n- `subject` (`TEXT`: Math, English, Science, History), `department` (`TEXT`: Science, Humanities)",
+      "outputFormat": "Complete query returning **`1`** matching row (**`Dr. Smith`**).",
+      "requirements": [
+        "Replace `___` with the single SQL equality operator **`=`**."
+      ],
+      "constraints": [
+        "Exact accepted operator is **`=`** (not `==` or `===`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded teachers evaluation",
+          "input": "Template:\nSELECT * FROM teachers WHERE subject ___ 'Math';\n\nSeed table (teachers):\nid | name          | subject | department\n---+---------------+---------+-----------\n1  | Dr. Smith     | Math    | Science   \n2  | Prof. Johnson | English | Humanities\n3  | Dr. Williams  | Science | Science   \n4  | Prof. Brown   | History | Humanities",
+          "output": "id | name      | subject | department\n---+-----------+---------+-----------\n1  | Dr. Smith | Math    | Science   ",
+          "explanation": "Inserting `=` completes valid query `SELECT * FROM teachers WHERE subject = 'Math';`, matching **1** row."
+        },
+        {
+          "title": "Example 2 — Completed equality filter result",
+          "input": "SELECT * FROM teachers WHERE subject = 'Math';",
+          "output": "id | name      | subject | department\n---+-----------+---------+-----------\n1  | Dr. Smith | Math    | Science",
+          "explanation": "Using `=` compares each teacher's `subject` column to `'Math'`, matching `Dr. Smith`."
+        }
+      ],
+      "notes": [
+        "Inside `SET col = val` (`UPDATE`) SQL also uses `=`, with context distinguishing assignment from `WHERE` comparison."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use = for equality comparison",
       "The operator goes between column and value"
     ],
     "solutionSql": "SELECT * FROM teachers WHERE subject = 'Math';",
-    "explanation": "The equality operator `=` checks exact equality between the `subject` column and `'Math'`. Note that `Math` is stored in `teachers.subject`, while `Science` and `Humanities` live in `teachers.department`.\n\n**Example 1: Filter teachers by subject:**\n\n```sql\nSELECT * FROM teachers WHERE subject = 'Math';\n```\n\n**Example 2: Filter teachers by department instead:**\n\n```sql\nSELECT name, subject, department FROM teachers WHERE department = 'Science';\n```\n\n**Preview (`subject = 'Math'`):**\n\n| id | name | subject | department |\n| --- | --- | --- | --- |\n| 1 | Dr. Smith | Math | Science |",
+    "explanation": {
+      "summary": "The equality operator `=` checks exact equality between the `subject` column and `'Math'`. Note that `Math` is stored in `teachers.subject`, while `Science` and `Humanities` live in `teachers.department`.",
+      "intuition": "Standard SQL tests scalar value equality with `=` (while `NULL` tests use `IS NULL`).",
+      "approach": "Enter `=` into the blank.",
+      "steps": [
+        "Inspect `WHERE subject ___ 'Math'`.",
+        "Insert `=` to compare `subject` with string literal `'Math'`, matching `Dr. Smith`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM teachers WHERE subject = 'Math';",
+          "output": "id | name      | subject | department\n---+-----------+---------+-----------\n1  | Dr. Smith | Math    | Science   ",
+          "explanation": "The equality operator `=` checks exact equality between the `subject` column and `'Math'`. Note that `Math` is stored in `teachers.subject`, while `Science` and `Humanities` live in `teachers.department`."
+        },
+        {
+          "title": "Example 2 — Completed equality filter result",
+          "input": "SELECT * FROM teachers WHERE subject = 'Math';",
+          "output": "id | name      | subject | department\n---+-----------+---------+-----------\n1  | Dr. Smith | Math    | Science",
+          "explanation": "Using `=` compares each teacher's `subject` column to `'Math'`, matching `Dr. Smith`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Writing `==` (JavaScript/Python syntax), which causes a SQL syntax error in strict engines."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "where",
       "fill-blank"
@@ -325,14 +931,79 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict Filter Results",
-    "description": "What will this query return? SELECT COUNT(*) AS count FROM students WHERE grade = 'Senior';",
+    "description": {
+      "summary": "Predict the exact output produced by running:\n\n```sql\nSELECT COUNT(*) AS count FROM students WHERE grade = 'Senior';\n```",
+      "context": "Tracing `WHERE` + `COUNT(*)` requires applying row filtering first, then counting only the surviving rows.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** row containing column **`count`** equal to **`1`**.",
+      "requirements": [
+        "Scan `students` (`Alice`: Freshman, `Bob`: Sophomore, `Charlie`: Freshman, `Diana`: Senior, `Eve`: Sophomore).",
+        "Count only `'Senior'` rows (**`1`**) and enter the exact grid output."
+      ],
+      "constraints": [
+        "Column header must be **`count`** with value **`1`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n1    ",
+          "explanation": "Tracing `undefined` yields the exact **1** expected output row shown above."
+        },
+        {
+          "title": "Example 2 — Full breakdown across all 5 student grades",
+          "input": "Students by grade: Freshman (Alice, Charlie = 2), Sophomore (Bob, Eve = 2), Senior (Diana = 1)",
+          "output": "count\n-----\n1",
+          "explanation": "Only `Diana` (`id = 4`) has `grade = 'Senior'`, so `COUNT(*)` evaluates to `1`."
+        }
+      ],
+      "notes": [
+        "Even if `0` rows matched `WHERE grade = 'Graduate'`, `SELECT COUNT(*)` without `GROUP BY` still returns `1` row containing `0`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "How many seniors are there?",
       "COUNT(*) counts all matching rows"
     ],
-    "solutionSql": "",
-    "explanation": "`WHERE` filters rows BEFORE `COUNT(*)` runs. Only one student row (`id = 4`, `Diana`, `Senior`) satisfies `grade = 'Senior'`, so `COUNT(*)` returns `1`.\n\n**Example 1: Count Senior students directly:**\n\n```sql\nSELECT COUNT(*) AS count FROM students WHERE grade = 'Senior';\n```\n\n**Example 2: Count students across every grade to verify:**\n\n```sql\nSELECT grade, COUNT(*) AS student_count FROM students GROUP BY grade ORDER BY student_count DESC;\n```\n\n**Preview (`COUNT(*)` for Senior grade):**\n\n| count |\n| --- |\n| 1 |",
+    "explanation": {
+      "summary": "`WHERE` filters rows BEFORE `COUNT(*)` runs. Only one student row (`id = 4`, `Diana`, `Senior`) satisfies `grade = 'Senior'`, so `COUNT(*)` returns `1`.",
+      "intuition": "`WHERE grade = 'Senior'` leaves only `Diana`'s row, which `COUNT(*)` collapses to `1`.",
+      "approach": "Filter `students` to `'Senior'` -> `[Diana]` -> `COUNT(*)` = `1`.",
+      "steps": [
+        "**`FROM students WHERE grade = 'Senior'`**: Retains only `Diana (id=4)`.",
+        "**`SELECT COUNT(*) AS count`**: Emits `1` row (`count = 1`)."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n1    ",
+          "explanation": "`WHERE` filters rows BEFORE `COUNT(*)` runs. Only one student row (`id = 4`, `Diana`, `Senior`) satisfies `grade = 'Senior'`, so `COUNT(*)` returns `1`."
+        },
+        {
+          "title": "Example 2 — Full breakdown across all 5 student grades",
+          "input": "Students by grade: Freshman (Alice, Charlie = 2), Sophomore (Bob, Eve = 2), Senior (Diana = 1)",
+          "output": "count\n-----\n1",
+          "explanation": "Only `Diana` (`id = 4`) has `grade = 'Senior'`, so `COUNT(*)` evaluates to `1`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Returning `5` (total students) instead of filtered count `1`."
+      ],
+      "keyConcepts": [
+        "WHERE",
+        "Predicates",
+        "Boolean Logic"
+      ]
+    },
     "tags": [
       "where",
       "aggregate"

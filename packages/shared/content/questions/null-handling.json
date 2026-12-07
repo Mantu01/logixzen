@@ -5,14 +5,82 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Find NULL Values",
-    "description": "Write a query to find all students who have a NULL phone number.",
+    "description": {
+      "summary": "Write a query to retrieve **all columns** from **`students`** for students whose **`phone`** is **`NULL`**.",
+      "context": "Missing relational attributes are stored as `NULL` (`UNKNOWN`), not empty string `''`. Standard equality `= NULL` never evaluates to `TRUE`—dedicated `IS NULL` is mandatory.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`6`** columns for the **`2`** students missing phone numbers (**`Charlie`** and **`Eve`**).",
+      "requirements": [
+        "Select all columns (`SELECT *`) from **`students`**.",
+        "Test for nullability strictly using **`WHERE phone IS NULL`**."
+      ],
+      "constraints": [
+        "Never write `phone = NULL` (always returns `0` rows under three-valued SQL logic).",
+        "Seeded NULL phones belong to **`Charlie`** (`id = 3`) and **`Eve`** (`id = 5`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name    | age | grade     | phone | email             \n---+---------+-----+-----------+-------+-------------------\n3  | Charlie | 19  | Freshman  | NULL  | charlie@school.edu\n5  | Eve     | 20  | Sophomore | NULL  | NULL              ",
+          "explanation": "Executing the reference query against the seeded students data produces **2** verified rows."
+        },
+        {
+          "title": "Example 2 — IS NULL match vs = NULL three-valued trap",
+          "input": "Charlie: phone=NULL | Eve: phone=NULL | Alice/Bob/Diana: '555-010x'",
+          "output": "WHERE phone IS NULL -> 2 rows (Charlie, Eve)\nWHERE phone = NULL  -> 0 rows (UNKNOWN !== TRUE)",
+          "explanation": "`phone IS NULL` yields `TRUE` cleanly for `Charlie` and `Eve`, while `phone = NULL` yields `UNKNOWN` everywhere."
+        }
+      ],
+      "notes": [
+        "Notice `Charlie` still has a non-null `email` while `Eve` lacks both `phone` and `email`; checking `phone IS NULL` catches both."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use IS NULL to check for NULL",
       "Cannot use = NULL"
     ],
     "solutionSql": "SELECT * FROM students WHERE phone IS NULL;",
-    "explanation": "In SQL three-valued logic (`TRUE`, `FALSE`, `UNKNOWN`), `NULL` represents an unknown or missing value. Standard equality `phone = NULL` evaluates to `UNKNOWN` (filtered out), so you must always use `IS NULL`.\n\n**Example 1: Find students missing a phone number:**\n\n```sql\nSELECT * FROM students WHERE phone IS NULL;\n```\n\n**Example 2: Count how many students have missing phone vs email:**\n\n```sql\nSELECT SUM(CASE WHEN phone IS NULL THEN 1 ELSE 0 END) AS missing_phone, SUM(CASE WHEN email IS NULL THEN 1 ELSE 0 END) AS missing_email FROM students;\n```\n\n**Preview (`WHERE phone IS NULL`):**\n\n| id | name | grade | phone | email |\n| --- | --- | --- | --- | --- |\n| 3 | Charlie | Freshman | `NULL` | charlie@school.edu |\n| 5 | Eve | Sophomore | `NULL` | `NULL` |",
+    "explanation": {
+      "summary": "In SQL three-valued logic (`TRUE`, `FALSE`, `UNKNOWN`), `NULL` represents an unknown or missing value. Standard equality `phone = NULL` evaluates to `UNKNOWN` (filtered out), so you must always use `IS NULL`.",
+      "intuition": "Because `NULL` means 'unknown value', two unknowns cannot be compared equal with `=`; use `IS NULL` to inspect absence.",
+      "approach": "Execute `SELECT * FROM students WHERE phone IS NULL;`.",
+      "steps": [
+        "**`FROM students`**: Scans all `5` students.",
+        "**`WHERE phone IS NULL`**: Keeps `Charlie` (`id=3`) and `Eve` (`id=5`)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students WHERE phone IS NULL;",
+          "output": "id | name    | age | grade     | phone | email             \n---+---------+-----+-----------+-------+-------------------\n3  | Charlie | 19  | Freshman  | NULL  | charlie@school.edu\n5  | Eve     | 20  | Sophomore | NULL  | NULL              ",
+          "explanation": "In SQL three-valued logic (`TRUE`, `FALSE`, `UNKNOWN`), `NULL` represents an unknown or missing value. Standard equality `phone = NULL` evaluates to `UNKNOWN` (filtered out), so you must always use `IS NULL`."
+        },
+        {
+          "title": "Example 2 — IS NULL match vs = NULL three-valued trap",
+          "input": "Charlie: phone=NULL | Eve: phone=NULL | Alice/Bob/Diana: '555-010x'",
+          "output": "WHERE phone IS NULL -> 2 rows (Charlie, Eve)\nWHERE phone = NULL  -> 0 rows (UNKNOWN !== TRUE)",
+          "explanation": "`phone IS NULL` yields `TRUE` cleanly for `Charlie` and `Eve`, while `phone = NULL` yields `UNKNOWN` everywhere."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Writing `WHERE phone = NULL` or checking `WHERE phone = ''` (empty string differs from `NULL`)."
+      ],
+      "keyConcepts": [
+        "NULL",
+        "IS NULL",
+        "COALESCE",
+        "Three-Valued Logic"
+      ]
+    },
     "tags": [
       "null",
       "is-null"
@@ -38,14 +106,83 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Find Non-NULL Values",
-    "description": "Write a query to find all students who have a non-NULL phone number.",
+    "description": {
+      "summary": "Write a query to find **all columns** for students who **have a non-null phone number (`phone IS NOT NULL`)**.",
+      "context": "Contact outreach lists filter out incomplete rows before calling or texting students, requiring `IS NOT NULL` rather than `!= NULL`.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`6`** columns for **`3`** students (**`Alice`**, **`Bob`**, **`Diana`**).",
+      "requirements": [
+        "Select all columns (`SELECT *`) from **`students`**.",
+        "Filter using **`WHERE phone IS NOT NULL`**."
+      ],
+      "constraints": [
+        "Exclude `Charlie` (`phone = NULL`) and `Eve` (`phone = NULL`).",
+        "Never use `phone != NULL` or `phone <> NULL`—both evaluate to `UNKNOWN` and return `0` rows!"
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name  | age | grade     | phone    | email           \n---+-------+-----+-----------+----------+-----------------\n1  | Alice | 20  | Freshman  | 555-0101 | alice@school.edu\n2  | Bob   | 21  | Sophomore | 555-0102 | bob@school.edu  \n4  | Diana | 22  | Senior    | 555-0104 | NULL            ",
+          "explanation": "Executing the reference query against the seeded students data produces **3** verified rows."
+        },
+        {
+          "title": "Example 2 — Matched contactable students vs excluded NULLs",
+          "input": "555-0101 (Alice), 555-0102 (Bob), NULL (Charlie), 555-0104 (Diana), NULL (Eve)",
+          "output": "Alice (555-0101), Bob (555-0102), Diana (555-0104) -- 3 rows",
+          "explanation": "Notice `Diana` has `email = NULL` yet possesses `'555-0104'` in `phone`, so she stays included."
+        }
+      ],
+      "notes": [
+        "Note keyword order: **`IS NOT NULL`** (not `NOT IS NULL`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use IS NOT NULL",
       "Opposite of IS NULL"
     ],
     "solutionSql": "SELECT * FROM students WHERE phone IS NOT NULL;",
-    "explanation": "`IS NOT NULL` selects only rows where a column holds an actual non-missing value. Like `IS NULL`, never replace it with `!= NULL` or `<> NULL`, which always evaluates to `UNKNOWN`.\n\n**Example 1: Students with recorded phone numbers:**\n\n```sql\nSELECT * FROM students WHERE phone IS NOT NULL;\n```\n\n**Example 2: Students with both phone and email present:**\n\n```sql\nSELECT id, name, phone, email FROM students WHERE phone IS NOT NULL AND email IS NOT NULL;\n```\n\n**Preview (`WHERE phone IS NOT NULL`):**\n\n| id | name | grade | phone |\n| --- | --- | --- | --- |\n| 1 | Alice | Freshman | 555-0101 |\n| 2 | Bob | Sophomore | 555-0102 |\n| 4 | Diana | Senior | 555-0104 |",
+    "explanation": {
+      "summary": "`IS NOT NULL` selects only rows where a column holds an actual non-missing value. Like `IS NULL`, never replace it with `!= NULL` or `<> NULL`, which always evaluates to `UNKNOWN`.",
+      "intuition": "`IS NOT NULL` evaluates to `TRUE` strictly when a concrete phone string is present.",
+      "approach": "Execute `SELECT * FROM students WHERE phone IS NOT NULL;`.",
+      "steps": [
+        "**`FROM students`**: Reads all `5` students.",
+        "**`WHERE phone IS NOT NULL`**: Keeps `Alice`, `Bob`, `Diana` (`3` rows)."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students WHERE phone IS NOT NULL;",
+          "output": "id | name  | age | grade     | phone    | email           \n---+-------+-----+-----------+----------+-----------------\n1  | Alice | 20  | Freshman  | 555-0101 | alice@school.edu\n2  | Bob   | 21  | Sophomore | 555-0102 | bob@school.edu  \n4  | Diana | 22  | Senior    | 555-0104 | NULL            ",
+          "explanation": "`IS NOT NULL` selects only rows where a column holds an actual non-missing value. Like `IS NULL`, never replace it with `!= NULL` or `<> NULL`, which always evaluates to `UNKNOWN`."
+        },
+        {
+          "title": "Example 2 — Matched contactable students vs excluded NULLs",
+          "input": "555-0101 (Alice), 555-0102 (Bob), NULL (Charlie), 555-0104 (Diana), NULL (Eve)",
+          "output": "Alice (555-0101), Bob (555-0102), Diana (555-0104) -- 3 rows",
+          "explanation": "Notice `Diana` has `email = NULL` yet possesses `'555-0104'` in `phone`, so she stays included."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Writing `WHERE phone != NULL` (outputs `0` rows).",
+        "Writing `WHERE phone NOT IS NULL` (syntax error)."
+      ],
+      "keyConcepts": [
+        "NULL",
+        "IS NULL",
+        "COALESCE",
+        "Three-Valued Logic"
+      ]
+    },
     "tags": [
       "null",
       "is-not-null"
@@ -71,14 +208,76 @@
     "type": "mcq-single",
     "difficulty": "easy",
     "title": "NULL Comparison",
-    "description": "How do you check if a value is NULL in SQL?",
+    "description": {
+      "summary": "Select the single valid standard SQL predicate syntax that tests whether a column is **`NULL`**.",
+      "context": "Three-valued boolean logic (`TRUE`, `FALSE`, `UNKNOWN`) separates SQL `NULL` checks from mainstream programming languages (`== null`, `isnull()`).",
+      "inputFormat": "Options:\n- `a`: `WHERE column IS NULL`\n- `b`: `WHERE column = NULL`\n- `c`: `WHERE column == NULL`\n- `d`: `WHERE NULL(column)`",
+      "outputFormat": "Single valid option ID (`a`).",
+      "requirements": [
+        "Select the standard ANSI predicate for null-checking (**`WHERE column IS NULL`**)."
+      ],
+      "constraints": [
+        "Choose Option `a` (`IS NULL`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Evaluating all candidate choices",
+          "input": "a) WHERE column IS NULL\nb) WHERE column = NULL\nc) WHERE column == NULL\nd) WHERE NULL(column)",
+          "output": "Correct choice: a) WHERE column IS NULL",
+          "explanation": "Option **`a`** (`WHERE column IS NULL`) satisfies the question requirement accurately while the remaining three options apply to other operations or invalid syntax."
+        },
+        {
+          "title": "Example — Boolean truth table for SQL NULL comparisons",
+          "input": "NULL = NULL -> UNKNOWN (falsy in WHERE)  |  NULL IS NULL -> TRUE",
+          "output": "Valid predicate: Option (a) WHERE column IS NULL",
+          "explanation": "`=` and `==` compare values and yield `UNKNOWN` on `NULL`; `NULL(column)` is not a SQL function."
+        }
+      ],
+      "notes": [
+        "Modern PostgreSQL/SQLite also support **`IS NOT DISTINCT FROM`** when treating two `NULL`s as equal in joins or equality."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Cannot use = operator",
       "Special syntax required"
     ],
-    "solutionSql": "",
-    "explanation": "Because `NULL` means \"unknown\", comparing `NULL = NULL` asks \"is one unknown equal to another unknown?\" — the SQL answer is `UNKNOWN`, not `TRUE`. Only `IS NULL` and `IS NOT NULL` explicitly inspect nullability.\n\n**Example 1: Filter students missing an email:**\n\n```sql\nSELECT id, name, email FROM students WHERE email IS NULL;\n```\n\n**Example 2: Contrast valid vs broken comparison in practice:**\n\n```sql\nSELECT COUNT(*) AS matched_with_is_null FROM students WHERE email IS NULL;\n```\n\n**Preview (`WHERE email IS NULL`):**\n\n| id | name | email |\n| --- | --- | --- |\n| 4 | Diana | `NULL` |\n| 5 | Eve | `NULL` |",
+    "explanation": {
+      "summary": "Because `NULL` means \"unknown\", comparing `NULL = NULL` asks \"is one unknown equal to another unknown?\" — the SQL answer is `UNKNOWN`, not `TRUE`. Only `IS NULL` and `IS NOT NULL` explicitly inspect nullability.",
+      "intuition": "Always test missing values with `IS NULL` / `IS NOT NULL`, never comparison operators `=`, `!=`, or `<>`.",
+      "approach": "Pick Option `a` (`WHERE column IS NULL`).",
+      "steps": [
+        "Confirm `a` (`IS NULL`) is valid ANSI SQL.",
+        "Eliminate `b` (`= NULL`), `c` (`== NULL`), and `d` (`NULL(...)`)."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "a) WHERE column IS NULL\nb) WHERE column = NULL\nc) WHERE column == NULL\nd) WHERE NULL(column)",
+          "output": "Correct choice: a) WHERE column IS NULL",
+          "explanation": "Because `NULL` means \"unknown\", comparing `NULL = NULL` asks \"is one unknown equal to another unknown?\" — the SQL answer is `UNKNOWN`, not `TRUE`. Only `IS NULL` and `IS NOT NULL` explicitly inspect nullability."
+        },
+        {
+          "title": "Example — Boolean truth table for SQL NULL comparisons",
+          "input": "NULL = NULL -> UNKNOWN (falsy in WHERE)  |  NULL IS NULL -> TRUE",
+          "output": "Valid predicate: Option (a) WHERE column IS NULL",
+          "explanation": "`=` and `==` compare values and yield `UNKNOWN` on `NULL`; `NULL(column)` is not a SQL function."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) concept check",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Guessing `= NULL` (`b`), which compiles cleanly without an error yet always matches `0` rows silently!"
+      ],
+      "keyConcepts": [
+        "NULL",
+        "IS NULL",
+        "COALESCE",
+        "Three-Valued Logic"
+      ]
+    },
     "tags": [
       "null",
       "theory"
@@ -129,14 +328,83 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Replace NULL with Default",
-    "description": "Write a query to show student names, replacing NULL phone with 'N/A'.",
+    "description": {
+      "summary": "Write a query returning every student's **`name`** alongside their **`phone`**, replacing any `NULL` phone number with **`'N/A'`** (aliased **`phone`**).",
+      "context": "UI tables replace raw database `NULL`s with friendly fallback strings like `'N/A'` inside SQL projection using **`COALESCE(expr, fallback)`**.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`5`** student rows containing exact columns **`name`** and **`phone`** (`Charlie` and `Eve` render `'N/A'`).",
+      "requirements": [
+        "Select **`name`** and **`COALESCE(phone, 'N/A') AS phone`** from **`students`**.",
+        "Keep all `5` students (`Alice`, `Bob`, `Charlie`, `Diana`, `Eve`) in output."
+      ],
+      "constraints": [
+        "**Alias strictly checked (`columnNamesMatter: true`):** Must alias **`AS phone`** (`COALESCE(phone, 'N/A') AS phone`).",
+        "Replace `NULL` ONLY for `phone` on `Charlie` and `Eve` with exact `'N/A'`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "name    | phone   \n--------+---------\nAlice   | 555-0101\nBob     | 555-0102\nCharlie | N/A     \nDiana   | 555-0104\nEve     | N/A     ",
+          "explanation": "Executing the reference query against the seeded students data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — Fallback substitution across seeded students",
+          "input": "Alice ('555-0101'), Bob ('555-0102'), Charlie (NULL), Diana ('555-0104'), Eve (NULL)",
+          "output": "name    | phone\n--------+---------\nAlice   | 555-0101\nBob     | 555-0102\nCharlie | N/A\nDiana   | 555-0104\nEve     | N/A",
+          "explanation": "`COALESCE` returns `phone` unchanged when non-null (`Alice`, `Bob`, `Diana`) and falls back to `'N/A'` for `Charlie` and `Eve`."
+        }
+      ],
+      "notes": [
+        "`COALESCE(a, b, ...)` works cleanly across SQLite, PostgreSQL, MySQL, and SQL Server, taking arbitrarily many fallbacks (`IFNULL` only takes 2 and fails in PostgreSQL)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use COALESCE() function",
       "Returns first non-NULL value"
     ],
     "solutionSql": "SELECT name, COALESCE(phone, 'N/A') as phone FROM students;",
-    "explanation": "`COALESCE(val1, val2, ...)` returns the first non-`NULL` argument from left to right. It is ANSI standard across SQLite, PostgreSQL, MySQL, and SQL Server (unlike SQLite-only `IFNULL` which only takes two arguments).\n\n**Example 1: Fallback missing phones to N/A:**\n\n```sql\nSELECT name, COALESCE(phone, 'N/A') as phone FROM students;\n```\n\n**Example 2: Chain multiple fallbacks (phone, then email, then literal):**\n\n```sql\nSELECT name, COALESCE(phone, email, 'No contact') AS best_contact FROM students;\n```\n\n**Preview (`COALESCE(phone, 'N/A')`):**\n\n| name | phone |\n| --- | --- |\n| Alice | 555-0101 |\n| Bob | 555-0102 |\n| Charlie | N/A |\n| Diana | 555-0104 |\n| Eve | N/A |",
+    "explanation": {
+      "summary": "`COALESCE(val1, val2, ...)` returns the first non-`NULL` argument from left to right. It is ANSI standard across SQLite, PostgreSQL, MySQL, and SQL Server (unlike SQLite-only `IFNULL` which only takes two arguments).",
+      "intuition": "`COALESCE` scans arguments left-to-right and returns the first non-null expression.",
+      "approach": "Execute `SELECT name, COALESCE(phone, 'N/A') AS phone FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Loads all `5` students.",
+        "**`COALESCE(phone, 'N/A') AS phone`**: Leaves non-null phone numbers intact and substitutes `'N/A'` for `Charlie` and `Eve`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT name, COALESCE(phone, 'N/A') as phone FROM students;",
+          "output": "name    | phone   \n--------+---------\nAlice   | 555-0101\nBob     | 555-0102\nCharlie | N/A     \nDiana   | 555-0104\nEve     | N/A     ",
+          "explanation": "`COALESCE(val1, val2, ...)` returns the first non-`NULL` argument from left to right. It is ANSI standard across SQLite, PostgreSQL, MySQL, and SQL Server (unlike SQLite-only `IFNULL` which only takes two arguments)."
+        },
+        {
+          "title": "Example 2 — Fallback substitution across seeded students",
+          "input": "Alice ('555-0101'), Bob ('555-0102'), Charlie (NULL), Diana ('555-0104'), Eve (NULL)",
+          "output": "name    | phone\n--------+---------\nAlice   | 555-0101\nBob     | 555-0102\nCharlie | N/A\nDiana   | 555-0104\nEve     | N/A",
+          "explanation": "`COALESCE` returns `phone` unchanged when non-null (`Alice`, `Bob`, `Diana`) and falls back to `'N/A'` for `Charlie` and `Eve`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Omitting `AS phone`, which leaves column header `COALESCE(phone, 'N/A')` and fails `columnNamesMatter`.",
+        "Adding `WHERE phone IS NULL`, dropping `Alice`, `Bob`, and `Diana`."
+      ],
+      "keyConcepts": [
+        "NULL",
+        "IS NULL",
+        "COALESCE",
+        "Three-Valued Logic"
+      ]
+    },
     "tags": [
       "null",
       "coalesce"
@@ -162,14 +430,80 @@
     "type": "debug-query",
     "difficulty": "medium",
     "title": "Fix NULL Query",
-    "description": "This query has an error. Fix it: SELECT * FROM students WHERE phone = NULL;",
+    "description": {
+      "summary": "Debug and repair the silent empty-result bug in the broken query:\n\n```sql\nSELECT * FROM students WHERE phone = NULL;\n```",
+      "context": "Writing `= NULL` never raises a syntax or runtime error in SQL—instead, `phone = NULL` evaluates to `UNKNOWN` for every row and silently outputs `0` rows!",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "All **`6`** columns for the **`2`** students lacking phone numbers (**`Charlie`**, **`Eve`**).",
+      "requirements": [
+        "Replace **`phone = NULL`** with **`phone IS NULL`**."
+      ],
+      "constraints": [
+        "Fixed query must return **`Charlie`** and **`Eve`** (`2` rows)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Broken SQL:\nSELECT * FROM students WHERE phone = NULL;\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name    | age | grade     | phone | email             \n---+---------+-----+-----------+-------+-------------------\n3  | Charlie | 19  | Freshman  | NULL  | charlie@school.edu\n5  | Eve     | 20  | Sophomore | NULL  | NULL              ",
+          "explanation": "Repairing `SELECT * FROM students WHERE phone = NULL;` into `SELECT * FROM students WHERE phone IS NULL;` eliminates the defect and emits all **2** expected rows."
+        },
+        {
+          "title": "Example 2 — Silent 0-row failure vs fixed 2-row output",
+          "input": "Broken: WHERE phone = NULL   -> evaluates UNKNOWN on ALL 5 rows (0 rows)\nFixed:  WHERE phone IS NULL  -> TRUE on id=3 (Charlie) and id=5 (Eve)",
+          "output": "id | name    | age | grade     | phone | email\n---+---------+-----+-----------+-------+-------------------\n3  | Charlie | 19  | Freshman  | NULL  | charlie@school.edu\n5  | Eve     | 20  | Sophomore | NULL  | NULL",
+          "explanation": "Switching `=` to `IS` fixes SQL three-valued logic comparison."
+        }
+      ],
+      "notes": [
+        "Watch for subtle variations like `NOT IN (nullable_col)` where a hidden `NULL` triggers the exact same silent-zero-row trap!"
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Cannot use = with NULL",
       "Use IS NULL instead"
     ],
     "solutionSql": "SELECT * FROM students WHERE phone IS NULL;",
-    "explanation": "`WHERE phone = NULL` compares against unknown and silently returns zero rows instead of raising an error. Switching `= NULL` to `IS NULL` properly finds `Charlie` and `Eve`.\n\n**Example 1: Fixed NULL check using IS NULL:**\n\n```sql\nSELECT * FROM students WHERE phone IS NULL;\n```\n\n**Example 2: Label contact availability across all students:**\n\n```sql\nSELECT name, CASE WHEN phone IS NULL THEN 'Missing' ELSE 'Present' END AS phone_status FROM students;\n```\n\n**Preview (Fixed `WHERE phone IS NULL`):**\n\n| id | name | grade | phone |\n| --- | --- | --- | --- |\n| 3 | Charlie | Freshman | `NULL` |\n| 5 | Eve | Sophomore | `NULL` |",
+    "explanation": {
+      "summary": "`WHERE phone = NULL` compares against unknown and silently returns zero rows instead of raising an error. Switching `= NULL` to `IS NULL` properly finds `Charlie` and `Eve`.",
+      "intuition": "Replace `=` with `IS` whenever comparing against literal `NULL`.",
+      "approach": "Execute `SELECT * FROM students WHERE phone IS NULL;`.",
+      "steps": [
+        "Locate `phone = NULL` causing `UNKNOWN` everywhere.",
+        "Replace with `phone IS NULL` so `Charlie` and `Eve` match."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students WHERE phone IS NULL;",
+          "output": "id | name    | age | grade     | phone | email             \n---+---------+-----+-----------+-------+-------------------\n3  | Charlie | 19  | Freshman  | NULL  | charlie@school.edu\n5  | Eve     | 20  | Sophomore | NULL  | NULL              ",
+          "explanation": "`WHERE phone = NULL` compares against unknown and silently returns zero rows instead of raising an error. Switching `= NULL` to `IS NULL` properly finds `Charlie` and `Eve`."
+        },
+        {
+          "title": "Example 2 — Silent 0-row failure vs fixed 2-row output",
+          "input": "Broken: WHERE phone = NULL   -> evaluates UNKNOWN on ALL 5 rows (0 rows)\nFixed:  WHERE phone IS NULL  -> TRUE on id=3 (Charlie) and id=5 (Eve)",
+          "output": "id | name    | age | grade     | phone | email\n---+---------+-----+-----------+-------+-------------------\n3  | Charlie | 19  | Freshman  | NULL  | charlie@school.edu\n5  | Eve     | 20  | Sophomore | NULL  | NULL",
+          "explanation": "Switching `=` to `IS` fixes SQL three-valued logic comparison."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Trying `phone == NULL` instead of `phone IS NULL`."
+      ],
+      "keyConcepts": [
+        "NULL",
+        "IS NULL",
+        "COALESCE",
+        "Three-Valued Logic"
+      ]
+    },
     "tags": [
       "debug",
       "null"
@@ -196,14 +530,80 @@
     "type": "fill-blank",
     "difficulty": "easy",
     "title": "Complete NULL Check",
-    "description": "Complete the query to find records with missing email: SELECT * FROM students WHERE email ___ NULL;",
+    "description": {
+      "summary": "Fill in the missing SQL keyword to find students missing an **`email`** address:\n\n```sql\nSELECT * FROM students WHERE email ___ NULL;\n```",
+      "context": "Testing nullable `email` requires checking `email IS NULL` cleanly (`Diana` and `Eve` lack campus email addresses in the seed data).",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Completed query returning **`2`** rows (**`Diana`**, **`Eve`**).",
+      "requirements": [
+        "Insert keyword **`IS`** replacing `___`."
+      ],
+      "constraints": [
+        "Only **`IS`** is accepted (not `=` or `==`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Template:\nSELECT * FROM students WHERE email ___ NULL;\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "id | name  | age | grade     | phone    | email\n---+-------+-----+-----------+----------+------\n4  | Diana | 22  | Senior    | 555-0104 | NULL \n5  | Eve   | 20  | Sophomore | NULL     | NULL ",
+          "explanation": "Inserting `IS` completes valid query `SELECT * FROM students WHERE email IS NULL;`, matching **2** rows."
+        },
+        {
+          "title": "Example 2 — Matching missing emails in students",
+          "input": "SELECT * FROM students WHERE email IS NULL;",
+          "output": "4 | Diana | 22 | Senior    | 555-0104 | NULL\n5 | Eve   | 20 | Sophomore | NULL     | NULL",
+          "explanation": "`Diana` and `Eve` both have `email = NULL` and match `email IS NULL` cleanly."
+        }
+      ],
+      "notes": [
+        "Notice `Diana` has a `phone` (`555-0104`) yet lacks an `email`, while `Charlie` lacks a `phone` yet has an `email`!"
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use IS keyword for NULL",
       "Not = operator"
     ],
     "solutionSql": "SELECT * FROM students WHERE email IS NULL;",
-    "explanation": "`IS` must pair with `NULL` to test for missing values (`email IS NULL`). In `students`, `Diana` and `Eve` have `NULL` emails while `Alice`, `Bob`, and `Charlie` have school addresses.\n\n**Example 1: Find students with missing email:**\n\n```sql\nSELECT * FROM students WHERE email IS NULL;\n```\n\n**Example 2: Display students with email replaced by default text:**\n\n```sql\nSELECT name, COALESCE(email, 'pending@school.edu') AS contact_email FROM students;\n```\n\n**Preview (`WHERE email IS NULL`):**\n\n| id | name | email |\n| --- | --- | --- |\n| 4 | Diana | `NULL` |\n| 5 | Eve | `NULL` |",
+    "explanation": {
+      "summary": "`IS` must pair with `NULL` to test for missing values (`email IS NULL`). In `students`, `Diana` and `Eve` have `NULL` emails while `Alice`, `Bob`, and `Charlie` have school addresses.",
+      "intuition": "`IS` forms the standard SQL null-check operator `IS NULL`.",
+      "approach": "Fill in `IS`.",
+      "steps": [
+        "Read `WHERE email ___ NULL`.",
+        "Substitute `IS` so `Diana` and `Eve` match."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT * FROM students WHERE email IS NULL;",
+          "output": "id | name  | age | grade     | phone    | email\n---+-------+-----+-----------+----------+------\n4  | Diana | 22  | Senior    | 555-0104 | NULL \n5  | Eve   | 20  | Sophomore | NULL     | NULL ",
+          "explanation": "`IS` must pair with `NULL` to test for missing values (`email IS NULL`). In `students`, `Diana` and `Eve` have `NULL` emails while `Alice`, `Bob`, and `Charlie` have school addresses."
+        },
+        {
+          "title": "Example 2 — Matching missing emails in students",
+          "input": "SELECT * FROM students WHERE email IS NULL;",
+          "output": "4 | Diana | 22 | Senior    | 555-0104 | NULL\n5 | Eve   | 20 | Sophomore | NULL     | NULL",
+          "explanation": "`Diana` and `Eve` both have `email = NULL` and match `email IS NULL` cleanly."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Entering `=`, returning `0` rows silently."
+      ],
+      "keyConcepts": [
+        "NULL",
+        "IS NULL",
+        "COALESCE",
+        "Three-Valued Logic"
+      ]
+    },
     "tags": [
       "null",
       "fill-blank"
@@ -225,14 +625,80 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict NULL Behavior",
-    "description": "What will this query return? SELECT COUNT(phone) AS count FROM students;",
+    "description": {
+      "summary": "Predict the exact output returned by:\n\n```sql\nSELECT COUNT(phone) AS count FROM students;\n```",
+      "context": "This question contrasts **`COUNT(column)`** (ignores `NULL` values) against **`COUNT(*)`** (counts every row regardless of `NULL` values).",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** summary row containing **`count`** = **`3`**.",
+      "requirements": [
+        "Count only non-null values in `students.phone` (`Alice`, `Bob`, `Diana` = `3`; skip `Charlie` & `Eve`).",
+        "Enter **`3`** under column header **`count`**."
+      ],
+      "constraints": [
+        "Exact column header **`count`** with integer **`3`** (not `5`!)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n3    ",
+          "explanation": "Tracing `undefined` yields the exact **1** expected output row shown above."
+        },
+        {
+          "title": "Example 2 — Why COUNT(phone) is 3 while COUNT(*) is 5",
+          "input": "1: 555-0101 (Alice)\n2: 555-0102 (Bob)\n3: NULL (Charlie) -- SKIPPED\n4: 555-0104 (Diana)\n5: NULL (Eve)     -- SKIPPED",
+          "output": "count\n-----\n3",
+          "explanation": "`COUNT(phone)` increments exclusively for the `3` non-null phone numbers."
+        }
+      ],
+      "notes": [
+        "All standard SQL aggregates (`COUNT(col)`, `SUM(col)`, `AVG(col)`, `MIN(col)`, `MAX(col)`) ignore `NULL`s—only `COUNT(*)` counts rows directly."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "COUNT() ignores NULL values",
       "How many non-NULL phones?"
     ],
-    "solutionSql": "",
-    "explanation": "While `COUNT(*)` counts every row (`5`), `COUNT(column)` skips `NULL` entries. In `students`, `Alice` (`555-0101`), `Bob` (`555-0102`), and `Diana` (`555-0104`) have phone numbers while `Charlie` and `Eve` have `NULL`, so `COUNT(phone)` evaluates to `3`.\n\n**Example 1: Count non-NULL phone entries:**\n\n```sql\nSELECT COUNT(phone) AS count FROM students;\n```\n\n**Example 2: Compare total students, non-NULL phones, and NULL phones:**\n\n```sql\nSELECT COUNT(*) AS total_students, COUNT(phone) AS non_null_phones, COUNT(*) - COUNT(phone) AS null_phones FROM students;\n```\n\n**Preview (`COUNT(*)` vs `COUNT(phone)`):**\n\n| total_students | non_null_phones | null_phones |\n| --- | --- | --- |\n| 5 | 3 | 2 |",
+    "explanation": {
+      "summary": "While `COUNT(*)` counts every row (`5`), `COUNT(column)` skips `NULL` entries. In `students`, `Alice` (`555-0101`), `Bob` (`555-0102`), and `Diana` (`555-0104`) have phone numbers while `Charlie` and `Eve` have `NULL`, so `COUNT(phone)` evaluates to `3`.",
+      "intuition": "Out of `5` students, `2` (`Charlie` and `Eve`) have `phone = NULL`, leaving `3` non-null entries.",
+      "approach": "Exclude the 2 `NULL` phone cells -> `COUNT(phone) = 3`.",
+      "steps": [
+        "Inspect `phone` across `students`: 3 strings, 2 `NULL`s.",
+        "`COUNT(phone)` skips `NULL`s, outputting `count = 3`."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n3    ",
+          "explanation": "While `COUNT(*)` counts every row (`5`), `COUNT(column)` skips `NULL` entries. In `students`, `Alice` (`555-0101`), `Bob` (`555-0102`), and `Diana` (`555-0104`) have phone numbers while `Charlie` and `Eve` have `NULL`, so `COUNT(phone)` evaluates to `3`."
+        },
+        {
+          "title": "Example 2 — Why COUNT(phone) is 3 while COUNT(*) is 5",
+          "input": "1: 555-0101 (Alice)\n2: 555-0102 (Bob)\n3: NULL (Charlie) -- SKIPPED\n4: 555-0104 (Diana)\n5: NULL (Eve)     -- SKIPPED",
+          "output": "count\n-----\n3",
+          "explanation": "`COUNT(phone)` increments exclusively for the `3` non-null phone numbers."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Answering `5` by confusing `COUNT(phone)` with `COUNT(*)`."
+      ],
+      "keyConcepts": [
+        "NULL",
+        "IS NULL",
+        "COALESCE",
+        "Three-Valued Logic"
+      ]
+    },
     "tags": [
       "null",
       "count"

@@ -22,6 +22,7 @@ interface PageShellProps {
   subtitle?: string;
   breadcrumbs?: BreadcrumbItem[];
   backHref?: string;
+  backLabel?: string;
   showBack?: boolean;
   fallbackBackHref?: string;
   actions?: React.ReactNode;
@@ -36,6 +37,7 @@ export function PageShell({
   subtitle,
   breadcrumbs,
   backHref,
+  backLabel,
   showBack = false,
   fallbackBackHref = "/playground",
   actions,
@@ -45,6 +47,10 @@ export function PageShell({
   toolbar,
 }: PageShellProps): React.ReactElement {
   const router = useRouter();
+  const resolvedBackLabel =
+    backLabel ??
+    breadcrumbs?.find((crumb) => crumb.href === backHref)?.label ??
+    "previous view";
 
   const handleBack = (): void => {
     if (backHref) {
@@ -77,7 +83,7 @@ export function PageShell({
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                {backHref ? `Back to ${backHref}` : "Go back"}
+                {backHref ? `Back to ${resolvedBackLabel}` : "Go back"}
               </TooltipContent>
             </Tooltip>
           ) : null}

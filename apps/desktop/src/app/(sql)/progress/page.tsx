@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Award,
   Download,
@@ -35,7 +35,7 @@ import { useProgressStore } from "@/stores/useProgressStore";
 import { usePackStore } from "@/stores/usePackStore";
 import { saveTextFile } from "@/lib/save-file";
 import { dateKey } from "@/lib/date-key";
-import { cn } from "@logixzen/ui/lib/utils";
+import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 
 export default function ProgressPage(): React.ReactElement {
   const solvedQuestions = useProgressStore((state) => state.solvedQuestions);
@@ -47,6 +47,7 @@ export default function ProgressPage(): React.ReactElement {
   const resetProgress = useProgressStore((state) => state.resetProgress);
   const questionTotal = usePackStore((state) => state.questions.length);
   const hydrated = usePackStore((state) => state.hydrated);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const solved = solvedQuestions.size;
   const completion =
@@ -76,11 +77,16 @@ export default function ProgressPage(): React.ReactElement {
   }
 
   const exportFile = async (): Promise<void> => {
-    await saveTextFile(
-      "logixzen-progress.json",
-      exportProgress(),
-      [{ name: "JSON", extensions: ["json"] }],
-    );
+    setExportError(null);
+    try {
+      await saveTextFile(
+        "logixzen-progress.json",
+        exportProgress(),
+        [{ name: "JSON", extensions: ["json"] }],
+      );
+    } catch (error) {
+      setExportError(`Export failed: ${errorMessage(error)}`);
+    }
   };
 
   return (
@@ -126,6 +132,11 @@ export default function ProgressPage(): React.ReactElement {
       }
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4">
+        {exportError ? (
+          <div className="border border-destructive/40 bg-destructive/10 px-3 py-2 font-mono text-[11.5px] text-destructive">
+            {exportError}
+          </div>
+        ) : null}
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           <StatTile
             label="Completion"

@@ -29,6 +29,7 @@ import {
   AnswerInputs,
   GradeReport,
   HintPanel,
+  QuestionDescriptionPanel,
   SolutionPanel,
 } from "@logixzen/ui/components/practice-blocks";
 import { PlaygroundResultPanel } from "@logixzen/ui/components/result-panel";
@@ -248,9 +249,7 @@ function QuestionWorkspace({
         </span>
       </div>
 
-      <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/90">
-        {question.description}
-      </p>
+      <QuestionDescriptionPanel description={question.description} />
 
       {question.type === "debug-query" ? (
         <div className="border border-error/30 bg-error/5 p-3">

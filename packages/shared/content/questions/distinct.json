@@ -5,14 +5,79 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Unique Grades",
-    "description": "Write a query to get all unique grade values from the students table.",
+    "description": {
+      "summary": "Write a query returning all **unique `grade` values** from the **`students`** table.",
+      "context": "Class rosters repeat `'Freshman'` and `'Sophomore'` across multiple students; `DISTINCT` extracts the clean vocabulary of grade levels present.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Single column **`grade`** containing **`3`** unique strings (`Freshman`, `Sophomore`, `Senior`).",
+      "requirements": [
+        "Select **`DISTINCT grade`** from **`students`**."
+      ],
+      "constraints": [
+        "Return exactly `3` rows rather than `5` (`DISTINCT` removes duplicates)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "grade    \n---------\nFreshman \nSophomore\nSenior   ",
+          "explanation": "Executing the reference query against the seeded students data produces **3** verified rows."
+        },
+        {
+          "title": "Example 2 — Input duplicates vs deduplicated output",
+          "input": "Input grades: ('Freshman', 'Sophomore', 'Freshman', 'Senior', 'Sophomore')",
+          "output": "grade\n---------\nFreshman\nSophomore\nSenior",
+          "explanation": "Deduplication collapses both pairs of duplicate grade levels down to 3 unique values."
+        }
+      ],
+      "notes": [
+        "Alternatively `SELECT grade FROM students GROUP BY grade;` yields the same distinct set without row counts."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use DISTINCT keyword",
       "Place it after SELECT"
     ],
     "solutionSql": "SELECT DISTINCT grade FROM students;",
-    "explanation": "`SELECT DISTINCT grade` collapses repeated grade strings across all student rows, returning one row per unique value (`Freshman`, `Sophomore`, `Senior`).\n\n**Example 1: Retrieve unique student grades:**\n\n```sql\nSELECT DISTINCT grade FROM students;\n```\n\n**Example 2: Sort unique grades alphabetically:**\n\n```sql\nSELECT DISTINCT grade FROM students ORDER BY grade ASC;\n```\n\n**Preview (`SELECT DISTINCT grade`):**\n\n| grade |\n| --- |\n| Freshman |\n| Sophomore |\n| Senior |",
+    "explanation": {
+      "summary": "`SELECT DISTINCT grade` collapses repeated grade strings across all student rows, returning one row per unique value (`Freshman`, `Sophomore`, `Senior`).",
+      "intuition": "`SELECT DISTINCT` deduplicates identical column values across output rows.",
+      "approach": "Execute `SELECT DISTINCT grade FROM students;`.",
+      "steps": [
+        "**`FROM students`**: Reads all `5` grades.",
+        "**`DISTINCT grade`**: Emits `{Freshman, Sophomore, Senior}`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT DISTINCT grade FROM students;",
+          "output": "grade    \n---------\nFreshman \nSophomore\nSenior   ",
+          "explanation": "`SELECT DISTINCT grade` collapses repeated grade strings across all student rows, returning one row per unique value (`Freshman`, `Sophomore`, `Senior`)."
+        },
+        {
+          "title": "Example 2 — Input duplicates vs deduplicated output",
+          "input": "Input grades: ('Freshman', 'Sophomore', 'Freshman', 'Senior', 'Sophomore')",
+          "output": "grade\n---------\nFreshman\nSophomore\nSenior",
+          "explanation": "Deduplication collapses both pairs of duplicate grade levels down to 3 unique values."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Omitting `DISTINCT`, outputting duplicate `'Freshman'` and `'Sophomore'` rows."
+      ],
+      "keyConcepts": [
+        "DISTINCT",
+        "COUNT(DISTINCT)",
+        "Deduplication"
+      ]
+    },
     "tags": [
       "distinct",
       "basics"
@@ -38,14 +103,79 @@
     "type": "query",
     "difficulty": "easy",
     "title": "Unique Departments",
-    "description": "Write a query to get all unique departments from the teachers table.",
+    "description": {
+      "summary": "Write a query retrieving all **unique `department` names** from the **`teachers`** table.",
+      "context": "Faculty tables repeat department labels when multiple teachers work in the same division; `DISTINCT` builds a clean department picker list.",
+      "tables": [
+        "teachers"
+      ],
+      "inputFormat": "Table **`teachers`** (`4` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Dr. Smith, Prof. Johnson, Dr. Williams, Prof. Brown)\n- `subject` (`TEXT`: Math, English, Science, History), `department` (`TEXT`: Science, Humanities)",
+      "outputFormat": "Single column **`department`** containing **`2`** unique values (`Science`, `Humanities`).",
+      "requirements": [
+        "Select **`DISTINCT department`** from **`teachers`**."
+      ],
+      "constraints": [
+        "Collapse `4` teacher rows into **`2`** unique departments (`Science` and `Humanities`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded teachers evaluation",
+          "input": "teachers (4 rows):\nid | name          | subject | department\n---+---------------+---------+-----------\n1  | Dr. Smith     | Math    | Science   \n2  | Prof. Johnson | English | Humanities\n3  | Dr. Williams  | Science | Science   \n4  | Prof. Brown   | History | Humanities",
+          "output": "department\n----------\nScience   \nHumanities",
+          "explanation": "Executing the reference query against the seeded teachers data produces **2** verified rows."
+        },
+        {
+          "title": "Example 2 — Faculty distribution collapsing to 2 unique departments",
+          "input": "Dr. Smith (Science), Prof. Johnson (Humanities), Dr. Williams (Science), Prof. Brown (Humanities)",
+          "output": "department\n----------\nScience\nHumanities",
+          "explanation": "Although `4` instructors teach across the school, only `2` unique department labels exist."
+        }
+      ],
+      "notes": [
+        "Remember `DISTINCT` applies across *all* columns following `SELECT`, not only the first one!"
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use DISTINCT on department column",
       "Table is teachers"
     ],
     "solutionSql": "SELECT DISTINCT department FROM teachers;",
-    "explanation": "Although `teachers` has 4 rows (`Dr. Smith`, `Prof. Johnson`, `Dr. Williams`, `Prof. Brown`), they belong to only 2 distinct departments: `Science` and `Humanities`.\n\n**Example 1: Unique departments from teachers:**\n\n```sql\nSELECT DISTINCT department FROM teachers;\n```\n\n**Example 2: Unique pairs of (department, subject):**\n\n```sql\nSELECT DISTINCT department, subject FROM teachers ORDER BY department, subject;\n```\n\n**Preview (`SELECT DISTINCT department`):**\n\n| department |\n| --- |\n| Science |\n| Humanities |",
+    "explanation": {
+      "summary": "Although `teachers` has 4 rows (`Dr. Smith`, `Prof. Johnson`, `Dr. Williams`, `Prof. Brown`), they belong to only 2 distinct departments: `Science` and `Humanities`.",
+      "intuition": "Deduplicating `teachers.department` reduces `{Science, Humanities, Science, Humanities}` to `2` rows.",
+      "approach": "Execute `SELECT DISTINCT department FROM teachers;`.",
+      "steps": [
+        "**`FROM teachers`**: Reads all `4` faculty records.",
+        "**`SELECT DISTINCT department`**: Outputs `'Science'` and `'Humanities'`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT DISTINCT department FROM teachers;",
+          "output": "department\n----------\nScience   \nHumanities",
+          "explanation": "Although `teachers` has 4 rows (`Dr. Smith`, `Prof. Johnson`, `Dr. Williams`, `Prof. Brown`), they belong to only 2 distinct departments: `Science` and `Humanities`."
+        },
+        {
+          "title": "Example 2 — Faculty distribution collapsing to 2 unique departments",
+          "input": "Dr. Smith (Science), Prof. Johnson (Humanities), Dr. Williams (Science), Prof. Brown (Humanities)",
+          "output": "department\n----------\nScience\nHumanities",
+          "explanation": "Although `4` instructors teach across the school, only `2` unique department labels exist."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Adding `subject` (`SELECT DISTINCT department, subject`), which outputs all `4` rows because subjects differ."
+      ],
+      "keyConcepts": [
+        "DISTINCT",
+        "COUNT(DISTINCT)",
+        "Deduplication"
+      ]
+    },
     "tags": [
       "distinct",
       "departments"
@@ -71,14 +201,75 @@
     "type": "mcq-single",
     "difficulty": "easy",
     "title": "DISTINCT Purpose",
-    "description": "What does the DISTINCT keyword do in SQL?",
+    "description": {
+      "summary": "Select the statement that accurately describes what **`DISTINCT`** does in a SQL `SELECT` query.",
+      "context": "Beginners often confuse deduplication (`DISTINCT`) with sorting (`ORDER BY`), truncation (`LIMIT`), or table combining (`JOIN`).",
+      "inputFormat": "Options:\n- `a`: `Removes duplicate rows`\n- `b`: `Sorts results alphabetically`\n- `c`: `Limits the number of rows`\n- `d`: `Joins multiple tables`",
+      "outputFormat": "Single correct option ID (`a`).",
+      "requirements": [
+        "Identify the option describing duplicate elimination in query output (**`Removes duplicate rows`**)."
+      ],
+      "constraints": [
+        "Single choice: pick Option `a`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Evaluating all candidate choices",
+          "input": "a) Removes duplicate rows\nb) Sorts results alphabetically\nc) Limits the number of rows\nd) Joins multiple tables",
+          "output": "Correct choice: a) Removes duplicate rows",
+          "explanation": "Option **`a`** (`Removes duplicate rows`) satisfies the question requirement accurately while the remaining three options apply to other operations or invalid syntax."
+        },
+        {
+          "title": "Example — Keyword separation across SQL clauses",
+          "input": "DISTINCT -> removes duplicates | ORDER BY -> sorts | LIMIT -> caps count | JOIN -> merges tables",
+          "output": "Correct answer: Option (a) Removes duplicate rows",
+          "explanation": "Even if a database sorts internally to deduplicate, `DISTINCT` guarantees only uniqueness—not alphabetical order."
+        }
+      ],
+      "notes": [
+        "If sorted unique values are needed, explicitly combine `SELECT DISTINCT col ... ORDER BY col;`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "It affects duplicates",
       "It works with SELECT"
     ],
-    "solutionSql": "",
-    "explanation": "`DISTINCT` applies across the entire column list in `SELECT` — removing duplicate row combinations. It never sorts results (`ORDER BY` does), limits rows (`LIMIT`), or combines tables (`JOIN`).\n\n**Example 1: Unique enrollment semesters across all 10 records:**\n\n```sql\nSELECT DISTINCT semester FROM enrollments;\n```\n\n**Example 2: Unique (semester, grade) combinations:**\n\n```sql\nSELECT DISTINCT semester, grade FROM enrollments ORDER BY semester, grade;\n```\n\n**Preview (`SELECT DISTINCT semester`):**\n\n| semester |\n| --- |\n| Fall 2023 |\n| Spring 2024 |",
+    "explanation": {
+      "summary": "`DISTINCT` applies across the entire column list in `SELECT` — removing duplicate row combinations. It never sorts results (`ORDER BY` does), limits rows (`LIMIT`), or combines tables (`JOIN`).",
+      "intuition": "`DISTINCT` strips identical output tuples while leaving ordering unchanged unless `ORDER BY` is present.",
+      "approach": "Select Option `a` (`Removes duplicate rows`).",
+      "steps": [
+        "Verify `a` matches duplicate removal.",
+        "Eliminate `b` (`ORDER BY`), `c` (`LIMIT`), and `d` (`JOIN`)."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "a) Removes duplicate rows\nb) Sorts results alphabetically\nc) Limits the number of rows\nd) Joins multiple tables",
+          "output": "Correct choice: a) Removes duplicate rows",
+          "explanation": "`DISTINCT` applies across the entire column list in `SELECT` — removing duplicate row combinations. It never sorts results (`ORDER BY` does), limits rows (`LIMIT`), or combines tables (`JOIN`)."
+        },
+        {
+          "title": "Example — Keyword separation across SQL clauses",
+          "input": "DISTINCT -> removes duplicates | ORDER BY -> sorts | LIMIT -> caps count | JOIN -> merges tables",
+          "output": "Correct answer: Option (a) Removes duplicate rows",
+          "explanation": "Even if a database sorts internally to deduplicate, `DISTINCT` guarantees only uniqueness—not alphabetical order."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) concept check",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Assuming `DISTINCT` guarantees sorted output without adding `ORDER BY`."
+      ],
+      "keyConcepts": [
+        "DISTINCT",
+        "COUNT(DISTINCT)",
+        "Deduplication"
+      ]
+    },
     "tags": [
       "distinct",
       "theory"
@@ -129,14 +320,79 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Distinct Course Titles",
-    "description": "Write a query to get all unique course titles.",
+    "description": {
+      "summary": "Write a query returning all **unique course `title`** values from the **`courses`** table.",
+      "context": "Catalog uniqueness checks confirm distinct offered titles—and even when every row happens to be unique, `SELECT DISTINCT` defends against duplicate curriculum entries.",
+      "tables": [
+        "courses"
+      ],
+      "inputFormat": "Table **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)",
+      "outputFormat": "Single column **`title`** containing all **`5`** distinct titles (`Algebra`, `English Literature`, `Physics`, `World History`, `Calculus`).",
+      "requirements": [
+        "Select **`DISTINCT title`** from **`courses`**."
+      ],
+      "constraints": [
+        "Query column **`title`** (not `name`) from **`courses`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded courses evaluation",
+          "input": "courses (5 rows):\nid | title              | teacher_id | credits\n---+--------------------+------------+--------\n1  | Algebra            | 1          | 4      \n2  | English Literature | 2          | 3      \n3  | Physics            | 3          | 4      \n4  | World History      | 4          | 3      \n5  | Calculus           | 1          | 4      ",
+          "output": "title             \n------------------\nAlgebra           \nEnglish Literature\nPhysics           \nWorld History     \nCalculus          ",
+          "explanation": "Executing the reference query against the seeded courses data produces **5** verified rows."
+        },
+        {
+          "title": "Example 2 — All 5 seeded courses are already distinct",
+          "input": "Algebra, English Literature, Physics, World History, Calculus",
+          "output": "title\n------------------\nAlgebra\nEnglish Literature\nPhysics\nWorld History\nCalculus",
+          "explanation": "Every title is already unique in the seed data, so `SELECT DISTINCT title` returns all `5` titles safely."
+        }
+      ],
+      "notes": [
+        "Prefer querying normalized primary tables rather than applying unnecessary `DISTINCT` across badly joined tables to hide accidental Cartesian blowups."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use DISTINCT with title column",
       "Table is courses"
     ],
     "solutionSql": "SELECT DISTINCT title FROM courses;",
-    "explanation": "Applying `SELECT DISTINCT title` ensures each course title appears at most once even if multiple sections or instructors ever offered identically named courses.\n\n**Example 1: Distinct course titles:**\n\n```sql\nSELECT DISTINCT title FROM courses;\n```\n\n**Example 2: Distinct teacher IDs actively assigned to courses:**\n\n```sql\nSELECT DISTINCT teacher_id FROM courses ORDER BY teacher_id;\n```\n\n**Preview (`SELECT DISTINCT title FROM courses`):**\n\n| title |\n| --- |\n| Algebra |\n| English Literature |\n| Physics |\n| World History |\n| Calculus |",
+    "explanation": {
+      "summary": "Applying `SELECT DISTINCT title` ensures each course title appears at most once even if multiple sections or instructors ever offered identically named courses.",
+      "intuition": "`SELECT DISTINCT title` guarantees duplicate course titles cannot repeat in output.",
+      "approach": "Execute `SELECT DISTINCT title FROM courses;`.",
+      "steps": [
+        "**`FROM courses`**: Reads all `5` courses.",
+        "**`SELECT DISTINCT title`**: Deduplicates and returns all `5` distinct titles."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT DISTINCT title FROM courses;",
+          "output": "title             \n------------------\nAlgebra           \nEnglish Literature\nPhysics           \nWorld History     \nCalculus          ",
+          "explanation": "Applying `SELECT DISTINCT title` ensures each course title appears at most once even if multiple sections or instructors ever offered identically named courses."
+        },
+        {
+          "title": "Example 2 — All 5 seeded courses are already distinct",
+          "input": "Algebra, English Literature, Physics, World History, Calculus",
+          "output": "title\n------------------\nAlgebra\nEnglish Literature\nPhysics\nWorld History\nCalculus",
+          "explanation": "Every title is already unique in the seed data, so `SELECT DISTINCT title` returns all `5` titles safely."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Using nonexistent column `name` (`SELECT DISTINCT name FROM courses`) instead of `title`."
+      ],
+      "keyConcepts": [
+        "DISTINCT",
+        "COUNT(DISTINCT)",
+        "Deduplication"
+      ]
+    },
     "tags": [
       "distinct",
       "courses"
@@ -162,14 +418,80 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict Distinct Grades",
-    "description": "What will this query return? SELECT COUNT(DISTINCT grade) AS count FROM students;",
+    "description": {
+      "summary": "Predict the exact output returned by:\n\n```sql\nSELECT COUNT(DISTINCT grade) AS count FROM students;\n```",
+      "context": "Nesting `DISTINCT` inside `COUNT(...)` computes the number of distinct categories in a single scalar cell without returning the category list itself.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`1`** row containing column **`count`** = **`3`**.",
+      "requirements": [
+        "Inspect all `5` values of `students.grade` (`Freshman`, `Sophomore`, `Freshman`, `Senior`, `Sophomore`).",
+        "Deduplicate unique labels (`3`) and enter **`3`** under header **`count`**."
+      ],
+      "constraints": [
+        "Exact column header **`count`**, value **`3`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n3    ",
+          "explanation": "Tracing `undefined` yields the exact **1** expected output row shown above."
+        },
+        {
+          "title": "Example 2 — Step-by-step evaluation vs non-distinct count",
+          "input": "All 5 grades -> unique set: {'Freshman', 'Sophomore', 'Senior'}",
+          "output": "count\n-----\n3",
+          "explanation": "Because `DISTINCT` executes inside `COUNT(...)` before counting, the 5 input rows yield `3` distinct grade counts."
+        }
+      ],
+      "notes": [
+        "Note: `SELECT DISTINCT COUNT(grade)` is NOT equivalent! Applying `DISTINCT` *outside* `COUNT` runs after counting (`5`) and outputs `5`!"
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "How many unique grades exist?",
       "Freshman, Sophomore, Senior = 3"
     ],
-    "solutionSql": "",
-    "explanation": "`COUNT(DISTINCT column)` first deduplicates the values in `grade` (`Freshman`, `Sophomore`, `Senior`) and then counts how many unique values remain (`3`), rather than counting all `5` student rows.\n\n**Example 1: Count unique grades:**\n\n```sql\nSELECT COUNT(DISTINCT grade) AS count FROM students;\n```\n\n**Example 2: Compare total students vs distinct grades:**\n\n```sql\nSELECT COUNT(*) AS total_rows, COUNT(DISTINCT grade) AS unique_grades FROM students;\n```\n\n**Preview (`COUNT(*)` vs `COUNT(DISTINCT grade)`):**\n\n| total_rows | unique_grades |\n| --- | --- |\n| 5 | 3 |",
+    "explanation": {
+      "summary": "`COUNT(DISTINCT column)` first deduplicates the values in `grade` (`Freshman`, `Sophomore`, `Senior`) and then counts how many unique values remain (`3`), rather than counting all `5` student rows.",
+      "intuition": "`COUNT(DISTINCT col)` counts cardinality of distinct non-null values (`3`).",
+      "approach": "Distinct `{Freshman, Sophomore, Senior}` -> size `3`.",
+      "steps": [
+        "Extract all `5` grades from `students`.",
+        "Deduplicate -> `3` distinct strings.",
+        "Output 1 row with `count = 3`."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "count\n-----\n3    ",
+          "explanation": "`COUNT(DISTINCT column)` first deduplicates the values in `grade` (`Freshman`, `Sophomore`, `Senior`) and then counts how many unique values remain (`3`), rather than counting all `5` student rows."
+        },
+        {
+          "title": "Example 2 — Step-by-step evaluation vs non-distinct count",
+          "input": "All 5 grades -> unique set: {'Freshman', 'Sophomore', 'Senior'}",
+          "output": "count\n-----\n3",
+          "explanation": "Because `DISTINCT` executes inside `COUNT(...)` before counting, the 5 input rows yield `3` distinct grade counts."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Predicting `5` (confusing total rows with unique grade count)."
+      ],
+      "keyConcepts": [
+        "DISTINCT",
+        "COUNT(DISTINCT)",
+        "Deduplication"
+      ]
+    },
     "tags": [
       "distinct",
       "count"
@@ -207,14 +529,79 @@
     "type": "fill-blank",
     "difficulty": "easy",
     "title": "Complete DISTINCT Query",
-    "description": "Complete the query to get unique subjects: SELECT ___ subject FROM teachers;",
+    "description": {
+      "summary": "Fill in the missing SQL keyword so the query returns **unique subjects** from **`teachers`**:\n\n```sql\nSELECT ___ subject FROM teachers;\n```",
+      "context": "Removing duplicate values directly in projection requires placing `DISTINCT` immediately between `SELECT` and the first expression.",
+      "tables": [
+        "teachers"
+      ],
+      "inputFormat": "Table **`teachers`** (`4` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Dr. Smith, Prof. Johnson, Dr. Williams, Prof. Brown)\n- `subject` (`TEXT`: Math, English, Science, History), `department` (`TEXT`: Science, Humanities)",
+      "outputFormat": "Completed query returning **`4`** unique subjects (`Math`, `English`, `Science`, `History`).",
+      "requirements": [
+        "Insert keyword **`DISTINCT`** in place of `___`."
+      ],
+      "constraints": [
+        "Exact accepted token: **`DISTINCT`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded teachers evaluation",
+          "input": "Template:\nSELECT ___ subject FROM teachers;\n\nSeed table (teachers):\nid | name          | subject | department\n---+---------------+---------+-----------\n1  | Dr. Smith     | Math    | Science   \n2  | Prof. Johnson | English | Humanities\n3  | Dr. Williams  | Science | Science   \n4  | Prof. Brown   | History | Humanities",
+          "output": "subject\n-------\nMath   \nEnglish\nScience\nHistory",
+          "explanation": "Inserting `DISTINCT` completes valid query `SELECT DISTINCT subject FROM teachers;`, matching **4** rows."
+        },
+        {
+          "title": "Example 2 — Completed query output on teachers",
+          "input": "SELECT DISTINCT subject FROM teachers;",
+          "output": "subject\n-------\nMath\nEnglish\nScience\nHistory",
+          "explanation": "Placing `DISTINCT` right after `SELECT` returns every distinct subject across the `teachers` table."
+        }
+      ],
+      "notes": [
+        "Avoid deprecated aliases like `UNIQUE` (Oracle legacy syntax)—ANSI SQL uses `DISTINCT` universally."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use DISTINCT before the column name",
       "It goes right after SELECT"
     ],
     "solutionSql": "SELECT DISTINCT subject FROM teachers;",
-    "explanation": "Place `DISTINCT` right after `SELECT` and before the first column name so SQL deduplicates the returned values before sending the result set.\n\n**Example 1: Complete DISTINCT query:**\n\n```sql\nSELECT DISTINCT subject FROM teachers;\n```\n\n**Example 2: Count distinct subjects taught:**\n\n```sql\nSELECT COUNT(DISTINCT subject) AS unique_subjects FROM teachers;\n```\n\n**Preview (`SELECT DISTINCT subject`):**\n\n| subject |\n| --- |\n| Math |\n| English |\n| Science |\n| History |",
+    "explanation": {
+      "summary": "Place `DISTINCT` right after `SELECT` and before the first column name so SQL deduplicates the returned values before sending the result set.",
+      "intuition": "`SELECT DISTINCT column` guarantees unique projected rows.",
+      "approach": "Fill in `DISTINCT`.",
+      "steps": [
+        "Examine template `SELECT ___ subject FROM teachers;`.",
+        "Substitute `DISTINCT` right after `SELECT`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT DISTINCT subject FROM teachers;",
+          "output": "subject\n-------\nMath   \nEnglish\nScience\nHistory",
+          "explanation": "Place `DISTINCT` right after `SELECT` and before the first column name so SQL deduplicates the returned values before sending the result set."
+        },
+        {
+          "title": "Example 2 — Completed query output on teachers",
+          "input": "SELECT DISTINCT subject FROM teachers;",
+          "output": "subject\n-------\nMath\nEnglish\nScience\nHistory",
+          "explanation": "Placing `DISTINCT` right after `SELECT` returns every distinct subject across the `teachers` table."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Writing `UNIQUE` instead of standard keyword `DISTINCT`."
+      ],
+      "keyConcepts": [
+        "DISTINCT",
+        "COUNT(DISTINCT)",
+        "Deduplication"
+      ]
+    },
     "tags": [
       "distinct",
       "fill-blank"
@@ -236,14 +623,79 @@
     "type": "debug-query",
     "difficulty": "medium",
     "title": "Fix DISTINCT Syntax",
-    "description": "This query has an error. Fix it: SELECT grade DISTINCT FROM students;",
+    "description": {
+      "summary": "Debug and fix the keyword ordering error in the broken query:\n\n```sql\nSELECT grade DISTINCT FROM students;\n```",
+      "context": "SQL enforces fixed clause token ordering: modifiers like `DISTINCT` belong immediately after `SELECT` *before* any column expressions, never trailing behind a column name.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Single column **`grade`** containing **`3`** unique grades (`Freshman`, `Sophomore`, `Senior`).",
+      "requirements": [
+        "Move **`DISTINCT`** ahead of **`grade`** (`SELECT DISTINCT grade FROM students;`)."
+      ],
+      "constraints": [
+        "Output must return `3` unique grade rows without syntax error."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Broken SQL:\nSELECT grade DISTINCT FROM students;\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "grade    \n---------\nFreshman \nSophomore\nSenior   ",
+          "explanation": "Repairing `SELECT grade DISTINCT FROM students;` into `SELECT DISTINCT grade FROM students;` eliminates the defect and emits all **3** expected rows."
+        },
+        {
+          "title": "Example 2 — Invalid trailing modifier vs valid prefix position",
+          "input": "Broken: SELECT grade DISTINCT FROM students;  (syntax error)\nFixed:  SELECT DISTINCT grade FROM students;",
+          "output": "grade\n---------\nFreshman\nSophomore\nSenior",
+          "explanation": "Moving `DISTINCT` immediately after `SELECT` fixes the grammar error and outputs the `3` distinct grade levels."
+        }
+      ],
+      "notes": [
+        "When projecting multiple columns (`SELECT DISTINCT a, b`), `DISTINCT` always modifies the *entire tuple* `(a, b)`, not just column `a`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "DISTINCT goes before the column",
       "Not after the column"
     ],
     "solutionSql": "SELECT DISTINCT grade FROM students;",
-    "explanation": "In SQL grammar, `DISTINCT` is a modifier on the `SELECT` clause, not an individual column modifier. Putting `DISTINCT` after `grade` (`SELECT grade DISTINCT`) raises a syntax error; move it directly after `SELECT`.\n\n**Example 1: Valid keyword placement right after SELECT:**\n\n```sql\nSELECT DISTINCT grade FROM students;\n```\n\n**Example 2: Multi-column DISTINCT also takes keyword once after SELECT:**\n\n```sql\nSELECT DISTINCT grade, age FROM students ORDER BY grade, age;\n```\n\n**Preview (Fixed `SELECT DISTINCT grade`):**\n\n| grade |\n| --- |\n| Freshman |\n| Sophomore |\n| Senior |",
+    "explanation": {
+      "summary": "In SQL grammar, `DISTINCT` is a modifier on the `SELECT` clause, not an individual column modifier. Putting `DISTINCT` after `grade` (`SELECT grade DISTINCT`) raises a syntax error; move it directly after `SELECT`.",
+      "intuition": "`DISTINCT` is a `SELECT`-list modifier placed immediately after `SELECT`.",
+      "approach": "Execute `SELECT DISTINCT grade FROM students;`.",
+      "steps": [
+        "Identify misplaced keyword `DISTINCT` after `grade`.",
+        "Move `DISTINCT` directly after `SELECT`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT DISTINCT grade FROM students;",
+          "output": "grade    \n---------\nFreshman \nSophomore\nSenior   ",
+          "explanation": "In SQL grammar, `DISTINCT` is a modifier on the `SELECT` clause, not an individual column modifier. Putting `DISTINCT` after `grade` (`SELECT grade DISTINCT`) raises a syntax error; move it directly after `SELECT`."
+        },
+        {
+          "title": "Example 2 — Invalid trailing modifier vs valid prefix position",
+          "input": "Broken: SELECT grade DISTINCT FROM students;  (syntax error)\nFixed:  SELECT DISTINCT grade FROM students;",
+          "output": "grade\n---------\nFreshman\nSophomore\nSenior",
+          "explanation": "Moving `DISTINCT` immediately after `SELECT` fixes the grammar error and outputs the `3` distinct grade levels."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Keeping `DISTINCT` after `grade` or dropping `DISTINCT` entirely (returning duplicate rows)."
+      ],
+      "keyConcepts": [
+        "DISTINCT",
+        "COUNT(DISTINCT)",
+        "Deduplication"
+      ]
+    },
     "tags": [
       "debug",
       "distinct"
@@ -270,14 +722,79 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Distinct Credit Values",
-    "description": "Write a query to get all unique credit hour values from courses.",
+    "description": {
+      "summary": "Write a query retrieving all **unique `credits` values** stored in the **`courses`** table.",
+      "context": "Inspecting distinct numeric tiers (`3` vs `4` credits) summarizes what credit brackets exist across the school's curriculum.",
+      "tables": [
+        "courses"
+      ],
+      "inputFormat": "Table **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)",
+      "outputFormat": "Single column **`credits`** containing **`2`** unique integers (`4` and `3`).",
+      "requirements": [
+        "Select **`DISTINCT credits`** from **`courses`**."
+      ],
+      "constraints": [
+        "Return `2` distinct integer values (`4` and `3`), collapsing the `5` course rows."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded courses evaluation",
+          "input": "courses (5 rows):\nid | title              | teacher_id | credits\n---+--------------------+------------+--------\n1  | Algebra            | 1          | 4      \n2  | English Literature | 2          | 3      \n3  | Physics            | 3          | 4      \n4  | World History      | 4          | 3      \n5  | Calculus           | 1          | 4      ",
+          "output": "credits\n-------\n4      \n3      ",
+          "explanation": "Executing the reference query against the seeded courses data produces **2** verified rows."
+        },
+        {
+          "title": "Example 2 — Deduplicating 5 course credit values",
+          "input": "Courses: Algebra(4), English(3), Physics(4), History(3), Calculus(4)",
+          "output": "credits\n-------\n4\n3",
+          "explanation": "Repeated `4` and `3` credit counts collapse to just two distinct integers."
+        }
+      ],
+      "notes": [
+        "Remember: course credit column is plural **`credits`**, not `credit`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use DISTINCT on credits column",
       "Table is courses"
     ],
     "solutionSql": "SELECT DISTINCT credits FROM courses;",
-    "explanation": "Although five courses exist (`3` and `4` credits), `SELECT DISTINCT credits` collapses them down to the two distinct credit tiers (`4` and `3`).\n\n**Example 1: Unique credit values across courses:**\n\n```sql\nSELECT DISTINCT credits FROM courses;\n```\n\n**Example 2: Unique credit values sorted ascending:**\n\n```sql\nSELECT DISTINCT credits FROM courses ORDER BY credits ASC;\n```\n\n**Preview (`SELECT DISTINCT credits FROM courses`):**\n\n| credits |\n| --- |\n| 4 |\n| 3 |",
+    "explanation": {
+      "summary": "Although five courses exist (`3` and `4` credits), `SELECT DISTINCT credits` collapses them down to the two distinct credit tiers (`4` and `3`).",
+      "intuition": "`SELECT DISTINCT credits` returns the unique set of credit point tiers in `courses`.",
+      "approach": "Execute `SELECT DISTINCT credits FROM courses;`.",
+      "steps": [
+        "**`FROM courses`**: Loads `{4, 3, 4, 3, 4}`.",
+        "**`SELECT DISTINCT credits`**: Returns `{4, 3}`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT DISTINCT credits FROM courses;",
+          "output": "credits\n-------\n4      \n3      ",
+          "explanation": "Although five courses exist (`3` and `4` credits), `SELECT DISTINCT credits` collapses them down to the two distinct credit tiers (`4` and `3`)."
+        },
+        {
+          "title": "Example 2 — Deduplicating 5 course credit values",
+          "input": "Courses: Algebra(4), English(3), Physics(4), History(3), Calculus(4)",
+          "output": "credits\n-------\n4\n3",
+          "explanation": "Repeated `4` and `3` credit counts collapse to just two distinct integers."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Singularizing `credit` instead of `credits`, triggering an unknown column error."
+      ],
+      "keyConcepts": [
+        "DISTINCT",
+        "COUNT(DISTINCT)",
+        "Deduplication"
+      ]
+    },
     "tags": [
       "distinct",
       "credits"

@@ -1,4 +1,4 @@
-import type { Question } from '@logixzen/shared/content'
+import { formatQuestionDescription, type Question } from "@logixzen/shared/content";
 
 interface CommonRequest {
   question?: Question
@@ -48,7 +48,7 @@ export function buildHintPrompt(request: HintRequest): string {
 
 Title: ${question.title}
 Difficulty: ${question.difficulty}
-Description: ${question.description}
+Description: ${formatQuestionDescription(question.description)}
 Hints available: ${question.hints.length}
 
 ${hintContext}

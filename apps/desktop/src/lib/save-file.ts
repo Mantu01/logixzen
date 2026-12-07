@@ -1,6 +1,10 @@
 import { exportToCsv, exportToJson } from "@logixzen/shared/utils";
 import type { SqlResult } from "@/shared/desktop-api";
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function fallbackDownload(defaultPath: string, content: string): boolean {
   if (typeof document === "undefined") return false;
   const fileName = defaultPath.split(/[\\/]/).pop() || "query.sql";
@@ -40,20 +44,47 @@ export async function saveTextFile(
   return savedPath !== null;
 }
 
+export async function copyTextSafely(
+  text: string,
+  onError?: (message: string) => void,
+): Promise<boolean> {
+  try {
+    if (typeof navigator === "undefined" || !navigator.clipboard) {
+      throw new Error("Clipboard is unavailable in this environment.");
+    }
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (error) {
+    onError?.(errorText(error));
+    return false;
+  }
+}
+
 type ExportableResult = Pick<SqlResult, "columns" | "rows">;
 
-export function exportResultHandlers(filePrefix: string) {
+export function exportResultHandlers(
+  filePrefix: string,
+  onError?: (message: string) => void,
+) {
+  const runSave = (fileName: string, content: string, filters: Array<{ name: string; extensions: string[] }>) => {
+    void saveTextFile(fileName, content, filters).catch((error) => {
+      onError?.(`Failed to save ${fileName}: ${errorText(error)}`);
+    });
+  };
+
   return {
     onCopy: (item: ExportableResult) => {
-      void navigator.clipboard.writeText(exportToCsv(item));
+      void copyTextSafely(exportToCsv(item), (msg) =>
+        onError?.(`Failed to copy results: ${msg}`),
+      );
     },
     onExportCsv: (item: ExportableResult) => {
-      void saveTextFile(`${filePrefix}.csv`, exportToCsv(item), [
+      runSave(`${filePrefix}.csv`, exportToCsv(item), [
         { name: "CSV", extensions: ["csv"] },
       ]);
     },
     onExportJson: (item: ExportableResult) => {
-      void saveTextFile(`${filePrefix}.json`, exportToJson(item), [
+      runSave(`${filePrefix}.json`, exportToJson(item), [
         { name: "JSON", extensions: ["json"] },
       ]);
     },

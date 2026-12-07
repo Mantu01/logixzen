@@ -30,7 +30,7 @@ export function buildApplicationMenu(navigate: (path: string) => void): void {
           click: () => navigate("/import"),
         },
         {
-          label: "Our Resources…",
+          label: "Resource Library…",
           accelerator: "CmdOrCtrl+Shift+I",
           click: () => navigate("/import/resources"),
         },
@@ -52,34 +52,40 @@ export function buildApplicationMenu(navigate: (path: string) => void): void {
           click: () => navigate("/playground"),
         },
         {
-          label: "Practice",
-          accelerator: "CmdOrCtrl+3",
-          click: () => navigate("/learn?workspace=sql"),
-        },
-        {
           label: "Databases",
-          accelerator: "CmdOrCtrl+Shift+D",
+          accelerator: "CmdOrCtrl+2",
           click: () => navigate("/databases"),
         },
         {
-          label: "Engines",
-          accelerator: "CmdOrCtrl+Shift+E",
-          click: () => navigate("/engines"),
-        },
-        {
           label: "Schema",
-          accelerator: "CmdOrCtrl+4",
+          accelerator: "CmdOrCtrl+3",
           click: () => navigate("/schema"),
         },
         {
-          label: "Progress",
+          label: "Engines",
+          accelerator: "CmdOrCtrl+4",
+          click: () => navigate("/engines"),
+        },
+        { type: "separator" },
+        {
+          label: "Practice",
           accelerator: "CmdOrCtrl+5",
-          click: () => navigate("/progress"),
+          click: () => navigate("/learn"),
         },
         {
           label: "Notes",
           accelerator: "CmdOrCtrl+6",
-          click: () => navigate("/notes?workspace=sql"),
+          click: () => navigate("/notes"),
+        },
+        {
+          label: "Progress",
+          accelerator: "CmdOrCtrl+7",
+          click: () => navigate("/progress"),
+        },
+        {
+          label: "Data Hub",
+          accelerator: "CmdOrCtrl+8",
+          click: () => navigate("/import"),
         },
       ],
     },
@@ -110,21 +116,11 @@ export function buildApplicationMenu(navigate: (path: string) => void): void {
       ],
     },
     {
-      label: "Window",
-      submenu: [
-        { role: "minimize" },
-        { role: "zoom" },
-        ...(isMac ? [{ role: "front" as const }] : []),
-      ],
-    },
-    {
       label: "Help",
       submenu: [
         {
           label: "LogixZen Website",
-          click: () => {
-            void shell.openExternal("https://logixzen.com");
-          },
+          click: () => void shell.openExternal("https://github.com/Mantu01/logixzen"),
         },
       ],
     },

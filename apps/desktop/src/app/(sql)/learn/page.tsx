@@ -195,7 +195,7 @@ export default function LearnPage(): React.ReactElement {
             </div>
           ) : (
             <div className="flex items-center px-4 py-3 text-[11px] text-muted-dim">
-              Pick a topic to practice
+              Select a topic to begin practicing.
             </div>
           )}
         </div>
@@ -242,7 +242,7 @@ export default function LearnPage(): React.ReactElement {
                       href="/import/resources"
                       className="text-primary hover:underline"
                     >
-                      Browse resources
+                      Browse Resource Library
                     </Link>
                   </>
                 ) : null}

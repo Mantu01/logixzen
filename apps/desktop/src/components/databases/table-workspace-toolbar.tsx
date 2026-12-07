@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { Code2, Download, Plus, Table2, Trash2 } from "lucide-react";
 import type { TableInfo } from "@/shared/desktop-api";
 import { saveTextFile } from "@/lib/save-file";
 import { serializeRowsToCsv } from "@/lib/studio-sql";
+import { errorMessage } from "@logixzen/ui/lib/utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -50,8 +52,20 @@ export function TableWorkspaceToolbar({
   onInsertOpen: () => void;
   onOpenInEditor: () => void;
 }): React.ReactElement {
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const exportTable = (ext: "csv" | "json", content: string): void => {
+    setExportError(null);
+    void saveTextFile(
+      `${table.name}.${ext}`,
+      content,
+      [{ name: ext.toUpperCase(), extensions: [ext] }],
+    ).catch((err) => setExportError(errorMessage(err)));
+  };
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-alt px-3 py-2">
+    <div className="flex flex-col border-b border-border bg-surface-alt">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1.5 font-mono text-[12.5px] font-semibold text-foreground">
           <Table2 className="size-3.5 text-primary" />
@@ -128,11 +142,7 @@ export function TableWorkspaceToolbar({
               disabled={rows.length === 0}
               onClick={() => {
                 const colNames = table.columns.map((c) => c.name);
-                void saveTextFile(
-                  `${table.name}.csv`,
-                  serializeRowsToCsv(colNames, rows),
-                  [{ name: "CSV", extensions: ["csv"] }],
-                );
+                exportTable("csv", serializeRowsToCsv(colNames, rows));
               }}
             >
               <Download data-icon="inline-start" />
@@ -143,13 +153,7 @@ export function TableWorkspaceToolbar({
               variant="outline"
               size="xs"
               disabled={rows.length === 0}
-              onClick={() =>
-                void saveTextFile(
-                  `${table.name}.json`,
-                  JSON.stringify(rows, null, 2),
-                  [{ name: "JSON", extensions: ["json"] }],
-                )
-              }
+              onClick={() => exportTable("json", JSON.stringify(rows, null, 2))}
             >
               <Download data-icon="inline-start" />
               JSON
@@ -169,10 +173,16 @@ export function TableWorkspaceToolbar({
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            Open a SELECT query for {table.name} in Playground
+            Open a SELECT query for {table.name} in the SQL Editor
           </TooltipContent>
         </Tooltip>
       </div>
+      </div>
+      {exportError ? (
+        <div className="border-t border-destructive/30 bg-destructive/10 px-3 py-1 font-mono text-[11px] text-destructive">
+          {exportError}
+        </div>
+      ) : null}
     </div>
   );
 }

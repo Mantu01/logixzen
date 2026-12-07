@@ -292,7 +292,10 @@ export async function executeClientTool(
             title: q.title,
             type: q.type,
             difficulty: q.difficulty,
-            description: q.description,
+            description:
+              typeof q.description === "string"
+                ? q.description
+                : JSON.stringify(q.description),
             datasetId: q.datasetId,
             answer: context.practice.answer,
             errorMessage: context.practice.errorMessage,
@@ -734,7 +737,7 @@ export async function runAgentSession(params: {
           ? `${accumulatedText}${response.text}`
           : response.text;
       }
-      if (accumulatedText || accumulatedThinking) {
+      if (response.text || response.thinking) {
         working.push({
           role: "assistant",
           content: response.text,
@@ -776,6 +779,8 @@ export async function runAgentSession(params: {
         mergeThought(fallbackResponse.thinking, fallbackResponse.thinkingSignature);
         if (fallbackResponse.text) {
           accumulatedText = fallbackResponse.text;
+        }
+        if (fallbackResponse.text || fallbackResponse.thinking) {
           working.push({
             role: "assistant",
             content: fallbackResponse.text,

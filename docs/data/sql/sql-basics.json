@@ -34,39 +34,81 @@
       "topicId": "select-filtering",
       "difficulty": "easy",
       "title": "Honor Roll Students",
-      "description": "Return `id`, `name`, and `gpa` for every student with `gpa >= 3.8`, ordered by `gpa` descending and then `name` ascending.",
+      "description": {
+        "summary": "Write a SQL query to list **`id`**, **`name`**, and **`gpa`** for every student whose cumulative GPA is **`3.8` or higher**, ordered from highest GPA to lowest, breaking ties alphabetically by student name.",
+        "context": "Academic advising publishes the semester Honor Roll directly from the `students` table. Because two or more students often share the same GPA (such as `3.9`), a deterministic secondary sort key prevents unstable ordering across database engines.",
+        "tables": ["students"],
+        "inputFormat": "Table **`students`** with columns:\n- `id` (`INTEGER PRIMARY KEY`): unique student identifier\n- `name` (`TEXT NOT NULL`): student full name\n- `major_id` (`INTEGER NOT NULL`): references `departments(id)`\n- `gpa` (`REAL NOT NULL`): grade-point average on a `0.0–4.0` scale\n- `email` (`TEXT`, nullable): campus email address\n- `enrolled_year` (`INTEGER NOT NULL`): initial enrollment year",
+        "outputFormat": "Exact columns **`id`**, **`name`**, **`gpa`**, sorted primarily by **`gpa DESC`** and secondarily by **`name ASC`**.",
+        "requirements": [
+          "Project only the three columns **`id`**, **`name`**, and **`gpa`** in that exact order.",
+          "Include every student satisfying the inclusive boundary **`gpa >= 3.8`**.",
+          "Sort rows primarily by **`gpa DESC`** so top GPAs appear first.",
+          "Break any equal-GPA ties using **`name ASC`** (alphabetical `A` to `Z`)."
+        ],
+        "constraints": [
+          "Exact boundary check: Farah Noor (`gpa = 3.8`) **must** be included (`>=`, not `>`).",
+          "Both exact **column names** (`id`, `name`, `gpa`) and **row ordering** are verified strictly by the grader.",
+          "Exclude students with `gpa < 3.8` (such as Diana Rossi at `3.7`)."
+        ],
+        "examples": [
+          {
+            "title": "Example 1 — Tie-breaking at 3.9 GPA and inclusive 3.8 threshold",
+            "input": "id | name           | gpa\n---+----------------+----\n1  | Alice Lin      | 3.9\n2  | Bob Miller     | 3.4\n3  | Charlie Brooks | 3.9\n4  | Diana Rossi    | 3.7\n6  | Farah Noor     | 3.8",
+            "output": "id | name           | gpa\n---+----------------+----\n1  | Alice Lin      | 3.9\n3  | Charlie Brooks | 3.9\n6  | Farah Noor     | 3.8",
+            "explanation": "`Alice Lin` and `Charlie Brooks` tie at **`3.9`**, so `name ASC` places `Alice Lin` before `Charlie Brooks`. `Farah Noor` (`3.8`) passes `>= 3.8`, while `Diana Rossi` (`3.7`) and `Bob Miller` (`3.4`) are filtered out."
+          },
+          {
+            "title": "Example 2 — Boundary exclusions near 3.8",
+            "input": "Sample student: Eve Kim (id = 5, gpa = 3.2), Diana Rossi (id = 4, gpa = 3.7)",
+            "output": "(0 rows matched from this subset)",
+            "explanation": "Neither `3.2` nor `3.7` satisfies `gpa >= 3.8`, so both rows are discarded during the `WHERE` filter phase before sorting runs."
+          }
+        ],
+        "notes": [
+          "Every `ORDER BY` expression requires its own explicit `ASC`/`DESC` direction if non-default descending order is wanted; omitting a direction defaults only that column to `ASC`."
+        ]
+      },
       "datasetId": "school",
       "hints": [
         "Filter students with WHERE gpa >= 3.8.",
         "Use ORDER BY gpa DESC, name ASC to break ties between 3.9 GPAs."
       ],
       "explanation": {
-        "summary": "Filter rows matching `gpa >= 3.8` first, then apply a multi-column `ORDER BY` so equal GPAs resolve alphabetically by `name`.",
-        "intuition": "Whenever two rows share the primary sort value, a secondary tie-breaker column guarantees deterministic row order across runs.",
-        "approach": "Project the required columns from `students`, filter with `>= 3.8`, and sort descending on `gpa`, ascending on `name`.",
+        "summary": "Filter matching rows first with **`WHERE gpa >= 3.8`**, project **`id, name, gpa`**, and apply a multi-column **`ORDER BY gpa DESC, name ASC`** so equal GPAs always resolve alphabetically.",
+        "intuition": "In relational databases, storage order is never guaranteed unless an explicit `ORDER BY` clause is provided. Adding `name ASC` after `gpa DESC` guarantees repeatable output whenever two honor students tie at the same GPA.",
+        "approach": "Scan `students`, keep only rows meeting `gpa >= 3.8`, project the three requested columns, and sort with primary key `gpa DESC` and secondary key `name ASC`.",
         "steps": [
-          "Scan `students` and retain rows where `gpa >= 3.8` (Alice Lin 3.9, Charlie Brooks 3.9, Farah Noor 3.8).",
-          "Sort primary key `gpa DESC` so 3.9 precedes 3.8.",
-          "Sort secondary key `name ASC` so Alice Lin precedes Charlie Brooks."
+          "**`FROM students`**: Load all `6` student rows into the working pipeline.",
+          "**`WHERE gpa >= 3.8`**: Retain `Alice Lin` (`3.9`), `Charlie Brooks` (`3.9`), and `Farah Noor` (`3.8`); discard `Bob Miller` (`3.4`), `Diana Rossi` (`3.7`), and `Eve Kim` (`3.2`).",
+          "**`SELECT id, name, gpa`**: Keep only the three required columns.",
+          "**`ORDER BY gpa DESC, name ASC`**: Place `3.9` rows ahead of `3.8`, and order `Alice Lin` before `Charlie Brooks` alphabetically."
         ],
         "examples": [
           {
-            "title": "Tie-break on equal GPA",
-            "input": "students: (1, Alice Lin, 3.9), (3, Charlie Brooks, 3.9), (6, Farah Noor, 3.8)",
-            "output": "(1, Alice Lin, 3.9), (3, Charlie Brooks, 3.9), (6, Farah Noor, 3.8)",
-            "explanation": "Alice and Charlie tie at 3.9, so `name ASC` places Alice before Charlie."
+            "title": "Complete query execution against school database",
+            "input": "SELECT id, name, gpa FROM students WHERE gpa >= 3.8 ORDER BY gpa DESC, name ASC;",
+            "output": "id | name           | gpa\n---+----------------+----\n1  | Alice Lin      | 3.9\n3  | Charlie Brooks | 3.9\n6  | Farah Noor     | 3.8",
+            "explanation": "Matches 3 of 6 seeded students in deterministic `gpa DESC, name ASC` order."
+          },
+          {
+            "title": "Pitfall contrast with strict >",
+            "input": "SELECT id, name, gpa FROM students WHERE gpa > 3.8 ORDER BY gpa DESC, name ASC;",
+            "output": "id | name           | gpa\n---+----------------+----\n1  | Alice Lin      | 3.9\n3  | Charlie Brooks | 3.9",
+            "explanation": "Strict **`>`** mistakenly drops `Farah Noor` whose GPA equals exactly `3.8`."
           }
         ],
         "complexity": {
-          "time": "O(N log N) due to sorting matched rows",
-          "space": "O(N) sort buffer",
-          "notes": "An index on `(gpa, name)` avoids an explicit sort step."
+          "time": "O(N log N) worst-case for sorting K <= N qualifying rows",
+          "space": "O(K) sort buffer for matching rows",
+          "notes": "A composite B-tree index on `(gpa DESC, name ASC)` satisfies both the range predicate and the sort order without a separate sort pass."
         },
         "commonMistakes": [
-          "Using strict `>` instead of `>=`, which excludes Farah Noor (3.8).",
-          "Omitting `name ASC`, leaving tied rows in unstable storage order."
+          "Writing **`gpa > 3.8`** instead of **`gpa >= 3.8`**, which drops Farah Noor (`3.8`).",
+          "Writing **`ORDER BY gpa DESC`** without `name ASC`, leaving tied `3.9` rows in engine-dependent insertion order.",
+          "Returning **`SELECT *`** instead of projecting only `id, name, gpa` when column count/names are strictly validated."
         ],
-        "keyConcepts": ["WHERE", "Comparison Operators", "Multi-column ORDER BY"]
+        "keyConcepts": ["WHERE", "Comparison Operators (>=)", "Multi-Column ORDER BY", "Tie-Breaking"]
       },
       "points": 10,
       "solutionSql": "SELECT id, name, gpa FROM students WHERE gpa >= 3.8 ORDER BY gpa DESC, name ASC;",
@@ -84,37 +126,78 @@
       "topicId": "null-semantics",
       "difficulty": "easy",
       "title": "Students Missing Email Contact",
-      "description": "Find `id` and `name` of all students whose `email` is `NULL`, ordered by `id` ascending.",
+      "description": {
+        "summary": "Write a SQL query to find **`id`** and **`name`** for all students whose **`email`** field is **`NULL`** (missing), sorted by **`id ASC`**.",
+        "context": "Before dispatching semester registration notices, student services audits `students` for incomplete profiles where `email` was never recorded (`NULL`). Because SQL uses **three-valued logic**, missing values cannot be compared with standard `=`.",
+        "tables": ["students"],
+        "inputFormat": "Table **`students`** with columns:\n- `id` (`INTEGER PRIMARY KEY`): unique student ID\n- `name` (`TEXT NOT NULL`): student full name\n- `major_id` (`INTEGER NOT NULL`): foreign key referencing `departments(id)`\n- `gpa` (`REAL NOT NULL`): grade-point average\n- `email` (`TEXT`, nullable): campus email (`NULL` for `Charlie Brooks`, id `3`)\n- `enrolled_year` (`INTEGER NOT NULL`): enrollment year",
+        "outputFormat": "Exact columns **`id`**, **`name`**, sorted by **`id ASC`**.",
+        "requirements": [
+          "Return exact columns **`id`** and **`name`**.",
+          "Filter exclusively for rows where **`email`** holds SQL **`NULL`**.",
+          "Order matching rows by **`id ASC`**."
+        ],
+        "constraints": [
+          "Use SQL `NULL` test syntax (**`IS NULL`**) rather than **`= NULL`**.",
+          "Only `Charlie Brooks` (`id = 3`) has `email = NULL` in the seeded `students` table.",
+          "Column names (`id`, `name`) and row sort order (`id ASC`) are strictly checked."
+        ],
+        "examples": [
+          {
+            "title": "Example 1 — Identifying missing nullable email entries",
+            "input": "id | name           | email\n---+----------------+------------------\n1  | Alice Lin      | alice@school.edu\n2  | Bob Miller     | bob@school.edu\n3  | Charlie Brooks | NULL",
+            "output": "id | name\n---+---------------\n3  | Charlie Brooks",
+            "explanation": "`Charlie Brooks` has `email = NULL`, which evaluates to `TRUE` under `email IS NULL`, whereas `Alice` and `Bob` evaluate to `FALSE`."
+          },
+          {
+            "title": "Example 2 — Why email = NULL returns zero rows",
+            "input": "Predicate tested: WHERE email = NULL",
+            "output": "(0 rows)",
+            "explanation": "Under SQL three-valued logic (`TRUE`, `FALSE`, `UNKNOWN`), comparing any value (even `NULL`) with `= NULL` yields `UNKNOWN`, which `WHERE` rejects."
+          }
+        ],
+        "notes": [
+          "An empty string `''` is distinct from `NULL` in standard SQL (except Oracle legacy `VARCHAR2` behavior); here missing emails are stored strictly as `NULL`."
+        ]
+      },
       "datasetId": "school",
       "hints": [
         "In SQL, `email = NULL` evaluates to UNKNOWN, not TRUE.",
         "Use `IS NULL` to match missing values."
       ],
       "explanation": {
-        "summary": "`IS NULL` checks whether a column holds no value under three-valued SQL logic (`TRUE`, `FALSE`, `UNKNOWN`).",
-        "intuition": "Comparisons with `=` produce `UNKNOWN` when either operand is `NULL`, which `WHERE` drops.",
-        "approach": "Apply `WHERE email IS NULL` on `students` and sort by `id ASC`.",
+        "summary": "Use **`WHERE email IS NULL`** to detect missing values cleanly under SQL three-valued logic (`TRUE`, `FALSE`, `UNKNOWN`), projecting **`id, name`** ordered by **`id ASC`**.",
+        "intuition": "`NULL` represents the *absence* of a known value rather than a literal value itself. Therefore equality (`=`) between two unknown values cannot be assumed true — SQL defines `NULL = NULL` as **`UNKNOWN`**, so only **`IS NULL`** / **`IS NOT NULL`** can test nullability.",
+        "approach": "Scan `students`, apply `WHERE email IS NULL`, select `id` and `name`, and sort by `id ASC`.",
         "steps": [
-          "Scan `students` rows.",
-          "Check `email IS NULL`, matching only Charlie Brooks (id = 3).",
-          "Order output by `id ASC`."
+          "**`FROM students`**: Evaluate all `6` student rows.",
+          "**`WHERE email IS NULL`**: Only row `3` (`Charlie Brooks`) evaluates to `TRUE`; rows `1, 2, 4, 5, 6` have non-null campus emails.",
+          "**`SELECT id, name ORDER BY id ASC`**: Return `(3, 'Charlie Brooks')`."
         ],
         "examples": [
           {
-            "title": "Three-valued predicate test",
-            "input": "students id=3 has email=NULL",
-            "output": "(3, Charlie Brooks)",
-            "explanation": "`email IS NULL` returns TRUE while `email = NULL` evaluates to UNKNOWN."
+            "title": "Reference SQL execution",
+            "input": "SELECT id, name FROM students WHERE email IS NULL ORDER BY id ASC;",
+            "output": "id | name\n---+---------------\n3  | Charlie Brooks",
+            "explanation": "`IS NULL` matches row `3` reliably across SQLite, PostgreSQL, MySQL, and SQL Server."
+          },
+          {
+            "title": "Complementary audit query using IS NOT NULL",
+            "input": "SELECT COUNT(*) AS reachable_students FROM students WHERE email IS NOT NULL;",
+            "output": "reachable_students\n------------------\n5",
+            "explanation": "`IS NOT NULL` confirms the remaining `5` students have contactable email addresses."
           }
         ],
         "complexity": {
-          "time": "O(N) full scan unless `email` is indexed",
-          "space": "O(1)"
+          "time": "O(N) sequential scan (or O(log N + K) with an index including NULL keys)",
+          "space": "O(1) extra memory",
+          "notes": "Most relational engines (PostgreSQL B-tree, SQLite, InnoDB) support `IS NULL` index lookups when `email` is indexed."
         },
         "commonMistakes": [
-          "Writing `WHERE email = NULL` or `WHERE email = ''` instead of `IS NULL`."
+          "Writing **`WHERE email = NULL`** or **`WHERE email == NULL`**, which silently returns `0` rows.",
+          "Writing **`WHERE email = ''`**, which only matches zero-length strings, not `NULL`."
         ],
-        "keyConcepts": ["NULL", "IS NULL", "Three-Valued Logic"]
+        "keyConcepts": ["NULL", "IS NULL", "Three-Valued Logic (3VL)", "WHERE"]
       },
       "points": 10,
       "solutionSql": "SELECT id, name FROM students WHERE email IS NULL ORDER BY id ASC;",
@@ -132,39 +215,74 @@
       "topicId": "joins-aggregates",
       "difficulty": "medium",
       "title": "Course Count per Department",
-      "description": "List every department's `name` alongside `course_count` (count of courses in that department), including departments with zero courses. Order by `course_count` descending, then department `name` ascending.",
+      "description": {
+        "summary": "Write a SQL query listing **every department's `name`** alongside its total scheduled **`course_count`**, including departments with **zero courses**, sorted by **`course_count DESC`** and then **`name ASC`**.",
+        "context": "Catalog audits require seeing all academic departments — even newly created units like `Economics` that have `0` courses listed in `courses` so far. A plain `INNER JOIN` drops empty departments, while `COUNT(*)` over a `LEFT JOIN` overcounts them as `1`.",
+        "tables": ["departments", "courses"],
+        "inputFormat": "- Table **`departments`** (`5` rows):\n  - `id` (`INTEGER PRIMARY KEY`), `name` (`TEXT NOT NULL UNIQUE`), `building` (`TEXT NOT NULL`)\n- Table **`courses`** (`5` rows):\n  - `id` (`INTEGER PRIMARY KEY`), `code` (`TEXT NOT NULL UNIQUE`), `title` (`TEXT NOT NULL`)\n  - `department_id` (`INTEGER NOT NULL` -> `departments(id)`), `instructor_id` (`INTEGER NOT NULL`), `credits` (`INTEGER NOT NULL`)",
+        "outputFormat": "Exact columns **`name`** (department name) and **`course_count`** (`INTEGER`), sorted by **`course_count DESC`**, **`name ASC`**.",
+        "requirements": [
+          "Return every row from **`departments`** (`5` departments total), aliasing the course tally as **`course_count`**.",
+          "Retain departments with zero rows in `courses` showing **`course_count = 0`**.",
+          "Order rows by **`course_count DESC`**, breaking equal-count ties alphabetically by department **`name ASC`**."
+        ],
+        "constraints": [
+          "Must count non-null child keys (**`COUNT(c.id)`** or **`COUNT(c.department_id)`**), **never** `COUNT(*)`, so zero-course departments compute `0` instead of `1`.",
+          "Include `d.id, d.name` (or `d.name` if unique/functional) in `GROUP BY` so strict SQL modes (`ONLY_FULL_GROUP_BY`, PostgreSQL, T-SQL) execute cleanly.",
+          "Exact column aliases (`name`, `course_count`) and sort order (`course_count DESC, d.name ASC`) are strictly verified."
+        ],
+        "examples": [
+          {
+            "title": "Example 1 — Full department catalog vs zero-course Economics",
+            "input": "departments: Computer Science (id=1), Mathematics (2), Physics (3), Literature (4), Economics (5)\ncourses: 101->CS, 102->CS, 103->Math, 104->Physics, 105->Lit (0 for Economics)",
+            "output": "name             | course_count\n-----------------+-------------\nComputer Science | 2\nLiterature       | 1\nMathematics      | 1\nPhysics          | 1\nEconomics        | 0",
+            "explanation": "`Computer Science` leads with `2` courses. `Literature`, `Mathematics`, and `Physics` tie at `1` and sort alphabetically. `Economics` remains visible with `0` thanks to `LEFT JOIN` + `COUNT(c.id)`."
+          },
+          {
+            "title": "Example 2 — Why COUNT(*) produces wrong output on Economics",
+            "input": "LEFT JOIN output row for Economics: (d.id=5, d.name='Economics', c.id=NULL, c.title=NULL)",
+            "output": "Wrong: Economics | 1 (COUNT(*))\nRight: Economics | 0 (COUNT(c.id))",
+            "explanation": "`LEFT JOIN` always emits at least 1 row for unmatched left rows with `NULL` right columns; `COUNT(*)` counts rows including `NULL`s, whereas `COUNT(c.id)` counts only non-`NULL` course IDs."
+          }
+        ],
+        "notes": [
+          "Grouping by `d.id, d.name` guarantees correctness across SQLite, PostgreSQL, MySQL 8+, and SQL Server even if two departments ever shared a name."
+        ]
+      },
       "datasetId": "school",
       "hints": [
         "Start FROM departments and LEFT JOIN courses.",
         "Use COUNT(c.id), not COUNT(*), so departments with no courses count as 0."
       ],
       "explanation": {
-        "summary": "Pair `LEFT JOIN` with `COUNT(c.id)` so unmatched departments remain with count `0` rather than `1` or getting dropped.",
-        "intuition": "`INNER JOIN` discards `Economics` because it has zero courses; `COUNT(*)` would count the padded `NULL` row as `1`.",
-        "approach": "Left-join `courses` to `departments` on `department_id`, group by `departments.id, departments.name`, and order by `course_count DESC, d.name ASC`.",
+        "summary": "Start from **`departments`**, **`LEFT JOIN courses`** on `c.department_id = d.id`, group by department, aggregate with **`COUNT(c.id) AS course_count`**, and sort by **`course_count DESC, d.name ASC`**.",
+        "intuition": "Because `departments` is the parent entity we want *all* of, it belongs on the left side of `LEFT JOIN`. `COUNT(column)` skips `NULL` values, automatically turning the unmatched `NULL`-padded row for `Economics` into **`0`**.",
+        "approach": "Left-join `courses c` onto `departments d`, group by `d.id, d.name`, compute `COUNT(c.id) AS course_count`, and order descending by count and ascending by department name.",
         "steps": [
-          "Read all 5 rows from `departments`.",
-          "Left-join `courses` so `Economics` remains with NULL course columns.",
-          "Count non-NULL `c.id` per department (`Computer Science: 2`, others `1`, `Economics: 0`)."
+          "**`FROM departments d LEFT JOIN courses c ON c.department_id = d.id`**: Produces `2` joined rows for CS, `1` each for Math/Physics/Literature, and `1` `NULL`-padded row for Economics.",
+          "**`GROUP BY d.id, d.name`**: Collapses rows into `5` department buckets.",
+          "**`SELECT d.name, COUNT(c.id) AS course_count`**: Counts non-null `c.id` per bucket (`CS=2`, `Lit/Math/Phy=1`, `Econ=0`).",
+          "**`ORDER BY course_count DESC, d.name ASC`**: Ranks CS first, sorts tied 1-course departments alphabetically (`Literature`, `Mathematics`, `Physics`), and places `Economics (0)` last."
         ],
         "examples": [
           {
-            "title": "Zero-match department preservation",
-            "input": "Department 5 (Economics) has 0 matching rows in courses",
-            "output": "Economics | 0",
-            "explanation": "`LEFT JOIN` emits one padded row with `c.id = NULL`, and `COUNT(c.id)` ignores `NULL` to return `0`."
+            "title": "Exact multi-dialect solution execution",
+            "input": "SELECT d.name, COUNT(c.id) AS course_count FROM departments d LEFT JOIN courses c ON c.department_id = d.id GROUP BY d.id, d.name ORDER BY course_count DESC, d.name ASC;",
+            "output": "name             | course_count\n-----------------+-------------\nComputer Science | 2\nLiterature       | 1\nMathematics      | 1\nPhysics          | 1\nEconomics        | 0",
+            "explanation": "Preserves all 5 departments accurately with deterministic alphabetical tie-breaking."
           }
         ],
         "complexity": {
-          "time": "O(D + C + D log D)",
-          "space": "O(D) group table",
-          "notes": "Group by unique key `d.id` before selecting `d.name` for strict SQL compatibility."
+          "time": "O(D + C + D log D) for join, group hash/sort, and final ordering",
+          "space": "O(D) for D department accumulator groups",
+          "notes": "An index on `courses(department_id)` turns the join/count into fast index lookups."
         },
         "commonMistakes": [
-          "Using `INNER JOIN`, which omits Economics.",
-          "Using `COUNT(*)`, which produces `1` instead of `0` for Economics."
+          "Using **`INNER JOIN`**, which silently drops `Economics` (`0` courses).",
+          "Using **`COUNT(*)`**, which reports `Economics | 1` instead of `0`.",
+          "Using **`WHERE c.credits > 0`** on the outer query, which discards `NULL`-padded rows and converts `LEFT JOIN` back into `INNER JOIN`."
         ],
-        "keyConcepts": ["LEFT JOIN", "COUNT(column)", "GROUP BY"]
+        "keyConcepts": ["LEFT JOIN", "COUNT(column)", "COUNT(*) vs COUNT(col)", "GROUP BY", "Multi-Column ORDER BY"]
       },
       "points": 20,
       "solutionSql": "SELECT d.name, COUNT(c.id) AS course_count FROM departments d LEFT JOIN courses c ON c.department_id = d.id GROUP BY d.id, d.name ORDER BY course_count DESC, d.name ASC;",
@@ -182,7 +300,41 @@
       "topicId": "joins-aggregates",
       "difficulty": "medium",
       "title": "Fix Course Average Threshold Query",
-      "description": "Fix the query so it returns each enrolled `course_id` whose average non-null grade is strictly above `88`, ordered by `course_id` ascending.",
+      "description": {
+        "summary": "Debug and fix the broken SQL query so it returns each enrolled **`course_id`** and its rounded average grade (**`avg_grade`**, rounded to 2 decimal places) strictly above **`88`**, ordered by **`course_id ASC`**.",
+        "context": "The broken query fails at parse/compile time because it places **`AVG(grade) > 88`** inside the **`WHERE`** clause. In SQL logical execution order, `WHERE` filters raw rows *before* `GROUP BY` and aggregate calculations exist.",
+        "tables": ["enrollments"],
+        "inputFormat": "Table **`enrollments`** (`6` seeded rows) with columns:\n- `student_id` (`INTEGER NOT NULL`): foreign key to `students(id)`\n- `course_id` (`INTEGER NOT NULL`): foreign key to `courses(id)` (`101..104`)\n- `semester` (`TEXT NOT NULL`): academic term label\n- `grade` (`REAL`, nullable): numeric course grade (`NULL` on `(4, 104)`)\n- Primary key: composite `(student_id, course_id)`",
+        "outputFormat": "Exact columns **`course_id`**, **`avg_grade`** (`ROUND(AVG(grade), 2)`), ordered by **`course_id ASC`**.",
+        "requirements": [
+          "Keep exact output columns **`course_id`** and **`ROUND(AVG(grade), 2) AS avg_grade`**.",
+          "Group enrollments by **`course_id`** cleanly.",
+          "Filter out course groups whose average non-null grade is **`<= 88`** or **`NULL`** (retain only `AVG(grade) > 88`).",
+          "Order output by **`course_id ASC`**."
+        ],
+        "constraints": [
+          "Move aggregate filtering from `WHERE` to **`HAVING`** (`GROUP BY course_id HAVING AVG(grade) > 88`).",
+          "Enrollment `(4, 104)` has `grade = NULL`; `AVG(grade)` skips `NULL` automatically (`Course 104` evaluates to `NULL` and is excluded by `> 88`).",
+          "Exact column aliases (`course_id`, `avg_grade`) and ascending sort order are strictly validated."
+        ],
+        "examples": [
+          {
+            "title": "Example 1 — Course averages across all enrolled rows",
+            "input": "course_id | grades\n----------+--------------\n101       | 95.0, 84.0\n102       | 92.0\n103       | 91.0, 79.0\n104       | NULL",
+            "output": "course_id | avg_grade\n----------+----------\n101       | 89.5\n102       | 92.0",
+            "explanation": "Course `101` averages `(95+84)/2 = 89.5 > 88`, Course `102` averages `92.0 > 88`, Course `103` averages `(91+79)/2 = 85.0` (excluded), and Course `104` averages `NULL` (excluded)."
+          },
+          {
+            "title": "Example 2 — Broken query error diagnosis",
+            "input": "SELECT course_id, ROUND(AVG(grade), 2) AS avg_grade FROM enrollments WHERE AVG(grade) > 88 GROUP BY course_id;",
+            "output": "SQL Error: misuse of aggregate: AVG()",
+            "explanation": "`WHERE` runs before grouping, so aggregate functions like `AVG()` cannot appear in `WHERE`; use `HAVING` after `GROUP BY` instead."
+          }
+        ],
+        "notes": [
+          "Note that `ORDER BY course_id ASC` matches standard explicit direction across all supported engines."
+        ]
+      },
       "datasetId": "school",
       "brokenQuery": "SELECT course_id, ROUND(AVG(grade), 2) AS avg_grade FROM enrollments WHERE AVG(grade) > 88 GROUP BY course_id ORDER BY course_id;",
       "hints": [
@@ -190,31 +342,33 @@
         "Move the aggregate condition to HAVING."
       ],
       "explanation": {
-        "summary": "Aggregate predicates belong in `HAVING`, which evaluates after `GROUP BY` builds each course group.",
-        "intuition": "`WHERE` filters individual input rows before grouping, so `AVG(grade)` does not exist during the `WHERE` phase.",
-        "approach": "Replace `WHERE AVG(grade) > 88` with `HAVING AVG(grade) > 88` after `GROUP BY course_id`.",
+        "summary": "Aggregate predicates belong in **`HAVING`**, which executes *after* **`GROUP BY`** computes per-group summaries.",
+        "intuition": "Logical execution runs `FROM -> WHERE -> GROUP BY -> HAVING -> SELECT -> ORDER BY`. At the `WHERE` step, the engine only sees single ungrouped enrollment rows — course-level averages do not exist yet, so `AVG(grade)` fails immediately.",
+        "approach": "Remove `WHERE AVG(grade) > 88` and place `HAVING AVG(grade) > 88` immediately after `GROUP BY course_id`.",
         "steps": [
-          "Group rows in `enrollments` by `course_id`.",
-          "Evaluate `AVG(grade)` per course (`101 -> 89.5`, `102 -> 92.0`, `103 -> 85.0`, `104 -> NULL`).",
-          "Filter groups with `HAVING AVG(grade) > 88`, leaving courses `101` and `102`."
+          "**`FROM enrollments`**: Load all `6` enrollment records.",
+          "**`GROUP BY course_id`**: Partition rows into four groups (`101`, `102`, `103`, `104`).",
+          "**`HAVING AVG(grade) > 88`**: Evaluate mean non-`NULL` grade per group (`101 -> 89.5`, `102 -> 92.0`, `103 -> 85.0`, `104 -> NULL`); retain only `101` and `102`.",
+          "**`SELECT ... ORDER BY course_id ASC`**: Format rounded means and sort `101` before `102`."
         ],
         "examples": [
           {
-            "title": "Grouped averages vs threshold",
-            "input": "Course 101 grades: (95.0, 84.0) => avg 89.5; Course 103 grades: (91.0, 79.0) => avg 85.0",
-            "output": "(101, 89.5), (102, 92.0)",
-            "explanation": "Course 101 and 102 pass `> 88`; Course 103 averages 85.0 and Course 104 is NULL."
+            "title": "Repaired SQL execution",
+            "input": "SELECT course_id, ROUND(AVG(grade), 2) AS avg_grade FROM enrollments GROUP BY course_id HAVING AVG(grade) > 88 ORDER BY course_id ASC;",
+            "output": "course_id | avg_grade\n----------+----------\n101       | 89.5\n102       | 92.0",
+            "explanation": "Courses `101` and `102` satisfy `HAVING AVG(grade) > 88`."
           }
         ],
         "complexity": {
-          "time": "O(E log G)",
-          "space": "O(G) for G distinct courses"
+          "time": "O(E log G) where E = enrollments and G = distinct course_ids",
+          "space": "O(G) aggregate accumulator table",
+          "notes": "Filtering individual `NULL` rows beforehand with `WHERE grade IS NOT NULL` is optional because `AVG()` skips `NULL` values automatically."
         },
         "commonMistakes": [
-          "Placing aggregates inside `WHERE`.",
-          "Forgetting that `AVG(grade)` ignores `NULL` grades automatically."
+          "Leaving **`AVG(...)`** inside **`WHERE`** instead of **`HAVING`**.",
+          "Writing **`HAVING avg_grade > 88`** in engines like SQL Server / PostgreSQL where `SELECT` aliases are unavailable inside `HAVING` (whereas repeating `AVG(grade) > 88` works portably everywhere)."
         ],
-        "keyConcepts": ["GROUP BY", "HAVING", "Query Execution Order", "AVG"]
+        "keyConcepts": ["GROUP BY", "HAVING vs WHERE", "Logical Execution Order", "AVG", "ROUND"]
       },
       "points": 20,
       "solutionSql": "SELECT course_id, ROUND(AVG(grade), 2) AS avg_grade FROM enrollments GROUP BY course_id HAVING AVG(grade) > 88 ORDER BY course_id ASC;",
@@ -232,7 +386,39 @@
       "topicId": "data-modification",
       "difficulty": "easy",
       "title": "Fill Missing Enrollment Grade",
-      "description": "Write an `UPDATE` statement setting `grade = 88.0` for any enrollment row whose `grade` is currently `NULL`.",
+      "description": {
+        "summary": "Write a SQL **`UPDATE`** statement to record a grade of **`88.0`** for any enrollment row in **`enrollments`** whose **`grade`** is currently **`NULL`**.",
+        "context": "A student's make-up Mechanics (`104`) exam was graded at `88.0`, replacing their temporary `NULL` placeholder without touching any other completed course grades.",
+        "tables": ["enrollments"],
+        "inputFormat": "Table **`enrollments`** (`6` seeded rows) with columns:\n- `student_id` (`INTEGER NOT NULL`): foreign key referencing `students(id)`\n- `course_id` (`INTEGER NOT NULL`): foreign key referencing `courses(id)`\n- `semester` (`TEXT NOT NULL`): academic term (`'Fall 2025'`)\n- `grade` (`REAL`, nullable): numeric score out of `100`; **only `(4, 104)` starts with `grade = NULL`**\n- Primary key: composite `(student_id, course_id)`",
+        "outputFormat": "DML update affecting **exact row count = `1`**; post-update verification selects `(student_id=4, course_id=104, grade=88.0)` while all other `5` rows keep their original scores.",
+        "requirements": [
+          "Write an **`UPDATE enrollments SET grade = 88.0`** statement targeting only missing grades.",
+          "Filter safely with **`WHERE grade IS NULL`**.",
+          "Preserve all existing non-null enrollment grades untouched."
+        ],
+        "constraints": [
+          "Expected rows modified: strictly **`1`**.",
+          "Writing `WHERE grade = NULL` matches `0` rows; omitting `WHERE` overwrites all `6` rows (`expectedChanges` check fails)."
+        ],
+        "examples": [
+          {
+            "title": "Example 1 — Targeted NULL-grade backfill",
+            "input": "Before:\nstudent_id | course_id | semester  | grade\n-----------+-----------+-----------+------\n1          | 101       | Fall 2025 | 95.0\n4          | 104       | Fall 2025 | NULL",
+            "output": "After (1 row affected):\nstudent_id | course_id | semester  | grade\n-----------+-----------+-----------+------\n1          | 101       | Fall 2025 | 95.0\n4          | 104       | Fall 2025 | 88.0",
+            "explanation": "Only `(4, 104)` matches `grade IS NULL`, so its grade updates to `88.0` and row `(1, 101)` stays `95.0`."
+          },
+          {
+            "title": "Example 2 — Dangerous mistakes: = NULL vs missing WHERE",
+            "input": "1) UPDATE enrollments SET grade = 88.0 WHERE grade = NULL;\n2) UPDATE enrollments SET grade = 88.0;",
+            "output": "1) 0 rows affected  (FAILS three-valued NULL comparison)\n2) 6 rows affected  (OVERWRITES Alice, Bob, Charlie, Diana's completed grades!)",
+            "explanation": "Using `IS NULL` is mandatory for `NULL` checks, and omitting `WHERE` mutates every row in the table."
+          }
+        ],
+        "notes": [
+          "The grader executes your DML inside an isolated database copy/transaction, verifies `rowsAffected === 1`, and inspects the verification query result afterward."
+        ]
+      },
       "datasetId": "school",
       "dmlStatement": "UPDATE enrollments SET grade = 88.0 WHERE grade IS NULL;",
       "verificationQuery": "SELECT student_id, course_id, grade FROM enrollments WHERE student_id = 4 AND course_id = 104;",
@@ -242,30 +428,31 @@
         "Only student 4 in course 104 starts with a NULL grade."
       ],
       "explanation": {
-        "summary": "Use a targeted `UPDATE ... WHERE grade IS NULL` so existing numeric grades remain untouched.",
-        "intuition": "Omitting or mis-writing the `WHERE` predicate either updates all rows or updates zero rows.",
-        "approach": "Execute `UPDATE enrollments SET grade = 88.0 WHERE grade IS NULL;` against the isolated transaction snapshot.",
+        "summary": "Execute **`UPDATE enrollments SET grade = 88.0 WHERE grade IS NULL;`** so only the single ungraded enrollment updates while every existing score remains intact.",
+        "intuition": "Safe `UPDATE` statements always require a precise `WHERE` predicate verified with `IS NULL` (not `= NULL`) to avoid zero-row misses or table-wide overwrites.",
+        "approach": "Match missing grades with `WHERE grade IS NULL` and set `grade = 88.0`.",
         "steps": [
-          "Locate rows in `enrollments` with `grade IS NULL` (1 row: student 4, course 104).",
-          "Assign `grade = 88.0` to that row only."
+          "**`WHERE grade IS NULL`**: Isolates row `(4, 104, 'Fall 2025', NULL)` (1 of 6 rows).",
+          "**`SET grade = 88.0`**: Writes `88.0` to that single row.",
+          "**Verification**: Querying `(student_id = 4 AND course_id = 104)` confirms `grade = 88.0` and `1` changed row."
         ],
         "examples": [
           {
-            "title": "Single NULL row updated",
-            "input": "enrollments(4, 104, 'Fall 2025', NULL)",
-            "output": "enrollments(4, 104, 'Fall 2025', 88.0) (1 row changed)",
-            "explanation": "All other 5 enrollment rows already have non-NULL grades and are untouched."
+            "title": "Verification snapshot after update",
+            "input": "UPDATE enrollments SET grade = 88.0 WHERE grade IS NULL;",
+            "output": "1 row affected; verification -> (4, 104, 88.0)",
+            "explanation": "Other 5 enrollment grades (`95.0, 92.0, 84.0, 91.0, 79.0`) remain untouched."
           }
         ],
         "complexity": {
-          "time": "O(E) scan over enrollments",
+          "time": "O(E) row scan over enrollments",
           "space": "O(1)"
         },
         "commonMistakes": [
-          "Omitting the `WHERE` clause and overwriting every student's grade.",
-          "Writing `WHERE grade = NULL` which updates 0 rows."
+          "Forgetting **`WHERE`**, accidentally modifying all `6` student grades.",
+          "Writing **`WHERE grade = NULL`**, which modifies `0` rows due to three-valued `NULL` comparison."
         ],
-        "keyConcepts": ["UPDATE", "IS NULL", "Targeted DML"]
+        "keyConcepts": ["UPDATE", "IS NULL", "Targeted DML", "Data Integrity"]
       },
       "points": 10,
       "validation": {
@@ -279,7 +466,35 @@
       "topicId": "select-filtering",
       "difficulty": "easy",
       "title": "Logical Clause Execution Order",
-      "description": "Which clause is logically evaluated **first** when the SQL engine runs a query?",
+      "description": {
+        "summary": "Identify which SQL query clause is **logically evaluated first** when a relational database engine processes a standard `SELECT` statement.",
+        "context": "Although SQL syntax begins with `SELECT ... FROM ... WHERE ...`, the query planner does *not* execute top-to-bottom lexically. Knowing logical evaluation order explains why **`WHERE` cannot reference `SELECT` aliases** while **`ORDER BY` can**.",
+        "inputFormat": "Multiple-choice question across `4` core SQL clauses:\n- `opt_1`: `SELECT`\n- `opt_2`: `FROM`\n- `opt_3`: `WHERE`\n- `opt_4`: `ORDER BY`",
+        "outputFormat": "Single option ID (`opt_2`: **`FROM`**).",
+        "requirements": [
+          "Select the single SQL clause evaluated at step 1 of logical query processing."
+        ],
+        "constraints": [
+          "Distinguish **lexical query order** (`SELECT -> FROM -> WHERE -> GROUP BY -> HAVING -> ORDER BY`) from **logical evaluation order**."
+        ],
+        "examples": [
+          {
+            "title": "Example 1 — Why alias visibility depends on logical order",
+            "input": "SELECT credits * 2 AS double_credits FROM courses WHERE double_credits > 6;",
+            "output": "Error: no such column: double_credits",
+            "explanation": "Because **`FROM`** (Step 1) and **`WHERE`** (Step 2) execute before **`SELECT`** (Step 5), `double_credits` does not exist yet during `WHERE` evaluation."
+          },
+          {
+            "title": "Example 2 — Why ORDER BY CAN reference SELECT aliases",
+            "input": "SELECT credits * 2 AS double_credits FROM courses ORDER BY double_credits DESC;",
+            "output": "Valid query sorted by double_credits (8 down to 6)",
+            "explanation": "`ORDER BY` runs after `SELECT` (Step 7), after column alias `double_credits` has already been bound."
+          }
+        ],
+        "notes": [
+          "Full standard logical sequence: `1. FROM / JOIN` -> `2. WHERE` -> `3. GROUP BY` -> `4. HAVING` -> `5. SELECT (incl. windows)` -> `6. DISTINCT` -> `7. ORDER BY` -> `8. LIMIT / OFFSET`."
+        ]
+      },
       "datasetId": "school",
       "options": [
         { "id": "opt_1", "text": "SELECT" },
@@ -292,21 +507,28 @@
         "An engine must identify the source relations before filtering or projecting columns."
       ],
       "explanation": {
-        "summary": "SQL writes `SELECT` first syntactically, but evaluates `FROM` (and joins) first logically to establish the working row set.",
-        "intuition": "You cannot filter (`WHERE`), group (`GROUP BY`), or project (`SELECT`) columns before identifying which tables supply them.",
-        "approach": "Trace standard logical order: `FROM -> WHERE -> GROUP BY -> HAVING -> SELECT -> DISTINCT -> ORDER BY -> LIMIT`.",
+        "summary": "**`FROM`** (along with any `JOIN` clauses) runs **first** logically to determine the source tables and assemble the initial working row set.",
+        "intuition": "Before SQL can filter rows (`WHERE`), group rows (`GROUP BY`), project expressions (`SELECT`), or sort output (`ORDER BY`), it must first know which table(s) the columns come from.",
+        "approach": "Trace the SQL pipeline: **`FROM`** loads source rows, **`WHERE`** filters them, **`SELECT`** computes expressions and aliases, and **`ORDER BY`** sorts the final result.",
+        "steps": [
+          "**Step 1 — `FROM` / `JOIN`**: Identify base relations and resolve row combinations.",
+          "**Step 2 — `WHERE`**: Filter individual rows before grouping.",
+          "**Step 3 — `GROUP BY` / `HAVING`**: Form groups and filter group aggregates.",
+          "**Step 4 — `SELECT` / `ORDER BY`**: Project columns/aliases, then sort results."
+        ],
         "examples": [
           {
-            "title": "Why WHERE cannot see SELECT aliases",
-            "input": "SELECT credits * 2 AS weighted FROM courses WHERE weighted > 6;",
-            "output": "Error: no such column: weighted",
-            "explanation": "`WHERE` runs before `SELECT`, so `weighted` is not defined yet."
+            "title": "Legal alias usage in ORDER BY vs illegal alias in WHERE",
+            "input": "SELECT credits * 2 AS weighted FROM courses ORDER BY weighted DESC;",
+            "output": "Valid! Evaluates FROM -> SELECT (creates weighted) -> ORDER BY weighted DESC",
+            "explanation": "`ORDER BY` executes after `SELECT`, so `weighted` is already in scope."
           }
         ],
         "commonMistakes": [
-          "Assuming SQL executes clauses strictly top-to-bottom from `SELECT` down to `ORDER BY`."
+          "Assuming SQL executes clauses top-to-bottom starting with **`SELECT`**.",
+          "Confusing **`WHERE`** (row filter, runs before `SELECT`) with **`HAVING`** (group filter, runs after `GROUP BY`)."
         ],
-        "keyConcepts": ["Logical Execution Order", "FROM Clause", "Column Aliasing"]
+        "keyConcepts": ["Logical Execution Order", "FROM Clause", "Column Aliasing", "Scope Rules"]
       },
       "points": 10,
       "validation": {

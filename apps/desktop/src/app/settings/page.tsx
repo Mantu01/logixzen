@@ -244,7 +244,7 @@ function SettingsContent(): React.ReactElement {
                       }}
                     />
                     <FieldDescription>
-                      Controls table cells in Playground and Practice grids.
+                      Controls cell text size across Editor and Practice result grids.
                     </FieldDescription>
                   </Field>
                 </FieldGroup>
@@ -290,8 +290,9 @@ function SettingsContent(): React.ReactElement {
                 { keys: "Ctrl+Enter / F5", action: "Run SQL query" },
                 { keys: "Ctrl+S", action: "Export active .sql tab" },
                 { keys: "Ctrl+N / Ctrl+O", action: "New tab / Open .sql file" },
-                { keys: "Ctrl+B", action: "Toggle schema panel" },
+                { keys: "Ctrl+B / Ctrl+J", action: "Toggle schema / results panel" },
                 { keys: "Ctrl+Shift+B / Ctrl+\\", action: "Toggle sidebar" },
+                { keys: "Ctrl+1..8", action: "Switch primary workspace tabs" },
                 { keys: "Ctrl+,", action: "Open Settings" },
               ]}
               extraRows={[

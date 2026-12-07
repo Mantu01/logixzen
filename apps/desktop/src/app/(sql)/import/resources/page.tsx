@@ -33,12 +33,12 @@ export default function ResourcesPage(): React.ReactElement {
 
   return (
     <PageShell
-      title="Our Resources"
+      title="Resource Library"
       subtitle={`${installed}/${OFFICIAL_RESOURCES.length} installed · practice databases and study notes install independently`}
       backHref="/import"
       breadcrumbs={[
         { label: "Data Hub", href: "/import" },
-        { label: "Our Resources" },
+        { label: "Resource Library" },
       ]}
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-4">

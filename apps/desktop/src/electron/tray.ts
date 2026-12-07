@@ -3,6 +3,14 @@ import { join } from "node:path";
 
 let tray: Tray | null = null;
 
+function focusMainWindow(getWindow: () => BrowserWindow | null): void {
+  const window = getWindow();
+  if (window === null || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
 export function createTray(
   getWindow: () => BrowserWindow | null,
   onNavigate: (path: string) => void,
@@ -15,67 +23,29 @@ export function createTray(
       : image.resize({ width: 16, height: 16 }),
   );
 
-  tray.setToolTip("LogixZen — SQL Practice");
+  tray.setToolTip("LogixZen — Local SQL Workbench");
+  tray.on("double-click", () => focusMainWindow(getWindow));
+
+  const openRoute = (path: string): void => {
+    focusMainWindow(getWindow);
+    onNavigate(path);
+  };
+
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      {
-        label: "Show LogixZen",
-        click: () => {
-          const window = getWindow();
-          if (window === null) {
-            return;
-          }
-          window.show();
-          window.focus();
-        },
-      },
-      {
-        label: "Playground",
-        click: () => {
-          const window = getWindow();
-          window?.show();
-          window?.focus();
-          onNavigate("/playground");
-        },
-      },
-      {
-        label: "Practice",
-        click: () => {
-          const window = getWindow();
-          window?.show();
-          window?.focus();
-          onNavigate("/learn");
-        },
-      },
-      {
-        label: "Settings",
-        click: () => {
-          const window = getWindow();
-          window?.show();
-          window?.focus();
-          onNavigate("/settings");
-        },
-      },
+      { label: "Show LogixZen", click: () => focusMainWindow(getWindow) },
+      { label: "Editor", click: () => openRoute("/playground") },
+      { label: "Practice", click: () => openRoute("/learn") },
+      { label: "Settings", click: () => openRoute("/settings") },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },
     ]),
   );
-
-  tray.on("click", () => {
-    const window = getWindow();
-    if (window === null) {
-      return;
-    }
-    if (window.isVisible()) {
-      window.hide();
-    } else {
-      window.show();
-      window.focus();
-    }
-  });
 }
 
 export function destroyTray(): void {
-  tray?.destroy();
-  tray = null;
+  if (tray !== null) {
+    tray.destroy();
+    tray = null;
+  }
 }

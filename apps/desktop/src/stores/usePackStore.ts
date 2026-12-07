@@ -4,7 +4,12 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { nativeStorage } from "@/lib/native-storage";
 import { OFFICIAL_RESOURCES } from "@/lib/packs/official";
-import { coerceQuestionExplanation, mergeById, parsePackFile } from "@/lib/packs/packs";
+import {
+  coerceQuestionDescription,
+  coerceQuestionExplanation,
+  mergeById,
+  parsePackFile,
+} from "@/lib/packs/packs";
 import type {
   BundlePack,
   DatabasePack,
@@ -485,7 +490,7 @@ export const usePackStore = create<PackState>()(
     }),
     {
       name: "logixzen-packs",
-      version: 2,
+      version: 3,
       migrate: (persisted) => {
         if (!persisted || typeof persisted !== "object") {
           return { ...EMPTY };
@@ -515,6 +520,7 @@ export const usePackStore = create<PackState>()(
               (item) => {
                 const copy = { ...item };
                 delete copy.tags;
+                copy.description = coerceQuestionDescription(copy.description);
                 copy.explanation = coerceQuestionExplanation(
                   copy.explanation,
                   typeof copy.title === "string" ? copy.title : undefined,

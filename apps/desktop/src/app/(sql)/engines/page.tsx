@@ -222,7 +222,7 @@ export default function EnginesPage(): React.ReactElement {
           finished.state === "succeeded" &&
           (finished.kind === "switch" || finished.kind === "uninstall")
         ) {
-          await useSqlStore.getState().autoConnect();
+          await useSqlStore.getState().autoConnect({ force: true });
         }
       } catch (err) {
         setError(errorMessage(err));
@@ -280,7 +280,7 @@ export default function EnginesPage(): React.ReactElement {
       usePackStore.getState().removeDatasetsForEngine(record.optionId);
       await loadData();
       await refreshStorage();
-      await useSqlStore.getState().autoConnect();
+      await useSqlStore.getState().autoConnect({ force: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {

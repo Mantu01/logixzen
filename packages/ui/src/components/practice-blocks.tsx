@@ -38,6 +38,18 @@ export interface PracticeOptionItem {
   text: string;
 }
 
+export interface PracticeQuestionDescription {
+  summary: string;
+  context?: string;
+  tables?: string[];
+  inputFormat?: string;
+  outputFormat?: string;
+  requirements: string[];
+  constraints?: string[];
+  examples?: PracticeExplanationExample[];
+  notes?: string[];
+}
+
 export interface PracticeQuestionInput {
   type: string;
   options?: PracticeOptionItem[];
@@ -276,6 +288,176 @@ export function HintPanel({
   );
 }
 
+function renderRichText(
+  text: string,
+  renderMarkdown?: (markdown: string) => React.ReactNode,
+  className = "text-[12px] leading-relaxed text-muted",
+): React.ReactNode {
+  return renderMarkdown ? renderMarkdown(text) : <p className={className}>{text}</p>;
+}
+
+function ExampleCards({
+  examples,
+  renderMarkdown,
+}: {
+  examples: PracticeExplanationExample[];
+  renderMarkdown?: (markdown: string) => React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="section-label">Examples</span>
+      {examples.map((example, index) => (
+        <div
+          key={index}
+          className="flex flex-col gap-2 border border-border bg-editor p-2.5"
+        >
+          <div className="text-[11.5px] font-semibold text-foreground">
+            {example.title ?? `Example ${index + 1}`}
+          </div>
+          {example.input || example.output ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {example.input ? (
+                <div className="border border-border bg-surface p-2">
+                  <div className="mb-1 font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
+                    Input
+                  </div>
+                  <pre className="whitespace-pre-wrap font-mono text-[11px] text-foreground">
+                    {example.input}
+                  </pre>
+                </div>
+              ) : null}
+              {example.output ? (
+                <div className="border border-border bg-surface p-2">
+                  <div className="mb-1 font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
+                    Output
+                  </div>
+                  <pre className="whitespace-pre-wrap font-mono text-[11px] text-foreground">
+                    {example.output}
+                  </pre>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {example.explanation ? (
+            <div className="text-[11.5px] text-muted">
+              {renderRichText(example.explanation, renderMarkdown, "text-[11.5px] text-muted")}
+            </div>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function QuestionDescriptionPanel({
+  description,
+  renderMarkdown,
+}: {
+  description: PracticeQuestionDescription;
+  renderMarkdown?: (markdown: string) => React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="flex flex-col gap-3.5">
+      <div className="text-[13px] leading-relaxed text-foreground">
+        {renderRichText(description.summary, renderMarkdown, "text-[13px] leading-relaxed text-foreground")}
+      </div>
+
+      {description.context ? (
+        <div className="flex flex-col gap-1 border border-border bg-surface-alt px-3 py-2">
+          <span className="section-label">Context</span>
+          <div>{renderRichText(description.context, renderMarkdown)}</div>
+        </div>
+      ) : null}
+
+      {description.tables && description.tables.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="section-label mr-1">Tables</span>
+          {description.tables.map((table) => (
+            <span
+              key={table}
+              className="border border-border bg-surface-alt px-2 py-0.5 font-mono text-[11px] text-foreground"
+            >
+              {table}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      {description.inputFormat || description.outputFormat ? (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {description.inputFormat ? (
+            <div className="flex flex-col gap-1 border border-border bg-surface-alt p-2.5">
+              <span className="section-label">Input Format</span>
+              <div>{renderRichText(description.inputFormat, renderMarkdown)}</div>
+            </div>
+          ) : null}
+          {description.outputFormat ? (
+            <div className="flex flex-col gap-1 border border-border bg-surface-alt p-2.5">
+              <span className="section-label">Output Format</span>
+              <div>{renderRichText(description.outputFormat, renderMarkdown)}</div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="flex flex-col gap-1.5">
+        <span className="section-label">Requirements</span>
+        <ul className="flex flex-col gap-1">
+          {description.requirements.map((item, index) => (
+            <li
+              key={index}
+              className="flex items-start gap-2 border border-border bg-surface-alt/50 px-2.5 py-1.5 text-[12px]"
+            >
+              <span className="numeric mt-0.5 shrink-0 font-mono text-[10.5px] font-semibold text-primary">
+                {index + 1}.
+              </span>
+              <div className="min-w-0 flex-1">
+                {renderRichText(item, renderMarkdown, "text-[12px] text-foreground/90")}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {description.constraints && description.constraints.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="section-label">Constraints</span>
+          <ul className="flex flex-col gap-1">
+            {description.constraints.map((constraint, index) => (
+              <li
+                key={index}
+                className="border-l-2 border-info bg-surface-alt/50 px-2.5 py-1.5 text-[12px]"
+              >
+                {renderRichText(constraint, renderMarkdown)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {description.examples && description.examples.length > 0 ? (
+        <ExampleCards examples={description.examples} renderMarkdown={renderMarkdown} />
+      ) : null}
+
+      {description.notes && description.notes.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="section-label">Notes</span>
+          <ul className="flex flex-col gap-1">
+            {description.notes.map((note, index) => (
+              <li
+                key={index}
+                className="border border-border bg-surface-alt/40 px-2.5 py-1.5 text-[11.5px] text-muted"
+              >
+                {renderRichText(note, renderMarkdown, "text-[11.5px] text-muted")}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function SolutionPanel({
   question,
   open,
@@ -290,11 +472,7 @@ export function SolutionPanel({
   const solution = question.solutionSql ?? "";
   const exp = question.explanation;
   const renderRich = (text: string): React.ReactNode =>
-    renderMarkdown ? (
-      renderMarkdown(text)
-    ) : (
-      <p className="text-[12px] leading-relaxed text-muted">{text}</p>
-    );
+    renderRichText(text, renderMarkdown);
 
   return (
     <section className="border border-border bg-surface">
@@ -359,48 +537,7 @@ export function SolutionPanel({
             </div>
           ) : null}
 
-          <div className="flex flex-col gap-2">
-            <span className="section-label">Examples</span>
-            {exp.examples.map((example, index) => (
-              <div
-                key={index}
-                className="flex flex-col gap-2 border border-border bg-editor p-2.5"
-              >
-                <div className="text-[11.5px] font-semibold text-foreground">
-                  {example.title ?? `Example ${index + 1}`}
-                </div>
-                {example.input || example.output ? (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {example.input ? (
-                      <div className="border border-border bg-surface p-2">
-                        <div className="mb-1 font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
-                          Input
-                        </div>
-                        <pre className="whitespace-pre-wrap font-mono text-[11px] text-foreground">
-                          {example.input}
-                        </pre>
-                      </div>
-                    ) : null}
-                    {example.output ? (
-                      <div className="border border-border bg-surface p-2">
-                        <div className="mb-1 font-mono text-[9.5px] uppercase tracking-wider text-muted-dim">
-                          Output
-                        </div>
-                        <pre className="whitespace-pre-wrap font-mono text-[11px] text-foreground">
-                          {example.output}
-                        </pre>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                {example.explanation ? (
-                  <div className="text-[11.5px] text-muted">
-                    {renderRich(example.explanation)}
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </div>
+          <ExampleCards examples={exp.examples} renderMarkdown={renderMarkdown} />
 
           {exp.complexity ? (
             <div className="flex flex-col gap-1.5 border border-border bg-surface-alt p-2.5">

@@ -41,6 +41,7 @@ import { useSqlStore } from "@/sql/useSqlStore";
 import { dialectLabel } from "@/shared/dialect-sql";
 import { cn } from "@logixzen/ui/lib/utils";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/categories";
+import { formatQuestionDescription } from "@logixzen/shared/content";
 import type { Question, Topic } from "@/lib/packs/types";
 
 const TYPE_LABELS: Record<Question["type"], string> = {
@@ -108,7 +109,9 @@ export function QuestionListContent({
       if (term === "") return true;
       return (
         question.title.toLowerCase().includes(term) ||
-        question.description.toLowerCase().includes(term)
+        formatQuestionDescription(question.description)
+          .toLowerCase()
+          .includes(term)
       );
     });
   }, [topicQuestions, search, difficulty, statusFilter, solved]);
@@ -318,6 +321,8 @@ function NewQuestionDialog({
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [requirementsText, setRequirementsText] = useState("");
+  const [outputFormat, setOutputFormat] = useState("");
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">(
     "easy",
   );
@@ -347,6 +352,12 @@ function NewQuestionDialog({
       .split(",")
       .map((item) => item.trim())
       .filter(Boolean);
+    const trimmedPrompt =
+      description.trim() || `Write a SQL query against ${resolvedDatasetId} for "${title.trim()}".`;
+    const parsedRequirements = requirementsText
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[-*]\s*/, "").trim())
+      .filter(Boolean);
     const trimmedSummary =
       summary.trim() ||
       `Run the reference query against ${resolvedDatasetId} to inspect matching rows.`;
@@ -357,7 +368,14 @@ function NewQuestionDialog({
       type: "query",
       difficulty,
       title: title.trim(),
-      description: description.trim(),
+      description: {
+        summary: trimmedPrompt,
+        requirements:
+          parsedRequirements.length > 0 ? parsedRequirements : [trimmedPrompt],
+        ...(outputFormat.trim().length > 0
+          ? { outputFormat: outputFormat.trim() }
+          : {}),
+      },
       datasetId: resolvedDatasetId,
       points,
       hints: ["Inspect the table structure in Schema to plan your query."],
@@ -386,6 +404,8 @@ function NewQuestionDialog({
     setOpen(false);
     setTitle("");
     setDescription("");
+    setRequirementsText("");
+    setOutputFormat("");
     setSolutionSql("");
     setSummary("");
     setExampleOutput("");
@@ -479,16 +499,44 @@ function NewQuestionDialog({
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor="nq-description" className="section-label">
-              Description
+              Problem Statement
             </Label>
             <Textarea
               id="nq-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Question statement or prompt..."
-              rows={3}
+              placeholder="Summarize what the query or question must solve..."
+              rows={2}
               className="text-[12px]"
             />
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="nq-requirements" className="section-label">
+                Requirements (one per line)
+              </Label>
+              <Textarea
+                id="nq-requirements"
+                value={requirementsText}
+                onChange={(e) => setRequirementsText(e.target.value)}
+                placeholder={"Filter students with status = 'Active'\nOrder by name ASC"}
+                rows={2}
+                className="text-[12px]"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="nq-output-format" className="section-label">
+                Output Format (optional)
+              </Label>
+              <Textarea
+                id="nq-output-format"
+                value={outputFormat}
+                onChange={(e) => setOutputFormat(e.target.value)}
+                placeholder="Columns: id, name, gpa"
+                rows={2}
+                className="text-[12px]"
+              />
+            </div>
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor="nq-solution" className="section-label">

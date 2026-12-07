@@ -150,9 +150,13 @@ export function CellInspectorPane({
             variant="ghost"
             size="xs"
             onClick={() => {
-              void navigator.clipboard?.writeText(useNull ? "NULL" : draft);
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 1200);
+              void navigator.clipboard
+                ?.writeText(useNull ? "NULL" : draft)
+                .then(() => {
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1200);
+                })
+                .catch(() => undefined);
             }}
           >
             {copied ? (

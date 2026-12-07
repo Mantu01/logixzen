@@ -184,7 +184,7 @@ export default function DatabasesPage(): React.ReactElement {
       <EmptyStatePanel
         icon={<Database />}
         title="No database selected"
-        description="Pick a database from the sidebar, or create one in Playground."
+        description="Select a database from the sidebar, or create one in the SQL Editor."
         href="/playground"
         action={
           <>
@@ -197,9 +197,9 @@ export default function DatabasesPage(): React.ReactElement {
       <EmptyStatePanel
         icon={<Table2 />}
         title={`Database “${activeDataset.name}” has no tables`}
-        description="Create tables in Playground to inspect their structure and rows here."
+        description="Create tables in the SQL Editor to inspect their structure and rows here."
         href="/playground"
-        action="Open Playground"
+        action="Open Editor"
       />
     ) : (
       <div className="flex h-full min-h-0 flex-col bg-surface">
@@ -369,7 +369,7 @@ export default function DatabasesPage(): React.ReactElement {
             disabled={browser.gridLoading}
             onClick={() => {
               if (!engineInstalled || connectionStatus !== "ready") {
-                void autoConnect();
+                void autoConnect({ force: true });
               } else {
                 void refreshSchema(true);
               }

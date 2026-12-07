@@ -5,14 +5,81 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Count by Grade",
-    "description": "Write a query to count students in each grade.",
+    "description": {
+      "summary": "Write a query to **count students in each `grade`**, returning **`grade`** and **`COUNT(*) AS count`**.",
+      "context": "Cohort headcount reports group student rows sharing the same `grade` value and run `COUNT(*)` independently within each grade bucket.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`3`** grouped rows with columns **`grade`** and **`count`** (`Freshman: 2`, `Sophomore: 2`, `Senior: 1`).",
+      "requirements": [
+        "Select **`grade`** and **`COUNT(*) AS count`** from **`students`**.",
+        "Group rows using **`GROUP BY grade`**."
+      ],
+      "constraints": [
+        "**Alias strictly checked (`columnNamesMatter: true`):** Second column must be aliased **`count`** (`AS count`)."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "grade     | count\n----------+------\nFreshman  | 2    \nSenior    | 1    \nSophomore | 2    ",
+          "explanation": "Executing the reference query against the seeded students data produces **3** verified rows."
+        },
+        {
+          "title": "Example 2 — Partitioning 5 student rows into 3 grade buckets",
+          "input": "Freshman -> [Alice, Charlie] | Sophomore -> [Bob, Eve] | Senior -> [Diana]",
+          "output": "grade     | count\n----------+------\nFreshman  | 2\nSenior    | 1\nSophomore | 2",
+          "explanation": "Each unique `grade` forms one output bucket displaying how many students belong to it."
+        }
+      ],
+      "notes": [
+        "Every non-aggregated column in `SELECT` (`grade`) must appear in `GROUP BY` for full SQL portability."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use GROUP BY with grade",
       "Combine with COUNT(*)"
     ],
     "solutionSql": "SELECT grade, COUNT(*) as count FROM students GROUP BY grade;",
-    "explanation": "`GROUP BY grade` partitions `students` into buckets sharing each unique `grade`, and `COUNT(*)` counts rows inside each bucket instead of across the whole table.\n\n**Example 1: Student count per grade:**\n\n```sql\nSELECT grade, COUNT(*) as count FROM students GROUP BY grade;\n```\n\n**Example 2: Sort most populated grades first:**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM students GROUP BY grade ORDER BY count DESC, grade ASC;\n```\n\n**Preview (`GROUP BY grade`):**\n\n| grade | count |\n| --- | --- |\n| Freshman | 2 |\n| Senior | 1 |\n| Sophomore | 2 |",
+    "explanation": {
+      "summary": "`GROUP BY grade` partitions `students` into buckets sharing each unique `grade`, and `COUNT(*)` counts rows inside each bucket instead of across the whole table.",
+      "intuition": "`GROUP BY grade` buckets identical grades together so `COUNT(*)` counts members inside each grade.",
+      "approach": "Execute `SELECT grade, COUNT(*) AS count FROM students GROUP BY grade;`.",
+      "steps": [
+        "**`FROM students GROUP BY grade`**: Groups `5` rows into `3` grade buckets.",
+        "**`SELECT grade, COUNT(*) AS count`**: Tallies `2` Freshmen, `2` Sophomores, `1` Senior."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT grade, COUNT(*) as count FROM students GROUP BY grade;",
+          "output": "grade     | count\n----------+------\nFreshman  | 2    \nSenior    | 1    \nSophomore | 2    ",
+          "explanation": "`GROUP BY grade` partitions `students` into buckets sharing each unique `grade`, and `COUNT(*)` counts rows inside each bucket instead of across the whole table."
+        },
+        {
+          "title": "Example 2 — Partitioning 5 student rows into 3 grade buckets",
+          "input": "Freshman -> [Alice, Charlie] | Sophomore -> [Bob, Eve] | Senior -> [Diana]",
+          "output": "grade     | count\n----------+------\nFreshman  | 2\nSenior    | 1\nSophomore | 2",
+          "explanation": "Each unique `grade` forms one output bucket displaying how many students belong to it."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Forgetting `AS count`, causing header mismatch (`COUNT(*)` instead of `count`).",
+        "Omitting `GROUP BY grade`, throwing a grouping error or collapsing all `5` students into 1 row."
+      ],
+      "keyConcepts": [
+        "GROUP BY",
+        "HAVING",
+        "Grouped Aggregation"
+      ]
+    },
     "tags": [
       "group-by",
       "count"
@@ -38,14 +105,80 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Average Age by Grade",
-    "description": "Write a query to calculate the average age of students in each grade.",
+    "description": {
+      "summary": "Write a query calculating the **average student age per `grade`**, returning **`grade`** and **`AVG(age) AS avg_age`**.",
+      "context": "Per-cohort numeric averages break down population metrics inside each category—essential for age distributions and class demographics.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`3`** rows with columns **`grade`** and **`avg_age`** (`Freshman: 19.5`, `Sophomore: 20.5`, `Senior: 22`).",
+      "requirements": [
+        "Project **`grade`** and **`AVG(age) AS avg_age`** from **`students`**.",
+        "Group rows using **`GROUP BY grade`**."
+      ],
+      "constraints": [
+        "**Alias check (`columnNamesMatter: true`):** Aggregate column must be aliased **`avg_age`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "grade     | avg_age\n----------+--------\nFreshman  | 19.5   \nSenior    | 22     \nSophomore | 20.5   ",
+          "explanation": "Executing the reference query against the seeded students data produces **3** verified rows."
+        },
+        {
+          "title": "Example 2 — Mean calculation per class standing",
+          "input": "Freshman: (20+19)/2 = 19.5 | Sophomore: (21+20)/2 = 20.5 | Senior: 22/1 = 22.0",
+          "output": "grade     | avg_age\n----------+--------\nFreshman  | 19.5\nSenior    | 22\nSophomore | 20.5",
+          "explanation": "`GROUP BY grade` evaluates `AVG(age)` separately inside each class bucket."
+        }
+      ],
+      "notes": [
+        "If any group had an age equal to `NULL`, `AVG(age)` excludes that `NULL` from the group's count divisor."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use AVG() with GROUP BY",
       "Group by grade column"
     ],
     "solutionSql": "SELECT grade, AVG(age) as avg_age FROM students GROUP BY grade;",
-    "explanation": "Combining `GROUP BY grade` with `AVG(age)` computes an independent mean per grade bucket: Freshmen `(20 + 19) / 2 = 19.5`, Sophomores `(21 + 20) / 2 = 20.5`, and Senior `22`.\n\n**Example 1: Average age per grade:**\n\n```sql\nSELECT grade, AVG(age) as avg_age FROM students GROUP BY grade;\n```\n\n**Example 2: Multiple group statistics together:**\n\n```sql\nSELECT grade, COUNT(*) AS students, AVG(age) AS avg_age FROM students GROUP BY grade ORDER BY avg_age DESC;\n```\n\n**Preview (`AVG(age)` per grade):**\n\n| grade | avg_age |\n| --- | --- |\n| Freshman | 19.5 |\n| Senior | 22 |\n| Sophomore | 20.5 |",
+    "explanation": {
+      "summary": "Combining `GROUP BY grade` with `AVG(age)` computes an independent mean per grade bucket: Freshmen `(20 + 19) / 2 = 19.5`, Sophomores `(21 + 20) / 2 = 20.5`, and Senior `22`.",
+      "intuition": "Partition by `grade` so `AVG(age)` averages only students belonging to the same grade.",
+      "approach": "Execute `SELECT grade, AVG(age) AS avg_age FROM students GROUP BY grade;`.",
+      "steps": [
+        "**`GROUP BY grade`**: Splits students into Freshman (`20, 19`), Sophomore (`21, 20`), Senior (`22`).",
+        "**`SELECT grade, AVG(age) AS avg_age`**: Produces `19.5`, `20.5`, and `22`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT grade, AVG(age) as avg_age FROM students GROUP BY grade;",
+          "output": "grade     | avg_age\n----------+--------\nFreshman  | 19.5   \nSenior    | 22     \nSophomore | 20.5   ",
+          "explanation": "Combining `GROUP BY grade` with `AVG(age)` computes an independent mean per grade bucket: Freshmen `(20 + 19) / 2 = 19.5`, Sophomores `(21 + 20) / 2 = 20.5`, and Senior `22`."
+        },
+        {
+          "title": "Example 2 — Mean calculation per class standing",
+          "input": "Freshman: (20+19)/2 = 19.5 | Sophomore: (21+20)/2 = 20.5 | Senior: 22/1 = 22.0",
+          "output": "grade     | avg_age\n----------+--------\nFreshman  | 19.5\nSenior    | 22\nSophomore | 20.5",
+          "explanation": "`GROUP BY grade` evaluates `AVG(age)` separately inside each class bucket."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Misnaming alias `average_age` instead of exact **`avg_age`**."
+      ],
+      "keyConcepts": [
+        "GROUP BY",
+        "HAVING",
+        "Grouped Aggregation"
+      ]
+    },
     "tags": [
       "group-by",
       "average"
@@ -71,14 +204,80 @@
     "type": "query",
     "difficulty": "medium",
     "title": "Count by Department",
-    "description": "Write a query to count teachers in each department.",
+    "description": {
+      "summary": "Write a query to **count teachers in each `department`**, returning **`department`** and **`COUNT(*) AS count`**.",
+      "context": "Staffing reports count faculty members per organizational unit so leadership spots staffing balance across departments.",
+      "tables": [
+        "teachers"
+      ],
+      "inputFormat": "Table **`teachers`** (`4` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Dr. Smith, Prof. Johnson, Dr. Williams, Prof. Brown)\n- `subject` (`TEXT`: Math, English, Science, History), `department` (`TEXT`: Science, Humanities)",
+      "outputFormat": "Exact **`2`** rows with columns **`department`** and **`count`** (`Humanities: 2`, `Science: 2`).",
+      "requirements": [
+        "Project **`department`** and **`COUNT(*) AS count`** from **`teachers`**.",
+        "Group using **`GROUP BY department`**."
+      ],
+      "constraints": [
+        "**Alias strictly checked (`columnNamesMatter: true`):** Count column must be named **`count`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded teachers evaluation",
+          "input": "teachers (4 rows):\nid | name          | subject | department\n---+---------------+---------+-----------\n1  | Dr. Smith     | Math    | Science   \n2  | Prof. Johnson | English | Humanities\n3  | Dr. Williams  | Science | Science   \n4  | Prof. Brown   | History | Humanities",
+          "output": "department | count\n-----------+------\nHumanities | 2    \nScience    | 2    ",
+          "explanation": "Executing the reference query against the seeded teachers data produces **2** verified rows."
+        },
+        {
+          "title": "Example 2 — Departmental staffing balance",
+          "input": "Science: [Dr. Smith, Dr. Williams] | Humanities: [Prof. Johnson, Prof. Brown]",
+          "output": "department | count\n-----------+------\nHumanities | 2\nScience    | 2",
+          "explanation": "Both departments currently hold `2` instructors each."
+        }
+      ],
+      "notes": [
+        "Notice department names (`Humanities`, `Science`) differ from teaching subjects (`Math`, `English`, `Science`, `History`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "GROUP BY department",
       "Use COUNT(*)"
     ],
     "solutionSql": "SELECT department, COUNT(*) as count FROM teachers GROUP BY department;",
-    "explanation": "`GROUP BY department` collapses individual teacher rows into one summary row per department and evaluates `COUNT(*)` for each bucket (`Humanities: 2`, `Science: 2`).\n\n**Example 1: Teacher count per department:**\n\n```sql\nSELECT department, COUNT(*) as count FROM teachers GROUP BY department;\n```\n\n**Example 2: Teacher count filtered with WHERE before grouping:**\n\n```sql\nSELECT department, COUNT(*) AS count FROM teachers WHERE subject <> 'History' GROUP BY department;\n```\n\n**Preview (`GROUP BY department`):**\n\n| department | count |\n| --- | --- |\n| Humanities | 2 |\n| Science | 2 |",
+    "explanation": {
+      "summary": "`GROUP BY department` collapses individual teacher rows into one summary row per department and evaluates `COUNT(*)` for each bucket (`Humanities: 2`, `Science: 2`).",
+      "intuition": "Grouping `teachers` by `department` turns `4` teacher rows into `2` per-department staffing counts.",
+      "approach": "Execute `SELECT department, COUNT(*) AS count FROM teachers GROUP BY department;`.",
+      "steps": [
+        "**`FROM teachers GROUP BY department`**: Groups `Science` (2 rows) and `Humanities` (2 rows).",
+        "**`SELECT department, COUNT(*) AS count`**: Outputs both counts."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT department, COUNT(*) as count FROM teachers GROUP BY department;",
+          "output": "department | count\n-----------+------\nHumanities | 2    \nScience    | 2    ",
+          "explanation": "`GROUP BY department` collapses individual teacher rows into one summary row per department and evaluates `COUNT(*)` for each bucket (`Humanities: 2`, `Science: 2`)."
+        },
+        {
+          "title": "Example 2 — Departmental staffing balance",
+          "input": "Science: [Dr. Smith, Dr. Williams] | Humanities: [Prof. Johnson, Prof. Brown]",
+          "output": "department | count\n-----------+------\nHumanities | 2\nScience    | 2",
+          "explanation": "Both departments currently hold `2` instructors each."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Grouping by `subject` instead of `department`, or forgetting `AS count`."
+      ],
+      "keyConcepts": [
+        "GROUP BY",
+        "HAVING",
+        "Grouped Aggregation"
+      ]
+    },
     "tags": [
       "group-by",
       "departments"
@@ -104,14 +303,75 @@
     "type": "mcq-single",
     "difficulty": "easy",
     "title": "GROUP BY Purpose",
-    "description": "What does the GROUP BY clause do?",
+    "description": {
+      "summary": "Choose the statement that accurately defines what the SQL **`GROUP BY`** clause performs.",
+      "context": "Clear mental models distinguish grouping (`GROUP BY`), ordering (`ORDER BY`), row-level filtering (`WHERE`), and relational combining (`JOIN`).",
+      "inputFormat": "Options:\n- `a`: `Groups rows with same values`\n- `b`: `Sorts results alphabetically`\n- `c`: `Filters rows before grouping`\n- `d`: `Joins tables together`",
+      "outputFormat": "Single correct option ID (`a`).",
+      "requirements": [
+        "Identify the option describing collapsing rows sharing common key values (**`Groups rows with same values`**)."
+      ],
+      "constraints": [
+        "Single choice: pick Option `a`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Evaluating all candidate choices",
+          "input": "a) Groups rows with same values\nb) Sorts results alphabetically\nc) Filters rows before grouping\nd) Joins tables together",
+          "output": "Correct choice: a) Groups rows with same values",
+          "explanation": "Option **`a`** (`Groups rows with same values`) satisfies the question requirement accurately while the remaining three options apply to other operations or invalid syntax."
+        },
+        {
+          "title": "Example — Role of each foundational SQL clause",
+          "input": "WHERE -> filters individual rows | GROUP BY -> groups matching keys | ORDER BY -> sorts output",
+          "output": "Correct choice: Option (a) Groups rows with same values",
+          "explanation": "`GROUP BY` turns N input rows into G summary groups (one per distinct key value) for aggregate functions."
+        }
+      ],
+      "notes": [
+        "PostgreSQL/MySQL/SQLite never guarantee `GROUP BY` output is sorted alphabetically unless an explicit `ORDER BY` follows."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "It organizes data",
       "It works with aggregates"
     ],
-    "solutionSql": "",
-    "explanation": "`GROUP BY` aggregates rows with identical grouping key values into summary rows so functions like `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX` compute per group rather than over the whole table.\n\n**Example 1: Enrollments grouped by semester:**\n\n```sql\nSELECT semester, COUNT(*) AS enrollments FROM enrollments GROUP BY semester;\n```\n\n**Example 2: Enrollments grouped by letter grade:**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM enrollments GROUP BY grade ORDER BY count DESC;\n```\n\n**Preview (`GROUP BY grade` on `enrollments`):**\n\n| grade | count |\n| --- | --- |\n| A | 4 |\n| B+ | 2 |\n| B | 2 |\n| A- | 2 |",
+    "explanation": {
+      "summary": "`GROUP BY` aggregates rows with identical grouping key values into summary rows so functions like `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX` compute per group rather than over the whole table.",
+      "intuition": "`GROUP BY` partitions identical values into summary buckets.",
+      "approach": "Select Option `a`.",
+      "steps": [
+        "Check `a`: matches `GROUP BY` row bucketing.",
+        "Eliminate `b` (`ORDER BY`), `c` (`WHERE`), and `d` (`JOIN`)."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "a) Groups rows with same values\nb) Sorts results alphabetically\nc) Filters rows before grouping\nd) Joins tables together",
+          "output": "Correct choice: a) Groups rows with same values",
+          "explanation": "`GROUP BY` aggregates rows with identical grouping key values into summary rows so functions like `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX` compute per group rather than over the whole table."
+        },
+        {
+          "title": "Example — Role of each foundational SQL clause",
+          "input": "WHERE -> filters individual rows | GROUP BY -> groups matching keys | ORDER BY -> sorts output",
+          "output": "Correct choice: Option (a) Groups rows with same values",
+          "explanation": "`GROUP BY` turns N input rows into G summary groups (one per distinct key value) for aggregate functions."
+        }
+      ],
+      "complexity": {
+        "time": "O(1) concept check",
+        "space": "O(1)"
+      },
+      "commonMistakes": [
+        "Confusing `GROUP BY` with `WHERE` (filters individual rows before grouping) or `ORDER BY`."
+      ],
+      "keyConcepts": [
+        "GROUP BY",
+        "HAVING",
+        "Grouped Aggregation"
+      ]
+    },
     "tags": [
       "group-by",
       "theory"
@@ -162,7 +422,41 @@
     "type": "query",
     "difficulty": "hard",
     "title": "HAVING Clause",
-    "description": "Write a query to get grades that have more than 1 student enrolled.",
+    "description": {
+      "summary": "Write a query returning each **`grade`** and student count aliased **`count`** **only for grades with strictly more than `1` student (`HAVING COUNT(*) > 1`)**.",
+      "context": "Because `WHERE` runs *before* `GROUP BY`, row-level predicates cannot inspect aggregate counts like `COUNT(*)`. SQL provides **`HAVING`** specifically to filter *already-formed groups*.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`2`** rows containing columns **`grade`** and **`count`** (`Freshman: 2`, `Sophomore: 2`; excludes `Senior: 1`).",
+      "requirements": [
+        "Select **`grade`** and **`COUNT(*) AS count`** from **`students`**.",
+        "Group by **`grade`**.",
+        "Filter groups cleanly using **`HAVING COUNT(*) > 1`**."
+      ],
+      "constraints": [
+        "**Boundary & Clause check:** `Senior` (`count = 1`) must be **excluded** (`>` not `>=`), and `HAVING` must appear *after* `GROUP BY`.",
+        "**Alias check (`columnNamesMatter: true`):** Column must be named **`count`**."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "students (5 rows):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "grade     | count\n----------+------\nFreshman  | 2    \nSophomore | 2    ",
+          "explanation": "Executing the reference query against the seeded students data produces **2** verified rows."
+        },
+        {
+          "title": "Example 2 — Why WHERE COUNT(*) > 1 fails",
+          "input": "Students by grade: Freshman (2), Sophomore (2), Senior (1)\nWHERE COUNT(*) > 1  --> SQL syntax/aggregate misuse error!\nHAVING COUNT(*) > 1 --> drops Senior (1), keeps Freshman (2) & Sophomore (2)",
+          "output": "grade     | count\n----------+------\nFreshman  | 2\nSophomore | 2",
+          "explanation": "`WHERE` evaluates individual student rows before groups exist; `HAVING` evaluates post-aggregation buckets."
+        }
+      ],
+      "notes": [
+        "In SQLite, referring to alias `HAVING count > 1` works, while standard strict SQL (`PostgreSQL`) requires repeating `HAVING COUNT(*) > 1`."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Use GROUP BY with grade",
@@ -170,7 +464,42 @@
       "HAVING comes after GROUP BY"
     ],
     "solutionSql": "SELECT grade, COUNT(*) as count FROM students GROUP BY grade HAVING COUNT(*) > 1;",
-    "explanation": "`WHERE` filters raw rows BEFORE grouping, whereas `HAVING` filters grouped buckets AFTER aggregates like `COUNT(*)` are computed. Thus aggregate conditions belong in `HAVING`, never `WHERE`.\n\n**Example 1: Keep only grades with > 1 student:**\n\n```sql\nSELECT grade, COUNT(*) as count FROM students GROUP BY grade HAVING COUNT(*) > 1;\n```\n\n**Example 2: Combine WHERE (before grouping) + HAVING (after grouping):**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM students WHERE age >= 20 GROUP BY grade HAVING COUNT(*) >= 1;\n```\n\n**Preview (`HAVING COUNT(*) > 1`):**\n\n| grade | count |\n| --- | --- |\n| Freshman | 2 |\n| Sophomore | 2 |",
+    "explanation": {
+      "summary": "`WHERE` filters raw rows BEFORE grouping, whereas `HAVING` filters grouped buckets AFTER aggregates like `COUNT(*)` are computed. Thus aggregate conditions belong in `HAVING`, never `WHERE`.",
+      "intuition": "Pipeline flows `FROM students -> GROUP BY grade -> HAVING COUNT(*) > 1 -> SELECT`.",
+      "approach": "Execute `SELECT grade, COUNT(*) AS count FROM students GROUP BY grade HAVING COUNT(*) > 1;`.",
+      "steps": [
+        "**`GROUP BY grade`**: Forms `Freshman (2)`, `Sophomore (2)`, `Senior (1)`.",
+        "**`HAVING COUNT(*) > 1`**: Drops `Senior (1)`, keeping `Freshman` and `Sophomore`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT grade, COUNT(*) as count FROM students GROUP BY grade HAVING COUNT(*) > 1;",
+          "output": "grade     | count\n----------+------\nFreshman  | 2    \nSophomore | 2    ",
+          "explanation": "`WHERE` filters raw rows BEFORE grouping, whereas `HAVING` filters grouped buckets AFTER aggregates like `COUNT(*)` are computed. Thus aggregate conditions belong in `HAVING`, never `WHERE`."
+        },
+        {
+          "title": "Example 2 — Why WHERE COUNT(*) > 1 fails",
+          "input": "Students by grade: Freshman (2), Sophomore (2), Senior (1)\nWHERE COUNT(*) > 1  --> SQL syntax/aggregate misuse error!\nHAVING COUNT(*) > 1 --> drops Senior (1), keeps Freshman (2) & Sophomore (2)",
+          "output": "grade     | count\n----------+------\nFreshman  | 2\nSophomore | 2",
+          "explanation": "`WHERE` evaluates individual student rows before groups exist; `HAVING` evaluates post-aggregation buckets."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Putting `COUNT(*) > 1` inside `WHERE` instead of `HAVING`.",
+        "Using `>= 1` instead of strict `> 1`, failing to eliminate `Senior (1)`."
+      ],
+      "keyConcepts": [
+        "GROUP BY",
+        "HAVING",
+        "Grouped Aggregation"
+      ]
+    },
     "tags": [
       "group-by",
       "having"
@@ -196,14 +525,80 @@
     "type": "predict-output",
     "difficulty": "medium",
     "title": "Predict Group Result",
-    "description": "What will this query return? SELECT grade, COUNT(*) AS count FROM students GROUP BY grade;",
+    "description": {
+      "summary": "Predict the exact output rows returned by:\n\n```sql\nSELECT grade, COUNT(*) AS count FROM students GROUP BY grade;\n```",
+      "context": "Tracing `GROUP BY` mentally means counting how many rows share each unique group key across the dataset.",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`3`** rows (`grade`, `count`): `Freshman: 2`, `Sophomore: 2`, `Senior: 1`.",
+      "requirements": [
+        "Group the `5` students (`Alice`, `Bob`, `Charlie`, `Diana`, `Eve`) by `grade`.",
+        "Enter all `3` grade groups paired with their exact counts (`2`, `2`, `1`) under columns `grade` and `count`."
+      ],
+      "constraints": [
+        "Order does not restrict grading (`orderMatters: false`), though all `3` pairs (`Freshman:2`, `Sophomore:2`, `Senior:1`) must match accurately."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "grade     | count\n----------+------\nFreshman  | 2    \nSophomore | 2    \nSenior    | 1    ",
+          "explanation": "Tracing `undefined` yields the exact **3** expected output rows shown above."
+        },
+        {
+          "title": "Example 2 — Tallying every student into their grade bucket",
+          "input": "Alice -> Freshman | Bob -> Sophomore | Charlie -> Freshman | Diana -> Senior | Eve -> Sophomore",
+          "output": "grade     | count\n----------+------\nFreshman  | 2\nSophomore | 2\nSenior    | 1",
+          "explanation": "Total counts sum cleanly back to `2 + 2 + 1 = 5` students."
+        }
+      ],
+      "notes": [
+        "Always cross-check that grouped `COUNT(*)` values add up to the unfiltered table size (`2 + 2 + 1 = 5`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "How many students per grade?",
       "Freshman: 2, Sophomore: 2, Senior: 1"
     ],
-    "solutionSql": "",
-    "explanation": "Grouping all 5 students by `grade` produces 3 groups: `Freshman` (Alice, Charlie -> 2), `Senior` (Diana -> 1), and `Sophomore` (Bob, Eve -> 2). Notice without `ORDER BY`, group order is not guaranteed.\n\n**Example 1: Exact grouped query:**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM students GROUP BY grade;\n```\n\n**Example 2: Deterministic ordering by count DESC, grade ASC:**\n\n```sql\nSELECT grade, COUNT(*) AS count FROM students GROUP BY grade ORDER BY count DESC, grade ASC;\n```\n\n**Preview (`GROUP BY grade` counts):**\n\n| grade | count |\n| --- | --- |\n| Freshman | 2 |\n| Senior | 1 |\n| Sophomore | 2 |",
+    "explanation": {
+      "summary": "Grouping all 5 students by `grade` produces 3 groups: `Freshman` (Alice, Charlie -> 2), `Senior` (Diana -> 1), and `Sophomore` (Bob, Eve -> 2). Notice without `ORDER BY`, group order is not guaranteed.",
+      "intuition": "Binning all `5` students by `grade` counts members inside each bin.",
+      "approach": "Bin 5 rows into `Freshman (2)`, `Sophomore (2)`, `Senior (1)`.",
+      "steps": [
+        "Count Freshmen: `Alice`, `Charlie` -> `2`.",
+        "Count Sophomores: `Bob`, `Eve` -> `2`.",
+        "Count Seniors: `Diana` -> `1`."
+      ],
+      "examples": [
+        {
+          "title": "Option-by-Option Walkthrough",
+          "input": "Query:\n\n\nSeed rows (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "grade     | count\n----------+------\nFreshman  | 2    \nSophomore | 2    \nSenior    | 1    ",
+          "explanation": "Grouping all 5 students by `grade` produces 3 groups: `Freshman` (Alice, Charlie -> 2), `Senior` (Diana -> 1), and `Sophomore` (Bob, Eve -> 2). Notice without `ORDER BY`, group order is not guaranteed."
+        },
+        {
+          "title": "Example 2 — Tallying every student into their grade bucket",
+          "input": "Alice -> Freshman | Bob -> Sophomore | Charlie -> Freshman | Diana -> Senior | Eve -> Sophomore",
+          "output": "grade     | count\n----------+------\nFreshman  | 2\nSophomore | 2\nSenior    | 1",
+          "explanation": "Total counts sum cleanly back to `2 + 2 + 1 = 5` students."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) sequential table scan",
+        "space": "O(1) streaming evaluation"
+      },
+      "commonMistakes": [
+        "Reporting `Senior: 2` or missing one of the `3` grades."
+      ],
+      "keyConcepts": [
+        "GROUP BY",
+        "HAVING",
+        "Grouped Aggregation"
+      ]
+    },
     "tags": [
       "group-by",
       "predict"
@@ -260,14 +655,81 @@
     "type": "debug-query",
     "difficulty": "hard",
     "title": "Fix GROUP BY Error",
-    "description": "This query has an error. Fix it: SELECT grade, name FROM students GROUP BY grade;",
+    "description": {
+      "summary": "Debug and repair the grouping violation so the query counts students per grade properly:\n\n```sql\nSELECT grade, name FROM students GROUP BY grade;\n```",
+      "context": "A classic SQL bug selects an ungrouped, non-aggregated detail column (`name`) alongside `GROUP BY grade`. Strict databases (`PostgreSQL`, MySQL `ONLY_FULL_GROUP_BY`) reject this with an error because one grade holds multiple student names; SQLite silently picks an arbitrary name!",
+      "tables": [
+        "students"
+      ],
+      "inputFormat": "Table **`students`** (`5` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Alice, Bob, Charlie, Diana, Eve), `age` (`INTEGER`: 19..22)\n- `grade` (`TEXT`: Freshman, Sophomore, Senior), `phone` (`TEXT?`: NULL for Charlie, Eve), `email` (`TEXT?`: NULL for Diana, Eve)",
+      "outputFormat": "Exact **`3`** rows with columns **`grade`** and **`count`** (`Freshman: 2`, `Senior: 1`, `Sophomore: 2`).",
+      "requirements": [
+        "Remove the invalid ungrouped column **`name`** from `SELECT`.",
+        "Replace it with aggregated count **`COUNT(*) AS count`**."
+      ],
+      "constraints": [
+        "**Strict ANSI compliance & alias (`columnNamesMatter: true`):** Final query must return `grade` and `COUNT(*) AS count`."
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded students evaluation",
+          "input": "Broken SQL:\nSELECT grade, name FROM students GROUP BY grade;\n\nSeed table (students):\nid | name    | age | grade     | phone    | email             \n---+---------+-----+-----------+----------+-------------------\n1  | Alice   | 20  | Freshman  | 555-0101 | alice@school.edu  \n2  | Bob     | 21  | Sophomore | 555-0102 | bob@school.edu    \n3  | Charlie | 19  | Freshman  | NULL     | charlie@school.edu\n4  | Diana   | 22  | Senior    | 555-0104 | NULL              \n5  | Eve     | 20  | Sophomore | NULL     | NULL              ",
+          "output": "grade     | count\n----------+------\nFreshman  | 2    \nSenior    | 1    \nSophomore | 2    ",
+          "explanation": "Repairing `SELECT grade, name FROM students GROUP BY grade;` into `SELECT grade, COUNT(*) as count FROM students GROUP BY grade;` eliminates the defect and emits all **3** expected rows."
+        },
+        {
+          "title": "Example 2 — Why projecting name fails when Freshmen has 2 rows",
+          "input": "Grade 'Freshman' merges Alice AND Charlie -> no single 'name' represents the group!",
+          "output": "Fixed: SELECT grade, COUNT(*) AS count FROM students GROUP BY grade;\nResult: Freshman | 2, Senior | 1, Sophomore | 2",
+          "explanation": "Replacing `name` with aggregate `COUNT(*) AS count` produces one well-defined summary value per grade."
+        }
+      ],
+      "notes": [
+        "Rule of thumb: in any `GROUP BY` query, every expression in `SELECT` must either appear in `GROUP BY` or be wrapped in an aggregate (`COUNT`, `SUM`, `MAX`, `MIN`, `AVG`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "name is not aggregated",
       "Remove non-aggregated columns from SELECT"
     ],
     "solutionSql": "SELECT grade, COUNT(*) as count FROM students GROUP BY grade;",
-    "explanation": "When `GROUP BY grade` collapses multiple students into one row per grade, `name` has multiple possible values per group (`Alice` vs `Charlie`). Every un-aggregated `SELECT` column must appear in `GROUP BY` or be aggregated (such as `COUNT(*)`).\n\n**Example 1: Valid aggregate replacement using COUNT(*):**\n\n```sql\nSELECT grade, COUNT(*) as count FROM students GROUP BY grade;\n```\n\n**Example 2: Concatenate grouped names with GROUP_CONCAT:**\n\n```sql\nSELECT grade, GROUP_CONCAT(name) AS student_names FROM students GROUP BY grade;\n```\n\n**Preview (Fixed grouped query):**\n\n| grade | count |\n| --- | --- |\n| Freshman | 2 |\n| Senior | 1 |\n| Sophomore | 2 |",
+    "explanation": {
+      "summary": "When `GROUP BY grade` collapses multiple students into one row per grade, `name` has multiple possible values per group (`Alice` vs `Charlie`). Every un-aggregated `SELECT` column must appear in `GROUP BY` or be aggregated (such as `COUNT(*)`).",
+      "intuition": "Inside a `GROUP BY` query, detail columns cannot sit raw in `SELECT`; summarize them with an aggregate like `COUNT(*)`.",
+      "approach": "Execute `SELECT grade, COUNT(*) AS count FROM students GROUP BY grade;`.",
+      "steps": [
+        "Identify ungrouped column `name` violating `GROUP BY grade` semantics.",
+        "Replace `name` with `COUNT(*) AS count`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT grade, COUNT(*) as count FROM students GROUP BY grade;",
+          "output": "grade     | count\n----------+------\nFreshman  | 2    \nSenior    | 1    \nSophomore | 2    ",
+          "explanation": "When `GROUP BY grade` collapses multiple students into one row per grade, `name` has multiple possible values per group (`Alice` vs `Charlie`). Every un-aggregated `SELECT` column must appear in `GROUP BY` or be aggregated (such as `COUNT(*)`)."
+        },
+        {
+          "title": "Example 2 — Why projecting name fails when Freshmen has 2 rows",
+          "input": "Grade 'Freshman' merges Alice AND Charlie -> no single 'name' represents the group!",
+          "output": "Fixed: SELECT grade, COUNT(*) AS count FROM students GROUP BY grade;\nResult: Freshman | 2, Senior | 1, Sophomore | 2",
+          "explanation": "Replacing `name` with aggregate `COUNT(*) AS count` produces one well-defined summary value per grade."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Trying `GROUP BY grade, name`, which returns `5` uncollapsed student rows instead of `3` grade counts.",
+        "Omitting alias `AS count`."
+      ],
+      "keyConcepts": [
+        "GROUP BY",
+        "HAVING",
+        "Grouped Aggregation"
+      ]
+    },
     "tags": [
       "debug",
       "group-by"
@@ -294,7 +756,42 @@
     "type": "query",
     "difficulty": "hard",
     "title": "Total Credits by Department",
-    "description": "Write a query to get the total credit hours offered by each department.",
+    "description": {
+      "summary": "Write a query joining **`courses`** and **`teachers`** to compute the **total credit hours (`SUM(c.credits) AS total_credits`)** offered by each **`department`**.",
+      "context": "Since `department` lives on `teachers` while `credits` lives on `courses`, departmental reporting requires joining both tables via `courses.teacher_id = teachers.id` before grouping by department.",
+      "tables": [
+        "courses",
+        "teachers"
+      ],
+      "inputFormat": "Table **`courses`** (`5` rows):\n- `id` (`INTEGER PK`), `title` (`TEXT`: Algebra, English Literature, Physics, World History, Calculus)\n- `teacher_id` (`INTEGER FK -> teachers.id`), `credits` (`INTEGER`: 3 or 4)\n\nTable **`teachers`** (`4` rows):\n- `id` (`INTEGER PK`), `name` (`TEXT`: Dr. Smith, Prof. Johnson, Dr. Williams, Prof. Brown)\n- `subject` (`TEXT`: Math, English, Science, History), `department` (`TEXT`: Science, Humanities)",
+      "outputFormat": "Exact **`2`** rows containing columns **`department`** and **`total_credits`** (`Humanities: 6`, `Science: 12`).",
+      "requirements": [
+        "Join **`courses c`** with **`teachers t`** on **`c.teacher_id = t.id`**.",
+        "Group joined rows by **`t.department`**.",
+        "Select **`t.department`** and **`SUM(c.credits) AS total_credits`**."
+      ],
+      "constraints": [
+        "**Alias strictly checked (`columnNamesMatter: true`):** Column must be named **`total_credits`**.",
+        "Notice `Dr. Smith` (`Science`) teaches **2** courses (`Algebra` 4 + `Calculus` 4) plus `Dr. Williams` (`Physics` 4) = `12` Science credits!"
+      ],
+      "examples": [
+        {
+          "title": "Example 1 — Seeded courses + teachers evaluation",
+          "input": "courses (5 rows):\nid | title              | teacher_id | credits\n---+--------------------+------------+--------\n1  | Algebra            | 1          | 4      \n2  | English Literature | 2          | 3      \n3  | Physics            | 3          | 4      \n4  | World History      | 4          | 3      \n5  | Calculus           | 1          | 4      \n\nteachers (4 rows):\nid | name          | subject | department\n---+---------------+---------+-----------\n1  | Dr. Smith     | Math    | Science   \n2  | Prof. Johnson | English | Humanities\n3  | Dr. Williams  | Science | Science   \n4  | Prof. Brown   | History | Humanities",
+          "output": "department | total_credits\n-----------+--------------\nHumanities | 6            \nScience    | 12           ",
+          "explanation": "Executing the reference query against the seeded courses + teachers data produces **2** verified rows."
+        },
+        {
+          "title": "Example 2 — Tracing join-then-group credit totals",
+          "input": "Humanities courses: English Lit (Prof. Johnson, 3) + World History (Prof. Brown, 3) -> 6\nScience courses:    Algebra (Dr. Smith, 4) + Physics (Dr. Williams, 4) + Calculus (Dr. Smith, 4) -> 12",
+          "output": "department | total_credits\n-----------+--------------\nHumanities | 6\nScience    | 12",
+          "explanation": "Joining each course to its teacher links credits to departments before `GROUP BY` sums `3+3=6` and `4+4+4=12`."
+        }
+      ],
+      "notes": [
+        "Remember `courses` rows remain `5` after inner joining `teachers` (no fan-out because each course has one `teacher_id`)."
+      ]
+    },
     "datasetId": "school",
     "hints": [
       "Join courses and teachers tables",
@@ -302,7 +799,43 @@
       "Use SUM(credits)"
     ],
     "solutionSql": "SELECT t.department, SUM(c.credits) as total_credits FROM courses c JOIN teachers t ON c.teacher_id = t.id GROUP BY t.department;",
-    "explanation": "Multi-table aggregation joins `courses` to `teachers` first (`FROM` + `JOIN`), then groups by `t.department` so `SUM(c.credits)` totals credit hours per academic department (`Science: 12`, `Humanities: 6`).\n\n**Example 1: Total course credits per department:**\n\n```sql\nSELECT t.department, SUM(c.credits) as total_credits FROM courses c JOIN teachers t ON c.teacher_id = t.id GROUP BY t.department;\n```\n\n**Example 2: Include course count alongside credit sum:**\n\n```sql\nSELECT t.department, COUNT(c.id) AS course_count, SUM(c.credits) AS total_credits FROM courses c JOIN teachers t ON c.teacher_id = t.id GROUP BY t.department;\n```\n\n**Preview (Credits per department):**\n\n| department | total_credits |\n| --- | --- |\n| Humanities | 6 |\n| Science | 12 |",
+    "explanation": {
+      "summary": "Multi-table aggregation joins `courses` to `teachers` first (`FROM` + `JOIN`), then groups by `t.department` so `SUM(c.credits)` totals credit hours per academic department (`Science: 12`, `Humanities: 6`).",
+      "intuition": "Join child rows (`courses`) to parent attributes (`teachers.department`), then aggregate credits per department.",
+      "approach": "Execute `SELECT t.department, SUM(c.credits) AS total_credits FROM courses c JOIN teachers t ON c.teacher_id = t.id GROUP BY t.department;`.",
+      "steps": [
+        "**`FROM courses c JOIN teachers t ON c.teacher_id = t.id`**: Pairs all `5` courses with their teacher's `department`.",
+        "**`GROUP BY t.department`**: Splits into `'Humanities'` (`2` courses) and `'Science'` (`3` courses).",
+        "**`SUM(c.credits) AS total_credits`**: Computes `6` and `12`."
+      ],
+      "examples": [
+        {
+          "title": "Verified Solution Query & Exact Output",
+          "input": "SELECT t.department, SUM(c.credits) as total_credits FROM courses c JOIN teachers t ON c.teacher_id = t.id GROUP BY t.department;",
+          "output": "department | total_credits\n-----------+--------------\nHumanities | 6            \nScience    | 12           ",
+          "explanation": "Multi-table aggregation joins `courses` to `teachers` first (`FROM` + `JOIN`), then groups by `t.department` so `SUM(c.credits)` totals credit hours per academic department (`Science: 12`, `Humanities: 6`)."
+        },
+        {
+          "title": "Example 2 — Tracing join-then-group credit totals",
+          "input": "Humanities courses: English Lit (Prof. Johnson, 3) + World History (Prof. Brown, 3) -> 6\nScience courses:    Algebra (Dr. Smith, 4) + Physics (Dr. Williams, 4) + Calculus (Dr. Smith, 4) -> 12",
+          "output": "department | total_credits\n-----------+--------------\nHumanities | 6\nScience    | 12",
+          "explanation": "Joining each course to its teacher links credits to departments before `GROUP BY` sums `3+3=6` and `4+4+4=12`."
+        }
+      ],
+      "complexity": {
+        "time": "O(N) hash aggregation",
+        "space": "O(G) unique groups"
+      },
+      "commonMistakes": [
+        "Using `COUNT(*)` (`2`, `3`) instead of `SUM(c.credits)` (`6`, `12`).",
+        "Using `teachers` alone without joining `courses`, or forgetting `AS total_credits`."
+      ],
+      "keyConcepts": [
+        "GROUP BY",
+        "HAVING",
+        "Grouped Aggregation"
+      ]
+    },
     "tags": [
       "group-by",
       "join",

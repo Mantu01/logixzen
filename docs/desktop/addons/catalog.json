@@ -3,13 +3,13 @@
     "id": "com.logixzen.ai-assistant",
     "name": "AI Assistant",
     "description": "Contextual SQL assistant with streaming responses, Deep Thinking verification, structured process traces, and OS-encrypted keys.",
-    "version": "1.7.0",
+    "version": "1.7.1",
     "kind": "feature",
     "minAppVersion": "0.1.0",
     "apiVersion": 1,
     "downloadUrl": "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/com.logixzen.ai-assistant.lzxaddon",
-    "sha256": "7fe3eb625a9b2622f729be1a44ee525e521d2712eb12c3e1197f70724be6c8cd",
-    "size": 23323,
+    "sha256": "cedb202d80e4dbc910d88b8af94c4caaabee63b1a24cae8fa50e11466dcc4e0c",
+    "size": 23042,
     "slots": [
       "ai.drawer"
     ],

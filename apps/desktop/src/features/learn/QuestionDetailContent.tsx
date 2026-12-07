@@ -25,6 +25,7 @@ import {
   usePanelRef,
   type PanelSize,
 } from "react-resizable-panels";
+import { formatQuestionDescription } from "@logixzen/shared/content";
 import type { Question } from "@/lib/packs/types";
 import type { SqlResult, SqlRow, TableInfo } from "@/shared/desktop-api";
 import { dialectLabel, resolveAdaptedSetupSql, resolveQuestionSql } from "@/shared/dialect-sql";
@@ -36,6 +37,7 @@ import {
   AnswerInputs,
   GradeReport,
   HintPanel,
+  QuestionDescriptionPanel,
   SolutionPanel,
 } from "@logixzen/ui/components/practice-blocks";
 import { PlaygroundResultPanel } from "@logixzen/ui/components/result-panel";
@@ -211,6 +213,7 @@ function QuestionWorkspace({
   const [showSolution, setShowSolution] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [attemptCount, setAttemptCount] = useState(0);
+  const [exportError, setExportError] = useState<string | null>(null);
   const startedAtRef = useRef<number>(0);
 
   useEffect(() => {
@@ -364,8 +367,8 @@ function QuestionWorkspace({
     const firstSolve = !progress.solvedQuestions.has(question.id);
     const solveTimeMs =
       startedAtRef.current > 0
-        ? Math.max(1000, Date.now() - startedAtRef.current)
-        : 1000;
+        ? Math.max(1, Date.now() - startedAtRef.current)
+        : 0;
     progress.markSolved(question.id, solveTimeMs, hintsRevealed);
     if (firstSolve) {
       progress.addPoints(result.pointsEarned);
@@ -419,7 +422,10 @@ function QuestionWorkspace({
         "Query failed")
       : null);
 
-  const resultExport = useMemo(() => exportResultHandlers("practice-result"), []);
+  const resultExport = useMemo(
+    () => exportResultHandlers("practice-result", (msg) => setExportError(msg)),
+    [],
+  );
 
   const promptContent =
     isDesktop && promptCollapsed ? (
@@ -500,7 +506,7 @@ function QuestionWorkspace({
               </div>
               <div className="flex items-center gap-2">
                 <Button asChild size="sm" className="h-7 text-[11px]">
-                  <Link href="/import/resources">Browse Resources</Link>
+                  <Link href="/import/resources">Browse Resource Library</Link>
                 </Button>
                 <Button asChild size="sm" variant="outline" className="h-7 text-[11px]">
                   <Link href="/import">Import .sql</Link>
@@ -562,7 +568,10 @@ function QuestionWorkspace({
                 ) : null}
               </div>
 
-              <Markdown text={question.description} />
+              <QuestionDescriptionPanel
+                description={question.description}
+                renderMarkdown={(text) => <Markdown text={text} />}
+              />
 
               {question.type === "debug-query" ? (
                 <div className="border border-error/30 bg-error/5 p-3">
@@ -721,7 +730,7 @@ function QuestionWorkspace({
               </span>
               <div className="flex items-center gap-1.5">
                 <Button asChild variant="outline" size="xs">
-                  <Link href="/import/resources">Browse Resources</Link>
+                  <Link href="/import/resources">Browse Resource Library</Link>
                 </Button>
                 <Button asChild variant="outline" size="xs">
                   <Link href="/import">Import .sql</Link>
@@ -878,11 +887,20 @@ function QuestionWorkspace({
               ) : (
                 <PlaygroundResultPanel
                   result={lastRun}
-                  error={lastRun?.error}
+                  error={exportError ?? lastRun?.error}
                   fontSize={resultFontSize}
-                  onCopy={resultExport.onCopy}
-                  onExportCsv={resultExport.onExportCsv}
-                  onExportJson={resultExport.onExportJson}
+                  onCopy={(item) => {
+                    setExportError(null);
+                    resultExport.onCopy(item);
+                  }}
+                  onExportCsv={(item) => {
+                    setExportError(null);
+                    resultExport.onExportCsv(item);
+                  }}
+                  onExportJson={(item) => {
+                    setExportError(null);
+                    resultExport.onExportJson(item);
+                  }}
                 />
               )}
             </div>
@@ -1025,7 +1043,17 @@ function QuestionWorkspace({
                 void runAnswer(nextSql).then(setRunResults);
               },
               practice: {
-                question,
+                question: {
+                  id: question.id,
+                  topicId: question.topicId,
+                  title: question.title,
+                  type: question.type,
+                  difficulty: question.difficulty,
+                  description: formatQuestionDescription(question.description),
+                  datasetId: question.datasetId,
+                  hints: question.hints,
+                  points: question.points,
+                },
                 answer,
                 errorMessage: practiceErrorMessage,
                 hintsRevealed,

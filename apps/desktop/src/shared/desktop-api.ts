@@ -1,4 +1,11 @@
 import type {
+  ColumnInfo,
+  SchemaInfo,
+  SqlResult,
+  SqlRow,
+  TableInfo,
+} from "@logixzen/shared";
+import type {
   AddonEvent,
   AddonInfo,
   AddonInstallProgress,
@@ -19,6 +26,8 @@ import type {
   VerificationResult,
 } from "./engines";
 
+export type { ColumnInfo, SchemaInfo, SqlResult, SqlRow, TableInfo };
+
 interface FileFilter {
   name: string;
   extensions: string[];
@@ -31,45 +40,6 @@ export interface OpenFileOptions {
 
 export interface SaveFileOptions extends OpenFileOptions {
   defaultPath?: string;
-}
-
-export interface SqlRow {
-  [key: string]: unknown;
-}
-
-export interface SqlResult {
-  columns: string[];
-  rows: SqlRow[];
-  rowsAffected: number;
-  error?: string;
-  message?: string;
-  statementIndex: number;
-  isSelect: boolean;
-  executionTimeMs: number;
-}
-
-interface ForeignKeyInfo {
-  from: string;
-  table: string;
-  to: string;
-}
-
-export interface ColumnInfo {
-  cid: number;
-  name: string;
-  type: string;
-  notNull: boolean;
-  defaultValue: unknown;
-  primaryKey: boolean;
-  autoIncrement?: boolean;
-}
-
-export interface TableInfo {
-  name: string;
-  columns: ColumnInfo[];
-  sampleRows: SqlRow[];
-  primaryKey?: string[];
-  foreignKeys: ForeignKeyInfo[];
 }
 
 interface SetupApi {
