@@ -76,8 +76,16 @@ test("packaged ai-assistant .lzxaddon is under 1 MB and uses host React without 
     path.join(manager.getAddonPath(ADDON_ID), "renderer/index.js"),
     "utf8",
   );
+  const installedCss = fs.readFileSync(
+    path.join(manager.getAddonPath(ADDON_ID), res.addon.styles[0]),
+    "utf8",
+  );
   assert.ok(installedRenderer.includes("__LOGIXZEN_ADDON_HOST__"));
   assert.ok(!installedRenderer.includes("react-dom/client"));
+  assert.ok(installedRenderer.includes("Deep thinking"));
+  assert.ok(!installedRenderer.includes("Deep Think:"));
+  assert.ok(installedCss.includes(".ai-composer-box"));
+  assert.ok(installedCss.includes(".ai-sidebar-backdrop.is-open"));
 
   await manager.uninstall(ADDON_ID, true);
 });
@@ -778,18 +786,46 @@ test("AI assistant supports unlimited steps/history, streaming thinking/text, An
     assert.equal(firstAnthropicAssistant.content[0].type, "thinking");
     assert.equal(firstAnthropicAssistant.content[0].signature, "sig-xyz");
 
-    const deepRes = await runAgentSession({
+    const deepWithToolsRes = await runAgentSession({
       userText: "Inspect and verify tbl_0",
       history: [],
       context: richContext,
       modelId: "openai-stream",
+      streamId: "stream-deep-tools",
       deepThinking: true,
       callMainTurn: (payload) => manager.invoke(ADDON_ID, "chat.turn", payload),
       isCancelled: () => false,
     });
-    assert.equal(deepRes.status, "completed");
-    assert.ok(Array.isArray(deepRes.processSteps));
-    assert.ok(deepRes.processSteps.some((step) => step.kind === "observation"));
+    assert.equal(deepWithToolsRes.status, "completed");
+    assert.ok(deepWithToolsRes.toolSteps.length > 0);
+    assert.ok(Array.isArray(deepWithToolsRes.processSteps));
+    assert.ok(
+      deepWithToolsRes.processSteps.some((step) => step.kind === "observation"),
+    );
+
+    let directDeepTurns = 0;
+    const directDeepRes = await runAgentSession({
+      userText: "Explain window functions cleanly",
+      history: [],
+      context: richContext,
+      modelId: "openai-stream",
+      deepThinking: true,
+      callMainTurn: async () => {
+        directDeepTurns += 1;
+        return {
+          type: "final",
+          thinking: "Planning clean window function explanation.",
+          text: "Detailed round-1 explanation that must remain intact.",
+        };
+      },
+      isCancelled: () => false,
+    });
+    assert.equal(directDeepTurns, 1);
+    assert.equal(directDeepRes.status, "completed");
+    assert.equal(
+      directDeepRes.text,
+      "Detailed round-1 explanation that must remain intact.",
+    );
 
     await manager.invoke(ADDON_ID, "threads.set", {
       activeId: "t1",

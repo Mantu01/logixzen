@@ -4,9 +4,9 @@ import {
 } from "@/shared/resources";
 
 type ResourceLevel = "Beginner" | "Advanced" | "Complete";
-export type ResourceTrackKind = "practice" | "notes";
+type ResourceTrackKind = "practice" | "notes";
 
-export interface PracticeResourcePair {
+interface PracticeResourcePair {
   databaseFile: OfficialResourceFile;
   datasetId: string;
   questionsFile: OfficialResourceFile;
@@ -58,14 +58,14 @@ export async function fetchResourceFile(
   return response.text();
 }
 
-export const BASICS_TOPICS = [
+const BASICS_TOPICS = [
   "select-filtering",
   "joins-aggregates",
   "null-semantics",
   "data-modification",
 ];
 
-export const ADVANCED_TOPICS = [
+const ADVANCED_TOPICS = [
   "window-functions",
   "subqueries-ctes",
   "self-joins",

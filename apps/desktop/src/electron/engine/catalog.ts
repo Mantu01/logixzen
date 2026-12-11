@@ -25,7 +25,7 @@ interface PackageSourceSpec {
   companions?: EngineArtifact[];
 }
 
-export interface EnginePackage extends PackageSourceSpec {
+interface EnginePackage extends PackageSourceSpec {
   id: EngineOptionId;
   name: string;
   dialect: EngineDialect;

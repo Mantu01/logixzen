@@ -115,7 +115,7 @@ export interface InstallationRecord {
   lastVerification?: VerificationResult;
 }
 
-export interface JournalResourceRecord {
+interface JournalResourceRecord {
   files?: string[];
 }
 

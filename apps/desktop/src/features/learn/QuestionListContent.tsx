@@ -2,11 +2,16 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Check, Plus, Search, Trash2 } from "lucide-react";
+import { Check, Eye, Plus, Search, Trash2, XCircle } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@logixzen/ui/components/ui/input-group";
 import { Label } from "@logixzen/ui/components/ui/label";
 import { Textarea } from "@logixzen/ui/components/ui/textarea";
 import {
@@ -80,6 +85,10 @@ export function QuestionListContent({
     [allQuestions, questionWorkspace, activeWorkspaceId],
   );
   const solved = useProgressStore((state) => state.solvedQuestions);
+  const revealedSolutions = useProgressStore((state) => state.revealedSolutions);
+  const attemptedQuestions = useProgressStore(
+    (state) => state.attemptedQuestions,
+  );
   const [search, setSearch] = useState("");
   const [difficulty, setDifficulty] = useState<
     "all" | "easy" | "medium" | "hard"
@@ -127,7 +136,7 @@ export function QuestionListContent({
   const title = topicTitle(topics, topicId);
 
   if (!hydrated) {
-    return <LoadingSpinner />;
+    return <LoadingState />;
   }
 
   return (
@@ -146,16 +155,17 @@ export function QuestionListContent({
     >
       <div className="mx-auto flex max-w-5xl flex-col gap-4 px-5 py-5">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-dim" />
-            <Input
+          <InputGroup className="w-full sm:w-64">
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search questions"
               aria-label="Search questions"
-              className="h-8 w-full pl-8"
             />
-          </div>
+          </InputGroup>
           <ToggleGroup
             type="single"
             value={difficulty}
@@ -222,6 +232,9 @@ export function QuestionListContent({
                 question={question}
                 index={index}
                 solved={solved.has(question.id)}
+                assisted={Boolean(solved.get(question.id)?.assisted)}
+                penaltyPoints={revealedSolutions.get(question.id)?.penaltyPoints}
+                failedAttempts={attemptedQuestions.get(question.id)?.attempts}
                 onDelete={() => removeQuestion(question.id)}
               />
             ))}
@@ -242,14 +255,23 @@ function QuestionRow({
   question,
   index,
   solved,
+  assisted,
+  penaltyPoints,
+  failedAttempts,
   onDelete,
 }: {
   question: Question;
   index: number;
   solved: boolean;
+  assisted?: boolean;
+  penaltyPoints?: number;
+  failedAttempts?: number;
   onDelete: () => void;
 }): React.ReactElement {
   const practiceHref = `/learn/practice?topic=${question.topicId}&q=${question.id}`;
+  const revealedUnsolved = !solved && typeof penaltyPoints === "number";
+  const failedUnsolved =
+    !solved && !revealedUnsolved && typeof failedAttempts === "number" && failedAttempts > 0;
 
   return (
     <div className="group flex min-h-13 items-center gap-3 px-4 py-2 transition-colors hover:bg-surface-hover">
@@ -262,16 +284,41 @@ function QuestionRow({
             "numeric flex size-6 shrink-0 items-center justify-center border font-mono text-[10px]",
             solved
               ? "border-success/40 bg-success/10 text-success"
-              : "border-border text-muted-dim",
+              : revealedUnsolved
+                ? "border-error/40 bg-error/10 text-error"
+                : failedUnsolved
+                  ? "border-warning/40 bg-warning/10 text-warning"
+                  : "border-border text-muted-dim",
           )}
         >
-          {solved ? <Check className="size-3.5" /> : index + 1}
+          {solved ? (
+            <Check className="size-3.5" />
+          ) : revealedUnsolved ? (
+            <Eye className="size-3" />
+          ) : failedUnsolved ? (
+            <XCircle className="size-3" />
+          ) : (
+            index + 1
+          )}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-medium text-foreground">
             {question.title}
           </span>
         </span>
+        {revealedUnsolved ? (
+          <span className="numeric hidden shrink-0 border border-error/40 bg-error/10 px-1.5 py-px font-mono text-[9.5px] font-medium text-error sm:inline">
+            −{penaltyPoints} pts · solution viewed
+          </span>
+        ) : failedUnsolved ? (
+          <span className="numeric hidden shrink-0 border border-warning/40 bg-warning/10 px-1.5 py-px font-mono text-[9.5px] text-warning sm:inline">
+            {failedAttempts} failed
+          </span>
+        ) : assisted ? (
+          <span className="hidden shrink-0 border border-border bg-surface-alt px-1.5 py-px font-mono text-[9px] uppercase tracking-wider text-muted-dim sm:inline">
+            assisted
+          </span>
+        ) : null}
         <span className="hidden shrink-0 border border-border bg-surface-alt px-1.5 py-px font-mono text-[9px] uppercase tracking-wider text-muted-dim sm:inline">
           {TYPE_LABELS[question.type]}
         </span>

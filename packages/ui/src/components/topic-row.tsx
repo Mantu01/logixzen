@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { cn } from "../lib/utils";
+import { Progress } from "./ui/progress";
 
 export function TopicRow({
   href,
@@ -56,15 +56,11 @@ export function TopicRow({
         </div>
       </div>
       <div className="flex w-28 shrink-0 items-center gap-2 sm:w-36">
-        <div className="h-1.5 flex-1 bg-surface-alt">
-          <div
-            className={cn(
-              "h-full transition-[width] duration-300",
-              percent === 100 ? "bg-success" : "bg-primary",
-            )}
-            style={{ width: `${percent}%` }}
-          />
-        </div>
+        <Progress
+          value={percent}
+          className="flex-1"
+          indicatorClassName={percent === 100 ? "bg-success" : undefined}
+        />
         <span className="numeric w-9 text-right font-mono text-[10.5px] text-muted-dim">
           {percent}%
         </span>

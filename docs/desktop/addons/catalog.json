@@ -3,13 +3,13 @@
     "id": "com.logixzen.ai-assistant",
     "name": "AI Assistant",
     "description": "Contextual SQL assistant with streaming responses, Deep Thinking verification, structured process traces, and OS-encrypted keys.",
-    "version": "1.7.1",
+    "version": "1.7.2",
     "kind": "feature",
     "minAppVersion": "0.1.0",
     "apiVersion": 1,
     "downloadUrl": "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/com.logixzen.ai-assistant.lzxaddon",
-    "sha256": "cedb202d80e4dbc910d88b8af94c4caaabee63b1a24cae8fa50e11466dcc4e0c",
-    "size": 23042,
+    "sha256": "9c9ab5e9cc169f55735382e4220eff27f0e4dea63cb7c700273805110e3c7ae9",
+    "size": 23947,
     "slots": [
       "ai.drawer"
     ],
@@ -18,44 +18,5 @@
       "secrets",
       "storage"
     ]
-  },
-  {
-    "id": "com.logixzen.driver-postgres",
-    "name": "PostgreSQL Driver Pack",
-    "description": "Signed PostgreSQL pure-JS wire driver (pg) loaded lazily on connect.",
-    "version": "1.0.0",
-    "kind": "driver",
-    "minAppVersion": "0.1.0",
-    "apiVersion": 1,
-    "downloadUrl": "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/com.logixzen.driver-postgres.lzxaddon",
-    "sha256": "0be514f0e9cd15f0427cd5c6f9571cb8a01837c6a6991cb8ceb8eca363fd8c5c",
-    "size": 123734,
-    "permissions": []
-  },
-  {
-    "id": "com.logixzen.driver-mysql",
-    "name": "MySQL Driver Pack",
-    "description": "Signed MySQL promise client driver (mysql2) loaded lazily on connect.",
-    "version": "1.0.0",
-    "kind": "driver",
-    "minAppVersion": "0.1.0",
-    "apiVersion": 1,
-    "downloadUrl": "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/com.logixzen.driver-mysql.lzxaddon",
-    "sha256": "d8375988252f83acf266113b4d38493292cf5e3797e248a4acc3a700823edc9d",
-    "size": 520864,
-    "permissions": []
-  },
-  {
-    "id": "com.logixzen.driver-sqlserver",
-    "name": "SQL Server Driver Pack",
-    "description": "Signed SQL Server drivers (msnodesqlv8 & tedious) loaded lazily on connect.",
-    "version": "1.0.0",
-    "kind": "driver",
-    "minAppVersion": "0.1.0",
-    "apiVersion": 1,
-    "downloadUrl": "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/desktop/addons/com.logixzen.driver-sqlserver.lzxaddon",
-    "sha256": "4be8e862d202a208952cf00e6432184882863e0e2b139bbc43b5d3ea21cdd15f",
-    "size": 7011260,
-    "permissions": []
   }
 ]

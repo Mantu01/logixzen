@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useEffect } from "react";
 import * as JsxRuntime from "react/jsx-runtime";
+import { BrandMark } from "@logixzen/ui/components/brand-mark";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Textarea } from "@logixzen/ui/components/ui/textarea";
 import { Markdown } from "@/components/markdown";
@@ -46,7 +47,7 @@ function ensureHostGlobal(): void {
     apiVersion: 1,
     react: React,
     jsxRuntime: JsxRuntime,
-    ui: { Button, Textarea, Markdown },
+    ui: { Button, Textarea, Markdown, BrandMark },
     invoke: (id, channel, payload) => {
       if (!window.logixzen?.addons) {
         return Promise.reject(new Error("Desktop add-on bridge unavailable."));

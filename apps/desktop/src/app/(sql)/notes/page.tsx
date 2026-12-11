@@ -55,11 +55,18 @@ import {
   NoteListItem,
 } from "@/components/notes/note-dialogs";
 import { Markdown } from "@/components/markdown";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { useIsDesktop } from "@/hooks/use-media-query";
+import { MobilePaneTabs } from "@logixzen/ui/components/mobile-pane-tabs";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
+import { useIsDesktop } from "@logixzen/ui/hooks/use-mobile";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { Input } from "@logixzen/ui/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@logixzen/ui/components/ui/input-group";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -265,7 +272,7 @@ export default function NotesPage(): React.ReactElement {
   }, [toggleSidebar]);
 
   if (!hydrated) {
-    return <LoadingSpinner />;
+    return <LoadingState />;
   }
 
   const selectNote = (note: Note): void => {
@@ -425,37 +432,6 @@ export default function NotesPage(): React.ReactElement {
         </div>
       </header>
 
-      {nonEmptyCategories.length > 1 ? (
-        <nav
-          aria-label="Chapters"
-          className="flex flex-wrap items-center gap-1.5 border-b border-border/70 py-3"
-        >
-          <span className="mr-1 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-dim">
-            Chapters
-          </span>
-          {nonEmptyCategories.map((cat, chapterIdx) => {
-            const chapterNum = String(chapterIdx + 1).padStart(2, "0");
-            return (
-              <button
-                key={cat.name}
-                type="button"
-                onClick={() => {
-                  document
-                    .getElementById(`note-chapter-${chapterIdx}`)
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }}
-                className="flex items-center gap-1.5 border border-border bg-surface-alt/50 px-2.5 py-1 text-[11px] font-medium text-foreground/90 transition-colors hover:border-primary/60 hover:bg-primary/5 hover:text-foreground"
-              >
-                <span className="font-mono text-[10px] text-primary">
-                  {chapterNum}
-                </span>
-                <span>{cat.name}</span>
-              </button>
-            );
-          })}
-        </nav>
-      ) : null}
-
       {nonEmptyCategories.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 py-20 text-center">
           <BookOpen className="size-6 text-muted-dim" />
@@ -486,26 +462,6 @@ export default function NotesPage(): React.ReactElement {
                     <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-foreground">
                       {cat.name}
                     </h2>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setCreateDialogCategory(cat.name)}
-                      className="flex h-6 items-center gap-1 border border-transparent px-2 text-[10.5px] text-muted-dim transition-colors hover:border-border hover:bg-surface hover:text-foreground"
-                    >
-                      <Plus className="size-3" />
-                      Add note
-                    </button>
-                    {cat.notes[0] ? (
-                      <button
-                        type="button"
-                        onClick={() => selectNote(cat.notes[0]!)}
-                        className="flex h-6 items-center gap-1 border border-transparent px-2 font-mono text-[10.5px] text-primary transition-colors hover:border-primary/40 hover:bg-primary/5"
-                      >
-                        Start
-                        <ArrowRight className="size-3" />
-                      </button>
-                    ) : null}
                   </div>
                 </div>
 
@@ -714,20 +670,6 @@ export default function NotesPage(): React.ReactElement {
           <span className="section-label truncate">Notebook</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            variant={showIndex ? "secondary" : "ghost"}
-            size="xs"
-            onClick={() => {
-              setShowIndex((prev) => !prev);
-              setEditing(false);
-              setMobilePane("note");
-            }}
-            className="h-6 gap-1 px-2 font-mono text-[10px] uppercase tracking-wider"
-          >
-            <LayoutList className="size-3" />
-            Index
-          </Button>
           {showCollapseButton ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -749,6 +691,28 @@ export default function NotesPage(): React.ReactElement {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <button
+          type="button"
+          onClick={() => {
+            setShowIndex(true);
+            setEditing(false);
+            setMobilePane("note");
+          }}
+          className={cn(
+            "flex h-9 w-full items-center gap-2 border-b border-border px-2.5 text-left text-[12px] font-medium transition-colors",
+            showIndex
+              ? "border-l-2 border-l-primary bg-primary/10 text-foreground"
+              : "text-foreground/85 hover:bg-surface-hover/60 hover:text-foreground",
+          )}
+        >
+          <LayoutList
+            className={cn(
+              "size-3.5 shrink-0",
+              showIndex ? "text-primary" : "text-muted-dim",
+            )}
+          />
+          <span className="truncate">Index</span>
+        </button>
         {categories.length === 0 ? (
           <p className="px-3 py-8 text-center text-[11px] text-muted-dim">
             No categories yet
@@ -893,32 +857,35 @@ export default function NotesPage(): React.ReactElement {
       subtitle={`${activeWorkspace?.name ?? "Workspace"} · ${categories.length} ${categories.length === 1 ? "chapter" : "chapters"}`}
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-48">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-dim" />
-            <input
+          <InputGroup className="h-7 w-full bg-surface-alt sm:w-48">
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
               ref={searchRef}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search notes (Ctrl+K)"
               aria-label="Search notes"
-              className="h-7 w-full border border-border bg-surface-alt pl-7 pr-6 text-[11.5px] outline-none transition-colors placeholder:text-muted-dim focus:border-primary/50"
+              className="h-7 text-[11.5px]"
             />
             {search.length > 0 ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    onClick={() => setSearch("")}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-dim hover:text-foreground"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>Clear search</TooltipContent>
-              </Tooltip>
+              <InputGroupAddon align="inline-end">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <InputGroupButton
+                      size="icon-xs"
+                      aria-label="Clear search"
+                      onClick={() => setSearch("")}
+                    >
+                      <X />
+                    </InputGroupButton>
+                  </TooltipTrigger>
+                  <TooltipContent>Clear search</TooltipContent>
+                </Tooltip>
+              </InputGroupAddon>
             ) : null}
-          </div>
+          </InputGroup>
           <NewNoteDialog
             categories={categories.map((c) => c.name)}
             onAdd={(note) => {
@@ -954,50 +921,24 @@ export default function NotesPage(): React.ReactElement {
     >
       <div className="relative flex h-full min-h-0 flex-col">
         {!isDesktop ? (
-          <div className="flex shrink-0 border-b border-border bg-surface">
-            <button
-              type="button"
-              onClick={() => {
-                setShowIndex(true);
-                setMobilePane("note");
-              }}
-              className={cn(
-                "h-8 flex-1 text-[11.5px] font-medium transition-colors",
-                mobilePane === "note" && showIndex
-                  ? "border-b-2 border-primary text-foreground"
-                  : "text-muted-dim hover:text-foreground",
-              )}
-            >
-              Index
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowIndex(false);
-                setMobilePane("note");
-              }}
-              className={cn(
-                "h-8 flex-1 border-l border-border text-[11.5px] font-medium transition-colors",
-                mobilePane === "note" && !showIndex
-                  ? "border-b-2 border-primary text-foreground"
-                  : "text-muted-dim hover:text-foreground",
-              )}
-            >
-              Note
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobilePane("list")}
-              className={cn(
-                "h-8 flex-1 border-l border-border text-[11.5px] font-medium transition-colors",
-                mobilePane === "list"
-                  ? "border-b-2 border-primary text-foreground"
-                  : "text-muted-dim hover:text-foreground",
-              )}
-            >
-              Notebook
-            </button>
-          </div>
+          <MobilePaneTabs
+            value={
+              mobilePane === "list" ? "list" : showIndex ? "index" : "note"
+            }
+            onValueChange={(tab) => {
+              if (tab === "list") {
+                setMobilePane("list");
+                return;
+              }
+              setShowIndex(tab === "index");
+              setMobilePane("note");
+            }}
+            items={[
+              { value: "index", label: "Index" },
+              { value: "note", label: "Note" },
+              { value: "list", label: "Notebook" },
+            ]}
+          />
         ) : null}
 
         <div className="relative flex min-h-0 flex-1">

@@ -361,7 +361,7 @@ function normalizeLanguage(raw: string): CodeLang | null {
   return LANGUAGE_ALIASES[rawLangToken(raw)] ?? null;
 }
 
-export interface MarkdownSqlActions {
+interface MarkdownSqlActions {
   canNewTab?: boolean;
   onApply?: (sql: string, mode?: "replace" | "insert" | "new-tab") => void;
   onRun?: (sql: string) => void;

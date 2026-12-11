@@ -23,7 +23,7 @@ export const TABLE_ACCENTS = [
 
 export type CardinalityKind = "1:1" | "1:N" | "M:N";
 
-export interface ColumnData {
+interface ColumnData {
   name: string;
   type: string;
   pk: boolean;

@@ -55,7 +55,7 @@ function parseSemver(version: string): [number, number, number] {
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
-export function compareSemver(a: string, b: string): number {
+function compareSemver(a: string, b: string): number {
   const [aMaj, aMin, aPatch] = parseSemver(a);
   const [bMaj, bMin, bPatch] = parseSemver(b);
   if (aMaj !== bMaj) return aMaj > bMaj ? 1 : -1;

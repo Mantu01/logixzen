@@ -1,12 +1,19 @@
 import type { SqlResult } from "../sql-engine/types";
 
+export function dateKey(date: Date = new Date()): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 export function exportToCsv(
   result: Pick<SqlResult, "columns" | "rows">,
 ): string {
   if (result.columns.length === 0) return "";
   const escape = (value: unknown): string => {
-    const text = value === null || value === undefined ? "" : String(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    if (value === null || value === undefined) return "";
+    const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   return [
     result.columns.map(escape).join(","),

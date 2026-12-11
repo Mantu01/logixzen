@@ -10,12 +10,12 @@ import {
   ChevronRight,
   KeyRound,
   Link2,
-  Loader2,
   Table2,
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Checkbox } from "./ui/checkbox";
 import { Button } from "./ui/button";
+import { Spinner } from "./ui/spinner";
 import {
   Select,
   SelectContent,
@@ -312,7 +312,7 @@ export function StudioDataGrid({
       {loading ? (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-background/55">
           <div className="flex items-center gap-2 border border-border bg-surface px-3 py-1.5 font-mono text-[11px] text-foreground">
-            <Loader2 className="size-3.5 animate-spin text-primary" />
+            <Spinner className="size-3.5 text-primary" />
             Loading rows…
           </div>
         </div>

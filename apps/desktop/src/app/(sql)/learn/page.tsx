@@ -11,9 +11,14 @@ import {
 } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { TopicRow } from "@logixzen/ui/components/topic-row";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
 import { Button } from "@logixzen/ui/components/ui/button";
-import { Input } from "@logixzen/ui/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@logixzen/ui/components/ui/input-group";
+import { Progress } from "@logixzen/ui/components/ui/progress";
 import {
   ToggleGroup,
   ToggleGroupItem,
@@ -23,7 +28,6 @@ import { dialectLabel } from "@/shared/dialect-sql";
 import { usePackStore } from "@/stores/usePackStore";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
-import { cn } from "@logixzen/ui/lib/utils";
 
 export default function LearnPage(): React.ReactElement {
   const allQuestions = usePackStore((state) => state.questions);
@@ -34,6 +38,7 @@ export default function LearnPage(): React.ReactElement {
   const questionWorkspace = usePackStore((state) => state.questionWorkspace);
   const hydrated = usePackStore((state) => state.hydrated);
   const solved = useProgressStore((state) => state.solvedQuestions);
+  const revealedSolutions = useProgressStore((state) => state.revealedSolutions);
   const lastPosition = useProgressStore((state) => state.lastPosition);
   const activeDialect = useSqlStore((state) => state.activeDialect);
 
@@ -100,6 +105,19 @@ export default function LearnPage(): React.ReactElement {
   }, [topics, search, filter]);
 
   const totalSolved = topics.reduce((sum, topic) => sum + topic.solved, 0);
+  const workspacePenalty = useMemo(() => {
+    let count = 0;
+    let penalty = 0;
+    for (const question of questions) {
+      if (solved.has(question.id)) continue;
+      const record = revealedSolutions.get(question.id);
+      if (record) {
+        count += 1;
+        penalty += record.penaltyPoints;
+      }
+    }
+    return { count, penalty };
+  }, [questions, solved, revealedSolutions]);
   const completionPct =
     questions.length === 0
       ? 0
@@ -112,7 +130,7 @@ export default function LearnPage(): React.ReactElement {
     [questions, lastPosition],
   );
   if (!hydrated) {
-    return <LoadingSpinner />;
+    return <LoadingState />;
   }
   return (
     <PageShell
@@ -139,18 +157,20 @@ export default function LearnPage(): React.ReactElement {
                 {completionPct}%
               </span>
             </div>
-            <div className="h-1.5 w-full bg-surface-alt">
-              <div
-                className={cn(
-                  "h-full transition-[width] duration-300",
-                  completionPct === 100 ? "bg-success" : "bg-primary",
-                )}
-                style={{ width: `${completionPct}%` }}
-              />
-            </div>
-            <div className="numeric flex items-center gap-3 font-mono text-[10.5px] text-muted-dim">
+            <Progress
+              value={completionPct}
+              indicatorClassName={
+                completionPct === 100 ? "bg-success" : undefined
+              }
+            />
+            <div className="numeric flex flex-wrap items-center gap-3 font-mono text-[10.5px] text-muted-dim">
               <span>{totalSolved} solved</span>
               <span>{Math.max(0, questions.length - totalSolved)} remaining</span>
+              {workspacePenalty.penalty > 0 ? (
+                <span className="text-error">
+                  {workspacePenalty.count} solution viewed (−{workspacePenalty.penalty} pts)
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -202,16 +222,17 @@ export default function LearnPage(): React.ReactElement {
 
         <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-dim" />
-                <Input
+              <InputGroup className="w-full sm:w-64">
+                <InputGroupAddon>
+                  <Search />
+                </InputGroupAddon>
+                <InputGroupInput
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search topics"
                   aria-label="Search topics"
-                  className="h-8 w-full pl-8"
                 />
-              </div>
+              </InputGroup>
               <ToggleGroup
                 type="single"
                 value={filter}

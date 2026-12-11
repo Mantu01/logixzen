@@ -1,5 +1,7 @@
-import { CheckCircle2, Clock, Loader2, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, XCircle } from "lucide-react";
 import type { Job } from "@/shared/engines";
+import { Progress } from "@logixzen/ui/components/ui/progress";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import { cn } from "@logixzen/ui/lib/utils";
 
 type StageVisual = "done" | "active" | "failed" | "waiting" | "pending";
@@ -73,7 +75,7 @@ function StageIcon({ visual }: { visual: StageVisual }): React.ReactElement {
     return <Clock className="size-3 shrink-0 text-warning" />;
   }
   if (visual === "active") {
-    return <Loader2 className="size-3 shrink-0 animate-spin text-primary" />;
+    return <Spinner className="size-3 shrink-0 text-primary" />;
   }
   return <span className="size-3 shrink-0" />;
 }
@@ -84,28 +86,29 @@ export function JobProgressBar({ job }: { job: Job }): React.ReactElement {
   const percent = determinate ? Math.min(100, Math.max(0, download.percent)) : 0;
   const running = job.state === "running" || job.state === "queued";
 
+  const value = determinate
+    ? percent
+    : running
+      ? 33
+      : job.state === "succeeded" || job.state === "failed"
+        ? 100
+        : 0;
+
   return (
-    <div
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={determinate ? Math.round(percent) : undefined}
-      className="h-1.5 w-full overflow-hidden border border-border bg-surface-alt"
-    >
-      {determinate ? (
-        <div
-          className="h-full bg-primary transition-[width] duration-150"
-          style={{ width: `${percent}%` }}
-        />
-      ) : running ? (
-        <div className="h-full w-1/3 animate-pulse bg-primary" />
-      ) : job.state === "succeeded" ? (
-        <div className="h-full w-full bg-success" />
-      ) : job.state === "failed" ? (
-        <div className="h-full w-full bg-destructive" />
-      ) : (
-        <div className="h-full w-full bg-border" />
-      )}
-    </div>
+    <Progress
+      value={value}
+      className="border border-border"
+      indicatorClassName={
+        determinate
+          ? undefined
+          : running
+            ? "animate-pulse bg-primary"
+            : job.state === "succeeded"
+              ? "bg-success"
+              : job.state === "failed"
+                ? "bg-destructive"
+                : "bg-border"
+      }
+    />
   );
 }

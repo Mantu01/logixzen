@@ -33,7 +33,7 @@ export async function loadDriverModuleAsync<T>(addonId: string): Promise<T> {
   return entry.load();
 }
 
-export async function pushStatementResult(
+async function pushStatementResult(
   results: SqlResult[],
   started: number,
   action: () => Promise<string> | string,
@@ -161,7 +161,7 @@ export function resolveInitDbName(
   return normalizeDbName(target);
 }
 
-export async function handleDbControlStatement(
+async function handleDbControlStatement(
   statement: string,
   opts: {
     hasAdmin: boolean;
@@ -320,7 +320,7 @@ export async function readSecretOrEmpty(key: string): Promise<string> {
   }
 }
 
-export async function seedDatabaseIfNeeded(
+async function seedDatabaseIfNeeded(
   driver: EngineDriver,
   setupSql: string | undefined,
   reset: boolean,
@@ -338,7 +338,7 @@ export async function seedDatabaseIfNeeded(
   }
 }
 
-export async function runIsolatedTempDb<TConn>(opts: {
+async function runIsolatedTempDb<TConn>(opts: {
   connected: boolean;
   label: string;
   setupSql: string;

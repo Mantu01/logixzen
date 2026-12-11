@@ -1,7 +1,7 @@
 export const PACK_BASE_URL =
   "https://raw.githubusercontent.com/Mantu01/logixzen/main/docs/data/sql";
 
-export const OFFICIAL_RESOURCE_FILES = [
+const OFFICIAL_RESOURCE_FILES = [
   "school-db.sql",
   "company-db.sql",
   "sql-basics.json",

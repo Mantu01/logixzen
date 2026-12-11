@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePackStore } from "@/stores/usePackStore";
 import type { ProgressEvent } from "@/shared/engines";
@@ -134,7 +135,7 @@ export function StatusBar(): React.ReactElement {
                   href="/engines"
                   className="flex min-w-0 items-center gap-1.5 border-l border-border pl-3 text-primary hover:underline"
                 >
-                  <Loader2 className="size-2.5 shrink-0 animate-spin" />
+                  <Spinner className="size-2.5 shrink-0" />
                   <span className="max-w-56 truncate">
                     {activeJobEvent.activity}
                   </span>

@@ -25,6 +25,10 @@ import {
   WorkspaceSidebar,
   WorkspaceStatusBar,
 } from "@logixzen/ui/components/workspace-shell";
+import {
+  SidebarInset,
+  SidebarProvider,
+} from "@logixzen/ui/components/ui/sidebar";
 import { loadDatasetsCached } from "@/lib/content/clientLoaders";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePlaygroundStore } from "@/stores/usePlaygroundStore";
@@ -102,29 +106,15 @@ export default function AppShell({
     })();
   }, [engine, isLoading, initialize, setActiveDataset]);
 
-  const toggle = useCallback((): void => {
+  const setCollapsed = useCallback((next: boolean): void => {
     if (typeof window === "undefined") return;
-    const current = readCollapsedSnapshot();
-    window.localStorage.setItem(STORAGE_KEY, String(!current));
+    window.localStorage.setItem(STORAGE_KEY, String(next));
     window.dispatchEvent(new Event(SIDEBAR_EVENT));
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key === "\\") {
-        event.preventDefault();
-        toggle();
-        return;
-      }
-      if (mod && event.shiftKey && event.key.toLowerCase() === "b") {
-        event.preventDefault();
-        toggle();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggle]);
+  const toggle = useCallback((): void => {
+    setCollapsed(!readCollapsedSnapshot());
+  }, [setCollapsed]);
 
   const tableCount = schema?.length ?? 0;
 
@@ -177,41 +167,46 @@ export default function AppShell({
       />
 
       <div className="flex min-h-0 flex-1">
-        {isSettingsRoute ? null : (
-          <WorkspaceSidebar
-            ariaLabel="SQL workspace sidebar"
-            navAriaLabel="SQL Workspace"
-            collapsed={collapsed}
-            onToggle={toggle}
-            shortLabel="SQL"
-            headerSlot={
-              <Select value="sql">
-                <SelectTrigger
-                  size="sm"
-                  aria-label="Workspace selector"
-                  className="h-7 min-w-0 flex-1 border-sidebar-border bg-surface-alt px-2 text-[11px] font-medium"
-                >
-                  <Layers className="size-3 shrink-0 text-primary" />
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="start">
-                  <SelectGroup>
-                    <SelectItem value="sql" className="text-[11.5px]">
-                      SQL
-                    </SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            }
-            groups={groups}
-            settingsHref="/settings"
-            settingsLabel="Settings"
-            settingsIcon={Settings}
-            isActive={isActive}
-          />
-        )}
+        <SidebarProvider
+          open={!collapsed}
+          onOpenChange={(open) => setCollapsed(!open)}
+        >
+          {isSettingsRoute ? null : (
+            <WorkspaceSidebar
+              ariaLabel="SQL workspace sidebar"
+              navAriaLabel="SQL Workspace"
+              collapsed={collapsed}
+              onToggle={toggle}
+              shortLabel="SQL"
+              headerSlot={
+                <Select value="sql">
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="Workspace selector"
+                    className="h-7 min-w-0 flex-1 border-sidebar-border bg-surface-alt px-2 text-[11px] font-medium"
+                  >
+                    <Layers className="size-3 shrink-0 text-primary" />
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    <SelectGroup>
+                      <SelectItem value="sql" className="text-[11.5px]">
+                        SQL
+                      </SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              }
+              groups={groups}
+              settingsHref="/settings"
+              settingsLabel="Settings"
+              settingsIcon={Settings}
+              isActive={isActive}
+            />
+          )}
 
-        <main className="min-w-0 flex-1 overflow-hidden">{children}</main>
+          <SidebarInset>{children}</SidebarInset>
+        </SidebarProvider>
       </div>
 
       <WorkspaceStatusBar

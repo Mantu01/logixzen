@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { Terminal } from "lucide-react";
 import { readUiPref, UI_PREF_EVENT, writeUiPref } from "@/lib/native-storage";
 import { usePackStore } from "@/stores/usePackStore";
@@ -13,9 +13,48 @@ import { WorkspaceSidebar } from "@logixzen/ui/components/workspace-shell";
 const STORAGE_KEY = "logixzen.sidebar.collapsed";
 const COMPACT_BREAKPOINT = 960;
 
+function readCollapsedSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  const stored = readUiPref(STORAGE_KEY);
+  if (stored !== null) return stored === "true";
+  return window.innerWidth < COMPACT_BREAKPOINT;
+}
+
+function subscribeCollapsed(callback: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  const onResize = (): void => {
+    if (readUiPref(STORAGE_KEY) === null) callback();
+  };
+  const onPref = (event: Event): void => {
+    const custom = event as CustomEvent<string>;
+    if (custom.detail === "*" || custom.detail === STORAGE_KEY) callback();
+  };
+  window.addEventListener("resize", onResize);
+  window.addEventListener(UI_PREF_EVENT, onPref);
+  return () => {
+    window.removeEventListener("resize", onResize);
+    window.removeEventListener(UI_PREF_EVENT, onPref);
+  };
+}
+
+export function useDesktopSidebarCollapsed(): readonly [
+  boolean,
+  (next: boolean) => void,
+] {
+  const collapsed = useSyncExternalStore(
+    subscribeCollapsed,
+    readCollapsedSnapshot,
+    () => false,
+  );
+  const setCollapsed = useCallback((next: boolean) => {
+    writeUiPref(STORAGE_KEY, String(next));
+  }, []);
+  return [collapsed, setCollapsed] as const;
+}
+
 export function AppSidebar(): React.ReactElement {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useDesktopSidebarCollapsed();
   const workspaces = usePackStore((state) => state.workspaces);
   const activeWorkspaceId = usePackStore((state) => state.activeWorkspaceId);
   const questions = usePackStore((state) => state.questions);
@@ -41,51 +80,8 @@ export function AppSidebar(): React.ReactElement {
   ).length;
 
   const toggle = useCallback((): void => {
-    setCollapsed((previous) => {
-      const next = !previous;
-      writeUiPref(STORAGE_KEY, String(next));
-      return next;
-    });
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key === "\\") {
-        event.preventDefault();
-        toggle();
-        return;
-      }
-      if (mod && event.shiftKey && event.key.toLowerCase() === "b") {
-        event.preventDefault();
-        toggle();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggle]);
-
-  useEffect(() => {
-    const sync = (): void => {
-      const stored = readUiPref(STORAGE_KEY);
-      if (stored !== null) {
-        setCollapsed(stored === "true");
-        return;
-      }
-      setCollapsed(window.innerWidth < COMPACT_BREAKPOINT);
-    };
-    const onPref = (event: Event): void => {
-      const custom = event as CustomEvent<string>;
-      if (custom.detail === "*" || custom.detail === STORAGE_KEY) sync();
-    };
-    sync();
-    window.addEventListener("resize", sync);
-    window.addEventListener(UI_PREF_EVENT, onPref);
-    return () => {
-      window.removeEventListener("resize", sync);
-      window.removeEventListener(UI_PREF_EVENT, onPref);
-    };
-  }, []);
+    setCollapsed(!readCollapsedSnapshot());
+  }, [setCollapsed]);
 
   const isActive = (matchPath: string): boolean =>
     pathname === matchPath || pathname.startsWith(`${matchPath}/`);

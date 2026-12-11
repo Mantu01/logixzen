@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, Eye, Lightbulb, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, Lightbulb, Lock, XCircle } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -463,11 +463,19 @@ export function SolutionPanel({
   open,
   onOpen,
   renderMarkdown,
+  locked = false,
+  lockNotice,
+  unlockLabel,
+  statusBanner,
 }: {
   question: { solutionSql?: string; explanation: PracticeExplanation };
   open: boolean;
   onOpen: () => void;
   renderMarkdown?: (markdown: string) => React.ReactNode;
+  locked?: boolean;
+  lockNotice?: string;
+  unlockLabel?: string;
+  statusBanner?: React.ReactNode;
 }): React.ReactElement {
   const solution = question.solutionSql ?? "";
   const exp = question.explanation;
@@ -477,9 +485,13 @@ export function SolutionPanel({
   return (
     <section className="border border-border bg-surface">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-        <Eye className="size-3.5 text-info" />
-        <span className="section-label">Solution & Editorial</span>
-        {!open ? (
+        {locked && !open ? (
+          <Lock className="size-3.5 text-warning" />
+        ) : (
+          <Eye className="size-3.5 text-info" />
+        )}
+        <span className="section-label">Solution &amp; Editorial</span>
+        {!open && !locked ? (
           <Button
             type="button"
             variant="ghost"
@@ -491,8 +503,33 @@ export function SolutionPanel({
           </Button>
         ) : null}
       </div>
+      {!open && locked ? (
+        <div className="flex flex-col items-start gap-3 p-4">
+          <div className="space-y-1">
+            <p className="text-[12.5px] font-medium text-foreground">
+              Solution locked
+            </p>
+            {lockNotice ? (
+              <p className="text-[11.5px] leading-relaxed text-muted">
+                {lockNotice}
+              </p>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpen}
+            className="border-warning/40 text-foreground hover:border-warning"
+          >
+            <Lock className="size-3 text-warning" data-icon="inline-start" />
+            {unlockLabel ?? "Unlock Solution"}
+          </Button>
+        </div>
+      ) : null}
       {open ? (
         <div className="flex flex-col gap-3.5 p-3">
+          {statusBanner}
           {solution !== "" ? (
             <pre className="overflow-x-auto border border-border bg-editor p-3 font-mono text-[12px] text-foreground">
               {solution}

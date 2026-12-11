@@ -1,7 +1,8 @@
 "use client";
 
 import type { FormEvent, ReactElement } from "react";
-import { AlertTriangle, Check, Loader2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Plus, Trash2 } from "lucide-react";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import {
   createAiId,
   inferProviderName,
@@ -255,7 +256,7 @@ export function ProviderDraftForm({
           }
         >
           {busy ? (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <Spinner data-icon="inline-start" />
           ) : (
             <Check data-icon="inline-start" />
           )}

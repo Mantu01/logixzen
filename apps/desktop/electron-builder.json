@@ -15,6 +15,11 @@
     "dist-electron/**/*",
     "out/**/*",
     "logo.png",
+    "tray.ico",
+    "tray.png",
+    "tray@2x.png",
+    "trayTemplate.png",
+    "trayTemplate@2x.png",
     "package.json",
     "!node_modules/**/*",
     "!**/node_modules/**/*",
@@ -25,15 +30,20 @@
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "deleteAppDataOnUninstall": false,
-    "differentialPackage": false
+    "differentialPackage": false,
+    "artifactName": "${productName}-Setup-${version}.${ext}"
+  },
+  "dmg": {
+    "format": "ULFO"
   },
   "win": {
-    "icon": "logo.png",
+    "icon": "build/icon.ico",
     "target": ["nsis"]
   },
   "mac": {
-    "icon": "logo.png",
-    "target": "dmg",
+    "icon": "build/icon.icns",
+    "target": ["dmg"],
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
     "category": "public.app-category.developer-tools"
   }
 }

@@ -6,10 +6,10 @@ import { useRouter } from "next/navigation";
 import {
   Bot,
   Download,
-  Loader2,
   X,
 } from "lucide-react";
 import { Button } from "@logixzen/ui/components/ui/button";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import {
   Tooltip,
   TooltipContent,
@@ -33,17 +33,11 @@ import {
   useHasAddon,
   useInstalledAddons,
 } from "@/lib/addons/use-addon-slot";
-import {
-  ASSISTANT_ADDON_ID,
-  type AssistantPageContext,
-} from "@/shared/addons";
+import type { AssistantPageContext } from "@logixzen/ai-addon/agent/tools";
+import { ASSISTANT_ADDON_ID } from "@/shared/addons";
 import { DEFAULT_WORKSPACE_ID } from "@/lib/categories";
 import { quoteIdent } from "@/lib/studio-sql";
-import {
-  splitScript,
-  stripLeadingComments,
-  stripSqlStringsAndComments,
-} from "@/shared/sql";
+import { assertReadOnlySql } from "@/shared/sql";
 import { MarkdownSqlActionsProvider } from "@/components/markdown";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { readUiPref, writeUiPref } from "@/lib/native-storage";
@@ -236,10 +230,19 @@ export function ContextualAssistantDrawer({
       context.getProgressSummary ??
       (() => {
         const progress = useProgressStore.getState();
+        let activePenalty = 0;
+        let revealedUnsolved = 0;
+        for (const [id, entry] of progress.revealedSolutions.entries()) {
+          if (progress.solvedQuestions.has(id)) continue;
+          revealedUnsolved += 1;
+          activePenalty += entry.penaltyPoints;
+        }
         return {
           solved: progress.solvedQuestions.size,
           points: progress.totalPoints,
           streak: progress.streak.currentStreak,
+          revealedUnsolved,
+          netPoints: progress.totalPoints - activePenalty,
         };
       }),
     sampleTableRows:
@@ -274,28 +277,7 @@ export function ContextualAssistantDrawer({
         if (!window.logixzen || !sqlState.engineInstalled) {
           throw new Error("No active SQL engine connected.");
         }
-        const split = splitScript(rawSql, sqlState.activeDialect);
-        if (split.error) {
-          throw new Error(split.error);
-        }
-        if (split.statements.length === 0) {
-          throw new Error("SQL query is empty.");
-        }
-        for (const stmt of split.statements) {
-          const head = stripLeadingComments(stmt).trim().toUpperCase();
-          const cleaned = stripSqlStringsAndComments(stmt, sqlState.activeDialect);
-          const allowedStart =
-            /^(SELECT|WITH|VALUES|SHOW|PRAGMA|EXPLAIN|DESCRIBE|DESC)\b/.test(head);
-          const hasMutation =
-            /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|MERGE|GRANT|REVOKE|ATTACH|DETACH|VACUUM|COPY|INTO\s+OUTFILE)\b/i.test(
-              cleaned,
-            );
-          if (!allowedStart || hasMutation) {
-            throw new Error(
-              "Only read-only SELECT, WITH, PRAGMA, SHOW, and EXPLAIN queries are allowed from assistant tools.",
-            );
-          }
-        }
+        assertReadOnlySql(rawSql, sqlState.activeDialect);
         const results = await window.logixzen.database.execute(rawSql);
         const failed = results.find((r) => r.error !== undefined);
         if (failed?.error) {
@@ -470,7 +452,7 @@ function QuickAssistantInstallCard({
           className="w-full"
         >
           {busy ? (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <Spinner data-icon="inline-start" />
           ) : (
             <Download data-icon="inline-start" />
           )}

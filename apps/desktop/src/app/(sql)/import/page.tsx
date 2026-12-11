@@ -9,7 +9,6 @@ import {
   Copy,
   Download,
   FilePlus2,
-  Loader2,
   Package,
   Trash2,
   Upload,
@@ -17,6 +16,7 @@ import {
 import Link from "next/link";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { Button } from "@logixzen/ui/components/ui/button";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -541,7 +541,7 @@ function ImportSection(): React.ReactElement {
         )}
       >
         {busy ? (
-          <Loader2 className="size-4 animate-spin text-primary" />
+          <Spinner className="text-primary" />
         ) : (
           <Upload className="size-4 text-muted-dim" />
         )}
@@ -822,7 +822,7 @@ function PasteImport({
             disabled={busy || text.trim().length === 0}
             onClick={() => void submit()}
           >
-            {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+            {busy ? <Spinner data-icon="inline-start" /> : null}
             {busy ? "Importing…" : "Validate & import"}
           </Button>
         </DialogFooter>

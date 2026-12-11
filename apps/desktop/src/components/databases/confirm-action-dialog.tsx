@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -85,7 +86,7 @@ export function EngineConfirmDialog({
           >
             {isExecuting ? (
               <>
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <Spinner data-icon="inline-start" />
                 {executingLabel}
               </>
             ) : (

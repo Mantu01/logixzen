@@ -1,5 +1,10 @@
-import type { SqlResult, TableInfo, ColumnInfo, SqlRow } from '@logixzen/shared/sql-engine'
-import { splitStatements } from './statementSplitter'
+import {
+  splitStatements,
+  type ColumnInfo,
+  type SqlResult,
+  type SqlRow,
+  type TableInfo,
+} from "@logixzen/shared/sql-engine";
 import { translateError, isSafeStatement } from './ErrorTranslator'
 import { loadSqlWasm } from './WasmLoader'
 

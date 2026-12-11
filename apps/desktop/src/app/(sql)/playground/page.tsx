@@ -31,7 +31,7 @@ import { EditorTabStrip } from "@/components/playground/editor-tab-strip";
 import { EmptyEditorState } from "@/components/playground/empty-editor-state";
 import { ResultTabs } from "@/components/playground/result-tabs";
 import { SchemaPanel } from "@/components/playground/SchemaPanel";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { ToolButton } from "@logixzen/ui/components/playground-dialogs";
 import { PlaygroundResultPanel } from "@logixzen/ui/components/result-panel";
@@ -102,17 +102,17 @@ function readSavedResultsOpenPct(): number {
 const SqlCodeEditor = dynamic(
   () =>
     import("@/components/editor/SqlCodeEditor").then((m) => m.SqlCodeEditor),
-  { ssr: false, loading: () => <LoadingSpinner /> },
+  { ssr: false, loading: () => <LoadingState /> },
 );
 
 const ErDiagram = dynamic(
   () => import("@/features/schema/er-diagram").then((m) => m.ErDiagram),
-  { ssr: false, loading: () => <LoadingSpinner /> },
+  { ssr: false, loading: () => <LoadingState /> },
 );
 
 export default function PlaygroundPage(): React.ReactElement {
   return (
-    <Suspense fallback={<LoadingSpinner />}>
+    <Suspense fallback={<LoadingState />}>
       <PlaygroundInner />
     </Suspense>
   );

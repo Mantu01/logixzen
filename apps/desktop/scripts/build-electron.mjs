@@ -14,6 +14,10 @@ function loadEsbuild() {
   try {
     return req("esbuild");
   } catch {}
+  const direct = path.join(repoRoot, "packages/ai-addon/node_modules/esbuild");
+  if (fs.existsSync(direct)) {
+    return req(direct);
+  }
   const pnpmDir = path.join(repoRoot, "node_modules", ".pnpm");
   if (!fs.existsSync(pnpmDir)) return null;
   for (const entry of fs.readdirSync(pnpmDir)) {
@@ -43,6 +47,7 @@ if (esbuild) {
     target: "node22",
     external: ["electron"],
     minify: true,
+    treeShaking: true,
     legalComments: "none",
     tsconfig: path.join(appRoot, "tsconfig.electron.json"),
   });

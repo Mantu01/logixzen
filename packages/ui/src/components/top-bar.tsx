@@ -58,10 +58,11 @@ export function AppTopBar({
         {leftSlot ? <div className="app-no-drag flex items-center">{leftSlot}</div> : null}
         <Link
           href={homeHref}
-          className="app-no-drag flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="app-no-drag flex items-center p-0.5 outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
           aria-label="LogixZen workspace"
+          title="LogixZen"
         >
-          <BrandMark />
+          <BrandMark showName={false} />
         </Link>
       </div>
 

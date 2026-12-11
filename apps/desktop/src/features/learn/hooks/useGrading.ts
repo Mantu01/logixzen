@@ -3,7 +3,7 @@ import { findDatasetByReference } from "@/lib/dataset-from-sql";
 import { compareSqlResults } from "@logixzen/shared/sql-engine";
 import type { Question, TestCase } from "@/lib/packs/types";
 import { resolveAdaptedSetupSql, resolveQuestionSql } from "@/shared/dialect-sql";
-import type { SqlResult } from "@/shared/desktop-api";
+import { splitScript } from "@/shared/sql";
 import { BRIDGE_ERROR, NO_ENGINE_ERROR } from "@/shared/format";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { usePackStore } from "@/stores/usePackStore";
@@ -59,43 +59,10 @@ function buildLiteralResult(
   };
 }
 
+import type { SqlResult } from "@/shared/desktop-api";
+
 function stripTrailingSemicolon(sql: string): string {
   return sql.trim().replace(/;+\s*$/, "");
-}
-
-function countStatements(sql: string): number {
-  let count = 0;
-  let inSingle = false;
-  let currentHasToken = false;
-  for (let i = 0; i < sql.length; i++) {
-    const ch = sql[i]!;
-    if (inSingle) {
-      if (ch === "'" && sql[i + 1] === "'") {
-        i += 1;
-      } else if (ch === "'") {
-        inSingle = false;
-      }
-      continue;
-    }
-    if (ch === "'") {
-      inSingle = true;
-      currentHasToken = true;
-      continue;
-    }
-    if (ch === "-" && sql[i + 1] === "-") {
-      const nl = sql.indexOf("\n", i + 2);
-      i = nl === -1 ? sql.length : nl;
-      continue;
-    }
-    if (ch === ";") {
-      if (currentHasToken) count += 1;
-      currentHasToken = false;
-      continue;
-    }
-    if (!/\s/.test(ch)) currentHasToken = true;
-  }
-  if (currentHasToken) count += 1;
-  return count;
 }
 
 export function useGrading(question: Question | null): {
@@ -259,7 +226,8 @@ async function gradeQuestion(
     const verifySql = stripTrailingSemicolon(
       resolveQuestionSql(question.verificationQuery, question.verifyDialects, activeDialect),
     );
-    const verifyCount = verifySql.length > 0 ? countStatements(verifySql) : 0;
+    const verifyCount =
+      verifySql.length > 0 ? splitScript(verifySql, activeDialect).statements.length : 0;
     const runBatch = async (dml: string): Promise<SqlResult[]> =>
       bridge.database.isolatedRun(setupSql, verifyCount > 0 ? `${dml};\n${verifySql}` : dml);
 
@@ -369,7 +337,7 @@ async function gradeQuestion(
     : "";
 
   if (verifySql.length > 0) {
-    const verifyCount = countStatements(verifySql);
+    const verifyCount = splitScript(verifySql, activeDialect).statements.length;
     const userBatch = await bridge.database.isolatedRun(setupSql, `${trimmedAnswer};\n${verifySql}`);
     const userError = userBatch.find((result) => result.error !== undefined);
     if (userError?.error !== undefined) {

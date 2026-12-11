@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -15,8 +15,8 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import type { SqlRow, TableInfo } from "@/shared/desktop-api";
-import { quoteIdent } from "@/lib/studio-sql";
+import type { TableInfo } from "@/shared/desktop-api";
+import { useTableSampleRows } from "@/hooks/use-table-sample-rows";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { TableInspector } from "@logixzen/ui/components/table-inspector";
 import { Button } from "@logixzen/ui/components/ui/button";
@@ -52,18 +52,18 @@ import {
   ContextualAssistantDrawer,
 } from "@/components/addons/addon-assistant-control";
 import { SchemaPanel } from "@/components/playground/SchemaPanel";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { useIsDesktop } from "@/hooks/use-media-query";
+import { MobilePaneTabs } from "@logixzen/ui/components/mobile-pane-tabs";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
+import { useIsDesktop } from "@logixzen/ui/hooks/use-mobile";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { usePackStore } from "@/stores/usePackStore";
 import { useSqlStore } from "@/sql/useSqlStore";
 import { tablesFromDataset } from "@/lib/dataset-from-sql";
 import { dialectLabel } from "@/shared/dialect-sql";
-import { cn } from "@logixzen/ui/lib/utils";
 
 const ErDiagram = dynamic(
   () => import("@/features/schema/er-diagram").then((m) => m.ErDiagram),
-  { ssr: false, loading: () => <LoadingSpinner /> },
+  { ssr: false, loading: () => <LoadingState /> },
 );
 
 type ViewMode = "diagram" | "tables";
@@ -107,8 +107,6 @@ export default function SchemaPage(): React.ReactElement {
     return [];
   }, [schema, isInitialized, activeDataset]);
 
-  const [samplesByKey, setSamplesByKey] = useState<Record<string, SqlRow[]>>({});
-
   const inspectedTableName = useMemo(() => {
     if (view !== "tables" || displayTables.length === 0) return null;
     if (selectedTable && displayTables.some((t) => t.name === selectedTable)) {
@@ -117,57 +115,20 @@ export default function SchemaPage(): React.ReactElement {
     return displayTables[0]?.name ?? null;
   }, [view, displayTables, selectedTable]);
 
-  const sampleCacheKey =
-    isInitialized && inspectedTableName
-      ? `${activeOptionId}:${activeDatasetId ?? ""}:${inspectedTableName}`
-      : null;
-
-  useEffect(() => {
-    if (!sampleCacheKey || !inspectedTableName) return;
-    const current = displayTables.find((t) => t.name === inspectedTableName);
-    if (!current || current.sampleRows.length > 0 || sampleCacheKey in samplesByKey) {
-      return;
-    }
-    const bridge = window.logixzen?.database;
-    if (!bridge) return;
-    let active = true;
-    const ident = quoteIdent(inspectedTableName, activeDialect);
-    const sampleSql =
-      activeDialect === "tsql"
-        ? `SELECT TOP 5 * FROM ${ident};`
-        : `SELECT * FROM ${ident} LIMIT 5;`;
-    void bridge
-      .execute(sampleSql)
-      .then((res) => {
-        if (!active) return;
-        const rows = res[0]?.rows ?? [];
-        setSamplesByKey((prev) =>
-          sampleCacheKey in prev ? prev : { ...prev, [sampleCacheKey]: rows },
-        );
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [sampleCacheKey, inspectedTableName, displayTables, activeDialect, samplesByKey]);
-
-  const inspectorTables = useMemo(() => {
-    if (!sampleCacheKey || !inspectedTableName) return displayTables;
-    const cached = samplesByKey[sampleCacheKey];
-    if (!cached) return displayTables;
-    return displayTables.map((t) =>
-      t.name === inspectedTableName && t.sampleRows.length === 0
-        ? { ...t, sampleRows: cached }
-        : t,
-    );
-  }, [displayTables, sampleCacheKey, inspectedTableName, samplesByKey]);
+  const inspectorTables = useTableSampleRows({
+    tables: displayTables,
+    targetTable: inspectedTableName,
+    cachePrefix: isInitialized ? `${activeOptionId}:${activeDatasetId ?? ""}` : null,
+    dialect: activeDialect,
+    enabled: view === "tables" && isInitialized,
+  });
 
   const tableCountLabel = `${displayTables.length} ${displayTables.length === 1 ? "table" : "tables"}`;
 
   const mainPane = (
     <div className="flex h-full min-h-0">
       {!hydrated || isLoading || connectionStatus === "connecting" ? (
-        <LoadingSpinner label="Loading schema" />
+        <LoadingState label="Loading schema" />
       ) : error ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6">
           <p className="max-w-md text-center font-mono text-[12px] text-destructive">
@@ -322,32 +283,20 @@ export default function SchemaPage(): React.ReactElement {
     >
       <div className="relative flex h-full min-h-0 flex-col">
         {!isDesktop ? (
-          <div className="flex shrink-0 border-b border-border bg-surface">
-            <button
-              type="button"
-              onClick={() => setMobilePane("main")}
-              className={cn(
-                "h-8 flex-1 text-[11.5px] font-medium transition-colors",
-                mobilePane === "main"
-                  ? "border-b-2 border-primary text-foreground"
-                  : "text-muted-dim hover:text-foreground",
-              )}
-            >
-              {view === "diagram" ? "Diagram" : "Tables"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobilePane("sidebar")}
-              className={cn(
-                "h-8 flex-1 border-l border-border text-[11.5px] font-medium transition-colors",
-                mobilePane === "sidebar"
-                  ? "border-b-2 border-primary text-foreground"
-                  : "text-muted-dim hover:text-foreground",
-              )}
-            >
-              Schema ({displayTables.length})
-            </button>
-          </div>
+          <MobilePaneTabs
+            value={mobilePane}
+            onValueChange={setMobilePane}
+            items={[
+              {
+                value: "main",
+                label: view === "diagram" ? "Diagram" : "Tables",
+              },
+              {
+                value: "sidebar",
+                label: `Schema (${displayTables.length})`,
+              },
+            ]}
+          />
         ) : null}
 
         <div className="relative flex min-h-0 flex-1">

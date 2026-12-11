@@ -4,7 +4,7 @@ import type { TableInfo } from "@/shared/desktop-api";
 import { resolveAdaptedSetupSql } from "@/shared/dialect-sql";
 import type { EngineDialect, EngineOptionId } from "@/shared/engines";
 import { slugify, unwrapCodeFence } from "@/shared/format";
-import { stripLeadingComments } from "@/shared/sql";
+import { stripLeadingComments, unquoteIdentifier } from "@/shared/sql";
 
 export function normalizeDbKey(value: string): string {
   return value
@@ -14,21 +14,7 @@ export function normalizeDbKey(value: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
-function unquoteSqlIdent(raw: string): string {
-  const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("`") && trimmed.endsWith("`"))
-  ) {
-    return trimmed.slice(1, -1).trim();
-  }
-  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-
-export function unwrapSqlScript(rawSql: string): string {
+function unwrapSqlScript(rawSql: string): string {
   return unwrapCodeFence(rawSql);
 }
 
@@ -69,19 +55,19 @@ export function prepareSqlScript(rawSql: string): {
     if (!head) continue;
     const createDb = CREATE_DATABASE_RE.exec(head);
     if (createDb?.[1]) {
-      controlDbName ??= unquoteSqlIdent(createDb[1]);
+      controlDbName ??= unquoteIdentifier(createDb[1]);
       strippedControl = true;
       continue;
     }
     const useDb = USE_DATABASE_RE.exec(head);
     if (useDb?.[1]) {
-      controlDbName ??= unquoteSqlIdent(useDb[1]);
+      controlDbName ??= unquoteIdentifier(useDb[1]);
       strippedControl = true;
       continue;
     }
     const createTable = CREATE_TABLE_RE.exec(head);
     if (createTable?.[1] && !firstTableName) {
-      firstTableName = unquoteSqlIdent(createTable[1]);
+      firstTableName = unquoteIdentifier(createTable[1]);
     }
     kept.push(stmt.endsWith(";") ? stmt : `${stmt};`);
   }
@@ -319,7 +305,7 @@ function stripClauseComments(clause: string): string {
     .trim();
 }
 
-export function extractTablesFromSql(sql: string): TableInfo[] {
+function extractTablesFromSql(sql: string): TableInfo[] {
   const tables: TableInfo[] = [];
   const parsed = splitStatements(sql);
   for (const entry of parsed) {
@@ -330,7 +316,7 @@ export function extractTablesFromSql(sql: string): TableInfo[] {
     const body = extractParenBody(cleaned, openParen);
     if (body === null) continue;
 
-    const tableName = unquoteSqlIdent(match[1]);
+    const tableName = unquoteIdentifier(match[1]);
     const columns: Array<{
       cid: number;
       name: string;
@@ -353,7 +339,7 @@ export function extractTablesFromSql(sql: string): TableInfo[] {
       const pkTableMatch = /^PRIMARY\s+KEY\s*\(([^)]+)\)/i.exec(item);
       if (pkTableMatch?.[1]) {
         for (const col of pkTableMatch[1].split(",")) {
-          const colName = unquoteSqlIdent(col.replace(/\b(?:ASC|DESC)\b/gi, ""));
+          const colName = unquoteIdentifier(col.replace(/\b(?:ASC|DESC)\b/gi, ""));
           if (colName) tablePk.add(colName.toLowerCase());
         }
         continue;
@@ -364,9 +350,9 @@ export function extractTablesFromSql(sql: string): TableInfo[] {
         "i",
       ).exec(item);
       if (fkTableMatch?.[1] && fkTableMatch[2] && fkTableMatch[3]) {
-        const fromCols = fkTableMatch[1].split(",").map((c) => unquoteSqlIdent(c));
-        const toCols = fkTableMatch[3].split(",").map((c) => unquoteSqlIdent(c));
-        const refTable = unquoteSqlIdent(fkTableMatch[2]);
+        const fromCols = fkTableMatch[1].split(",").map((c) => unquoteIdentifier(c));
+        const toCols = fkTableMatch[3].split(",").map((c) => unquoteIdentifier(c));
+        const refTable = unquoteIdentifier(fkTableMatch[2]);
         for (let idx = 0; idx < fromCols.length; idx += 1) {
           const from = fromCols[idx];
           if (!from) continue;
@@ -387,7 +373,7 @@ export function extractTablesFromSql(sql: string): TableInfo[] {
         item,
       );
       if (!colMatch?.[1]) continue;
-      const colName = unquoteSqlIdent(colMatch[1]);
+      const colName = unquoteIdentifier(colMatch[1]);
       const rest = (colMatch[2] ?? "").trim();
       const withoutStrings = rest.replace(/'(?:''|\\'|[^'])*'/g, "''");
       const constraintPos = COLUMN_CONSTRAINT_RE.exec(withoutStrings);
@@ -414,8 +400,8 @@ export function extractTablesFromSql(sql: string): TableInfo[] {
       if (inlineFkMatch?.[1]) {
         foreignKeys.push({
           from: colName,
-          table: unquoteSqlIdent(inlineFkMatch[1]),
-          to: inlineFkMatch[2] ? unquoteSqlIdent(inlineFkMatch[2]) : colName,
+          table: unquoteIdentifier(inlineFkMatch[1]),
+          to: inlineFkMatch[2] ? unquoteIdentifier(inlineFkMatch[2]) : colName,
         });
       }
 

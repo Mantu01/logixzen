@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Plus, RefreshCw, RotateCcw, X } from "lucide-react";
+import { Plus, RefreshCw, RotateCcw, X } from "lucide-react";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import type { EngineDialect } from "@/shared/engines";
 import type { ColumnInfo, TableInfo } from "@/shared/desktop-api";
 import { dialectLabel } from "@/shared/dialect-sql";
@@ -482,7 +483,7 @@ function InsertRowForm({
             disabled={busy || table.columns.length === 0}
           >
             {busy ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" />
             ) : (
               <Plus data-icon="inline-start" />
             )}

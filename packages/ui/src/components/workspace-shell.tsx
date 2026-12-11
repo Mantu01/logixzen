@@ -5,6 +5,22 @@ import { useRef } from "react";
 import Link from "next/link";
 import { ChevronLeft, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  useSidebar,
+} from "./ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 export interface WorkspaceNavItem {
@@ -23,7 +39,7 @@ export interface WorkspaceNavGroup {
 export function WorkspaceSidebar({
   ariaLabel,
   navAriaLabel,
-  collapsed,
+  collapsed: collapsedProp,
   onToggle,
   shortLabel,
   headerSlot,
@@ -35,8 +51,8 @@ export function WorkspaceSidebar({
 }: {
   ariaLabel: string;
   navAriaLabel: string;
-  collapsed: boolean;
-  onToggle: () => void;
+  collapsed?: boolean;
+  onToggle?: () => void;
   shortLabel: string;
   headerSlot: React.ReactNode;
   groups: WorkspaceNavGroup[];
@@ -45,9 +61,12 @@ export function WorkspaceSidebar({
   settingsIcon: React.ComponentType<{ className?: string }>;
   isActive: (matchPath: string) => boolean;
 }): React.ReactElement {
-  const navRef = useRef<HTMLElement | null>(null);
+  const navRef = useRef<HTMLDivElement | null>(null);
+  const { state, isMobile, setOpenMobile, toggleSidebar } = useSidebar();
+  const isCollapsed = isMobile ? false : (collapsedProp ?? state === "collapsed");
+  const handleToggle = onToggle ?? toggleSidebar;
 
-  const handleNavKeyDown = (event: React.KeyboardEvent<HTMLElement>): void => {
+  const handleNavKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (!navRef.current) return;
     if (
       event.key !== "ArrowDown" &&
@@ -81,128 +100,161 @@ export function WorkspaceSidebar({
     links[nextIndex]?.focus();
   };
 
-  return (
-    <aside
-      aria-label={ariaLabel}
-      className={cn(
-        "flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-150 ease-out",
-        collapsed ? "w-12" : "w-[216px]",
-      )}
-    >
-      <div className="flex h-10 items-center justify-between gap-1 border-b border-sidebar-border px-1.5">
-        {collapsed ? null : headerSlot}
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-expanded={!collapsed}
-          className={cn(
-            "flex h-7 shrink-0 items-center justify-center text-muted-dim transition-colors hover:bg-surface-hover hover:text-foreground",
-            collapsed ? "w-full" : "w-7",
-          )}
-        >
-          {collapsed ? (
-            <PanelLeft className="size-4" />
-          ) : (
-            <ChevronLeft className="size-3.5" />
-          )}
-        </button>
-      </div>
+  const handleNavigate = (): void => {
+    if (isMobile) setOpenMobile(false);
+  };
 
-      {collapsed ? (
-        <div className="flex h-7 items-center justify-center border-b border-sidebar-border font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
+  const settingsActive = isActive(settingsHref);
+
+  return (
+    <Sidebar aria-label={ariaLabel} collapsible="icon">
+      <SidebarHeader className="h-10 justify-center border-b border-sidebar-border px-1.5 py-0">
+        {isCollapsed ? (
+          <div className="flex items-center justify-center">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={handleToggle}
+                  aria-label="Expand sidebar"
+                  aria-expanded={false}
+                  className="text-muted hover:text-foreground"
+                >
+                  <PanelLeft className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {shortLabel} · Expand sidebar (Ctrl+B)
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-1">
+            {headerSlot}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={handleToggle}
+              aria-label="Collapse sidebar"
+              aria-expanded
+              title="Collapse sidebar (Ctrl+B)"
+              className="shrink-0 text-muted-dim hover:text-foreground"
+            >
+              <ChevronLeft className="size-3.5" />
+            </Button>
+          </div>
+        )}
+      </SidebarHeader>
+
+      {isCollapsed ? (
+        <div className="flex h-7 shrink-0 items-center justify-center border-b border-sidebar-border font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
           {shortLabel}
         </div>
       ) : null}
 
-      <nav
+      <SidebarContent
         ref={navRef}
         aria-label={navAriaLabel}
         onKeyDown={handleNavKeyDown}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1.5 py-2"
+        className="py-1.5"
       >
         {groups.map((group) => (
-          <div key={group.label} className="flex flex-col gap-0.5">
-            {collapsed ? null : (
-              <span className="section-label px-2 pb-1">{group.label}</span>
-            )}
-            {group.items.map((item) => {
-              const matchPath = item.activeMatch ?? item.href.split("?")[0]!;
-              const active = isActive(matchPath);
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  prefetch={false}
-                  aria-current={active ? "page" : undefined}
-                  aria-label={item.label}
-                  className={cn(
-                    "group relative flex h-7 items-center gap-2 px-2 text-[12.5px] font-medium transition-colors",
-                    active
-                      ? "bg-accent text-accent-foreground"
-                      : "text-sidebar-foreground hover:bg-surface-hover hover:text-foreground",
-                    collapsed && "justify-center px-0",
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 bg-primary transition-opacity",
-                      active ? "opacity-100" : "opacity-0",
-                    )}
-                  />
-                  <Icon
-                    className={cn(
-                      "size-3.5 shrink-0",
-                      active
-                        ? "text-primary"
-                        : "text-muted-dim group-hover:text-foreground",
-                    )}
-                  />
-                  {collapsed ? null : (
-                    <span className="flex flex-1 items-center justify-between gap-2">
-                      <span className="truncate">{item.label}</span>
+          <SidebarGroup key={group.label} className="px-1.5 py-1.5">
+            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {group.items.map((item) => {
+                  const matchPath = item.activeMatch ?? item.href.split("?")[0]!;
+                  const active = isActive(matchPath);
+                  const Icon = item.icon;
+                  const tooltip =
+                    item.count !== undefined && item.count > 0
+                      ? `${item.label} (${item.count})`
+                      : item.label;
+                  return (
+                    <SidebarMenuItem key={item.href}>
+                      <SidebarMenuButton
+                        asChild
+                        size="sm"
+                        isActive={active}
+                        tooltip={tooltip}
+                        className={cn(
+                          "relative text-[12.5px] font-medium",
+                          active
+                            ? "border-primary/40 bg-accent text-accent-foreground"
+                            : "text-sidebar-foreground hover:bg-surface-hover hover:text-foreground",
+                        )}
+                      >
+                        <Link
+                          href={item.href}
+                          prefetch={false}
+                          aria-current={active ? "page" : undefined}
+                          aria-label={item.label}
+                          onClick={handleNavigate}
+                        >
+                          <Icon
+                            className={cn(
+                              "size-3.5 shrink-0",
+                              active ? "text-primary" : "text-muted-dim",
+                            )}
+                          />
+                          <span>{item.label}</span>
+                        </Link>
+                      </SidebarMenuButton>
                       {item.count !== undefined && item.count > 0 ? (
-                        <span className="numeric text-[10px] text-muted-dim">
+                        <SidebarMenuBadge className="numeric text-[10px] text-muted-dim">
                           {item.count}
-                        </span>
+                        </SidebarMenuBadge>
                       ) : null}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
-          </div>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
         ))}
-      </nav>
+      </SidebarContent>
 
-      <div className="border-t border-sidebar-border p-1.5">
-        <Link
-          href={settingsHref}
-          prefetch={false}
-          aria-current={isActive(settingsHref) ? "page" : undefined}
-          aria-label={settingsLabel}
-          className={cn(
-            "group relative flex h-7 items-center gap-2 px-2 text-[12.5px] font-medium transition-colors",
-            isActive(settingsHref)
-              ? "bg-accent text-accent-foreground"
-              : "text-sidebar-foreground hover:bg-surface-hover hover:text-foreground",
-            collapsed && "justify-center px-0",
-          )}
-        >
-          <SettingsIcon
-            className={cn(
-              "size-3.5 shrink-0",
-              isActive(settingsHref)
-                ? "text-primary"
-                : "text-muted-dim group-hover:text-foreground",
-            )}
-          />
-          {collapsed ? null : <span>{settingsLabel}</span>}
-        </Link>
-      </div>
-    </aside>
+      <SidebarFooter className="border-t border-sidebar-border p-1.5">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              asChild
+              size="sm"
+              isActive={settingsActive}
+              tooltip={settingsLabel}
+              className={cn(
+                "text-[12.5px] font-medium",
+                settingsActive
+                  ? "border-primary/40 bg-accent text-accent-foreground"
+                  : "text-sidebar-foreground hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              <Link
+                href={settingsHref}
+                prefetch={false}
+                aria-current={settingsActive ? "page" : undefined}
+                aria-label={settingsLabel}
+                onClick={handleNavigate}
+              >
+                <SettingsIcon
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    settingsActive ? "text-primary" : "text-muted-dim",
+                  )}
+                />
+                <span>{settingsLabel}</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+
+      <SidebarRail />
+    </Sidebar>
   );
 }
 

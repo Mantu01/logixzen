@@ -4,7 +4,11 @@ import * as React from "react";
 import { useMemo } from "react";
 import { Search } from "lucide-react";
 import { cn } from "../lib/utils";
-import { Input } from "./ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "./ui/input-group";
 
 export interface InspectorColumnItem {
   name: string;
@@ -71,16 +75,18 @@ export function TableInspector({
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {!hideTableSelector ? (
         <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-1">
-          <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-1.5 size-3 text-muted-dim" />
-            <Input
+          <InputGroup className="h-6 w-40 bg-transparent sm:w-48">
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
               value={search}
               onChange={(event) => onSearch(event.target.value)}
               placeholder="Filter tables"
               aria-label="Filter tables"
-              className="h-6 w-40 bg-transparent pl-6 text-[11.5px] sm:w-48"
+              className="h-6 text-[11.5px]"
             />
-          </div>
+          </InputGroup>
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto sm:justify-end">
             {visible.slice(0, 12).map((table) => (
               <button

@@ -5,13 +5,13 @@ import Link from "next/link";
 import {
   Bot,
   Download,
-  Loader2,
   PackageCheck,
   Settings2,
   Trash2,
 } from "lucide-react";
 import { Badge } from "@logixzen/ui/components/ui/badge";
 import { Button } from "@logixzen/ui/components/ui/button";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -192,10 +192,7 @@ export function OptionalAddonsSection(): ReactElement {
                 onClick={() => void handleDownloadInstall()}
               >
                 {busyAction === "download" ? (
-                  <Loader2
-                    data-icon="inline-start"
-                    className="animate-spin"
-                  />
+                  <Spinner data-icon="inline-start" />
                 ) : (
                   <Download data-icon="inline-start" />
                 )}
@@ -210,10 +207,7 @@ export function OptionalAddonsSection(): ReactElement {
                   onClick={() => void handleToggleEnabled()}
                 >
                   {busyAction === "toggle" ? (
-                    <Loader2
-                      data-icon="inline-start"
-                      className="animate-spin"
-                    />
+                    <Spinner data-icon="inline-start" />
                   ) : (
                     <PackageCheck data-icon="inline-start" />
                   )}

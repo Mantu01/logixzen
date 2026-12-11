@@ -4,7 +4,6 @@ import { useCallback, useState } from "react";
 import {
   Check,
   History,
-  Loader2,
   Play,
   Plus,
   Save,
@@ -14,6 +13,7 @@ import {
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
+import { Spinner } from "./ui/spinner";
 import {
   Dialog,
   DialogClose,
@@ -422,7 +422,7 @@ export function RunButton({
           className="h-7 shrink-0 px-2.5 text-[11px] font-medium"
         >
           {isLoading ? (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <Spinner data-icon="inline-start" />
           ) : (
             <Play data-icon="inline-start" />
           )}

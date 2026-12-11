@@ -247,7 +247,7 @@ export function columnInputKind(columnType: string): ColumnInputKind {
   return "text";
 }
 
-export function validateColumnValue(
+function validateColumnValue(
   kind: ColumnInputKind,
   raw: string,
 ): string | null {
@@ -410,24 +410,6 @@ export function buildDeleteRowsQuery(
   const tableIdent = quoteIdent(table.name, dialect);
   const where = predicates.map((p) => `(${p})`).join(" OR ");
   return `DELETE FROM ${tableIdent} WHERE ${where};`;
-}
-
-export function serializeRowsToCsv(
-  columns: string[],
-  rows: Array<Record<string, unknown>>,
-): string {
-  if (columns.length === 0) return "";
-  const escape = (val: unknown): string => {
-    if (val === null || val === undefined) return "";
-    const str = typeof val === "object" ? JSON.stringify(val) : String(val);
-    if (/[",\n\r]/.test(str)) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-  const header = columns.map(escape).join(",");
-  const body = rows.map((row) => columns.map((col) => escape(row[col])).join(","));
-  return [header, ...body].join("\n");
 }
 
 export type InsertFieldMode = "value" | "null" | "default";

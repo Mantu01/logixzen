@@ -32,7 +32,7 @@ export interface ValidationConfig {
   caseSensitiveStrings: boolean;
 }
 
-export type TestCaseExpected =
+type TestCaseExpected =
   | { type: "fromSolution" }
   | { type: "literal"; columns: string[]; rows: unknown[][] };
 
@@ -48,7 +48,7 @@ export interface McqOption {
   text: string;
 }
 
-export interface BaseQuestion {
+interface BaseQuestion {
   id: string;
   type: QuestionType;
   topicId: string;
@@ -63,7 +63,7 @@ export interface BaseQuestion {
   testCases?: TestCase[];
 }
 
-export interface QueryQuestion extends BaseQuestion {
+interface QueryQuestion extends BaseQuestion {
   type: "query";
   solutionSql: string;
   dialects?: DialectSqlMap;
@@ -72,7 +72,7 @@ export interface QueryQuestion extends BaseQuestion {
   starterCode?: string;
 }
 
-export interface DebugQueryQuestion extends BaseQuestion {
+interface DebugQueryQuestion extends BaseQuestion {
   type: "debug-query";
   brokenQuery: string;
   solutionSql: string;
@@ -81,7 +81,7 @@ export interface DebugQueryQuestion extends BaseQuestion {
   verifyDialects?: DialectSqlMap;
 }
 
-export interface DmlCheckQuestion extends BaseQuestion {
+interface DmlCheckQuestion extends BaseQuestion {
   type: "dml-check";
   dmlStatement: string;
   dialects?: DialectSqlMap;
@@ -90,25 +90,25 @@ export interface DmlCheckQuestion extends BaseQuestion {
   expectedChanges: number;
 }
 
-export interface McqSingleQuestion extends BaseQuestion {
+interface McqSingleQuestion extends BaseQuestion {
   type: "mcq-single";
   options: McqOption[];
   correctOptionId: string;
 }
 
-export interface McqMultiQuestion extends BaseQuestion {
+interface McqMultiQuestion extends BaseQuestion {
   type: "mcq-multi";
   options: McqOption[];
   correctOptionIds: string[];
 }
 
-export interface FillBlankQuestion extends BaseQuestion {
+interface FillBlankQuestion extends BaseQuestion {
   type: "fill-blank";
   blankTemplate: string;
   acceptedAnswers: Record<string, string[]>;
 }
 
-export interface PredictOutputQuestion extends BaseQuestion {
+interface PredictOutputQuestion extends BaseQuestion {
   type: "predict-output";
   expectedOutput: Record<string, string>[];
   solutionSql?: string;

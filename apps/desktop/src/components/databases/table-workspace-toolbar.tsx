@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { Code2, Download, Plus, Table2, Trash2 } from "lucide-react";
+import { exportToCsv } from "@logixzen/shared/utils";
 import type { TableInfo } from "@/shared/desktop-api";
 import { saveTextFile } from "@/lib/save-file";
-import { serializeRowsToCsv } from "@/lib/studio-sql";
 import { errorMessage } from "@logixzen/ui/lib/utils";
 import {
   AlertDialog,
@@ -142,7 +142,7 @@ export function TableWorkspaceToolbar({
               disabled={rows.length === 0}
               onClick={() => {
                 const colNames = table.columns.map((c) => c.name);
-                exportTable("csv", serializeRowsToCsv(colNames, rows));
+                exportTable("csv", exportToCsv({ columns: colNames, rows }));
               }}
             >
               <Download data-icon="inline-start" />

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, KeyRound, Link2, Loader2, X } from "lucide-react";
+import { Check, Copy, KeyRound, Link2, X } from "lucide-react";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import type { EngineDialect } from "@/shared/engines";
 import type { TableInfo } from "@/shared/desktop-api";
 import { buildUpdateCellQuery } from "@/lib/studio-sql";
@@ -200,7 +201,7 @@ export function CellInspectorPane({
             disabled={saving}
             onClick={() => void save()}
           >
-            {saving ? <Loader2 className="size-3 animate-spin" /> : null}
+            {saving ? <Spinner className="size-3" /> : null}
             Save cell
           </Button>
         </div>

@@ -205,7 +205,7 @@ function adaptCreateTableBody(body: string, dialect: EngineDialect): string {
     .join(",");
 }
 
-export function adaptSchemaSqlToDialect(
+function adaptSchemaSqlToDialect(
   sql: string,
   targetDialect: EngineDialect,
 ): string {
@@ -544,7 +544,7 @@ function adaptTsqlLimit(sql: string): string {
   return sql;
 }
 
-export function adaptReferenceSqlForDialect(
+function adaptReferenceSqlForDialect(
   sql: string,
   targetDialect: EngineDialect,
 ): string {

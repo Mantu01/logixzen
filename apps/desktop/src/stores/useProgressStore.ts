@@ -1,13 +1,24 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { nativeStorage } from "@/lib/native-storage";
-import { dateKey } from "@/lib/date-key";
+import { dateKey } from "@logixzen/shared/utils";
 
-interface QuestionResult {
+export interface QuestionResult {
   timestamp: number;
   attempts: number;
   bestTimeMs: number;
   hintsUsed: number;
+  assisted?: boolean;
+}
+
+export interface RevealedSolutionRecord {
+  timestamp: number;
+  penaltyPoints: number;
+}
+
+export interface AttemptedQuestionRecord {
+  timestamp: number;
+  attempts: number;
 }
 
 interface StreakState {
@@ -29,6 +40,8 @@ interface ProgressExportFile {
   version: number;
   exportedAt: string;
   solvedQuestions: [string, QuestionResult][];
+  revealedSolutions: [string, RevealedSolutionRecord][];
+  attemptedQuestions: [string, AttemptedQuestionRecord][];
   totalPoints: number;
   streak: StreakState;
   activity: [string, number][];
@@ -39,6 +52,8 @@ interface ProgressExportFile {
 interface ProgressState {
   hydrated: boolean;
   solvedQuestions: Map<string, QuestionResult>;
+  revealedSolutions: Map<string, RevealedSolutionRecord>;
+  attemptedQuestions: Map<string, AttemptedQuestionRecord>;
   totalPoints: number;
   streak: StreakState;
   activity: Map<string, number>;
@@ -49,6 +64,8 @@ interface ProgressState {
 
 interface ProgressActions {
   markSolved: (questionId: string, timeMs: number, hintsUsed: number) => number;
+  recordAttempt: (questionId: string) => void;
+  revealSolution: (questionId: string, questionPoints: number) => void;
   addPoints: (points: number) => void;
   updateStreak: () => number;
   earnBadge: (badgeId: string) => void;
@@ -66,7 +83,11 @@ const EMPTY_STREAK: StreakState = {
   lastActiveDate: "",
   longestStreak: 0,
 };
-const PROGRESS_VERSION = 3;
+const PROGRESS_VERSION = 4;
+
+export function solutionPenaltyFor(questionPoints: number): number {
+  return Math.max(5, Math.round(questionPoints * 0.5));
+}
 
 function today(): string {
   return dateKey();
@@ -102,6 +123,8 @@ export const useProgressStore = create<ProgressStore>()(
     (set, get) => ({
       hydrated: false,
       solvedQuestions: new Map(),
+      revealedSolutions: new Map(),
+      attemptedQuestions: new Map(),
       totalPoints: 0,
       streak: EMPTY_STREAK,
       activity: new Map(),
@@ -110,11 +133,21 @@ export const useProgressStore = create<ProgressStore>()(
       settings: { editorFontSize: 14, resultFontSize: 13 },
 
       markSolved: (questionId, timeMs, hintsUsed) => {
-        const attempts =
-          (get().solvedQuestions.get(questionId)?.attempts ?? 0) + 1;
+        const stateSnapshot = get();
+        const priorAttempts =
+          stateSnapshot.solvedQuestions.get(questionId)?.attempts ??
+          stateSnapshot.attemptedQuestions.get(questionId)?.attempts ??
+          0;
+        const attempts = priorAttempts + 1;
         set((state) => {
           const next = new Map(state.solvedQuestions);
           const existing = next.get(questionId);
+          const wasAssisted =
+            existing !== undefined
+              ? Boolean(existing.assisted)
+              : state.revealedSolutions.has(questionId);
+          const nextAttempted = new Map(state.attemptedQuestions);
+          nextAttempted.delete(questionId);
           next.set(questionId, {
             timestamp: Date.now(),
             attempts,
@@ -123,14 +156,44 @@ export const useProgressStore = create<ProgressStore>()(
               existing?.bestTimeMs ?? Number.POSITIVE_INFINITY,
             ),
             hintsUsed,
+            ...(wasAssisted ? { assisted: true } : {}),
           });
           return {
             solvedQuestions: next,
+            attemptedQuestions: nextAttempted,
             activity: bumpActivity(state.activity),
           };
         });
         return attempts;
       },
+
+      recordAttempt: (questionId) =>
+        set((state) => {
+          if (state.solvedQuestions.has(questionId)) return state;
+          const next = new Map(state.attemptedQuestions);
+          const prev = next.get(questionId);
+          next.set(questionId, {
+            timestamp: Date.now(),
+            attempts: (prev?.attempts ?? 0) + 1,
+          });
+          return { attemptedQuestions: next };
+        }),
+
+      revealSolution: (questionId, questionPoints) =>
+        set((state) => {
+          if (
+            state.solvedQuestions.has(questionId) ||
+            state.revealedSolutions.has(questionId)
+          ) {
+            return state;
+          }
+          const next = new Map(state.revealedSolutions);
+          next.set(questionId, {
+            timestamp: Date.now(),
+            penaltyPoints: solutionPenaltyFor(questionPoints),
+          });
+          return { revealedSolutions: next };
+        }),
 
       addPoints: (points) =>
         set((state) => ({
@@ -175,6 +238,8 @@ export const useProgressStore = create<ProgressStore>()(
           version: PROGRESS_VERSION,
           exportedAt: new Date().toISOString(),
           solvedQuestions: Array.from(state.solvedQuestions.entries()),
+          revealedSolutions: Array.from(state.revealedSolutions.entries()),
+          attemptedQuestions: Array.from(state.attemptedQuestions.entries()),
           totalPoints: state.totalPoints,
           streak: state.streak,
           activity: Array.from(state.activity.entries()),
@@ -193,6 +258,8 @@ export const useProgressStore = create<ProgressStore>()(
       resetProgress: () =>
         set({
           solvedQuestions: new Map(),
+          revealedSolutions: new Map(),
+          attemptedQuestions: new Map(),
           totalPoints: 0,
           streak: EMPTY_STREAK,
           activity: new Map(),
@@ -206,6 +273,8 @@ export const useProgressStore = create<ProgressStore>()(
       storage: createJSONStorage(() => nativeStorage),
       partialize: (state) => ({
         solvedQuestions: Array.from(state.solvedQuestions.entries()),
+        revealedSolutions: Array.from(state.revealedSolutions.entries()),
+        attemptedQuestions: Array.from(state.attemptedQuestions.entries()),
         totalPoints: state.totalPoints,
         streak: state.streak,
         activity: Array.from(state.activity.entries()),
@@ -219,6 +288,14 @@ export const useProgressStore = create<ProgressStore>()(
           ...current,
           solvedQuestions: safeMap<QuestionResult>(
             value.solvedQuestions,
+            (item) => typeof item === "object" && item !== null,
+          ),
+          revealedSolutions: safeMap<RevealedSolutionRecord>(
+            value.revealedSolutions,
+            (item) => typeof item === "object" && item !== null,
+          ),
+          attemptedQuestions: safeMap<AttemptedQuestionRecord>(
+            value.attemptedQuestions,
             (item) => typeof item === "object" && item !== null,
           ),
           activity: safeMap<number>(

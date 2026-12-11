@@ -6,8 +6,6 @@ import {
   kvSet,
 } from "./app-db";
 
-export function flushKvFilesSync(): void {}
-
 export function getStoredValue(key: string): string | null {
   return kvGet(key);
 }

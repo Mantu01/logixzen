@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
 import { DEFAULT_APP_ROUTE, loadSavedRoute } from "@/lib/workspace-route";
 
 export default function RootEntryPage(): React.ReactElement {
@@ -40,5 +40,5 @@ export default function RootEntryPage(): React.ReactElement {
     };
   }, [router]);
 
-  return <LoadingSpinner />;
+  return <LoadingState />;
 }

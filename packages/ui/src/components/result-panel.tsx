@@ -7,7 +7,6 @@ import {
   ClipboardCopy,
   Download,
   FileJson,
-  Loader2,
   Search,
   TableProperties,
   X,
@@ -15,7 +14,13 @@ import {
 import { cn } from "../lib/utils";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "./ui/input-group";
+import { Spinner } from "./ui/spinner";
 import {
   Table,
   TableBody,
@@ -202,7 +207,7 @@ export function PlaygroundResultPanel({
 
   const summaryBadge = isLoading ? (
     <span className="flex items-center gap-1 font-mono text-[10px] text-primary">
-      <Loader2 className="size-3 animate-spin" />
+      <Spinner className="size-3" />
       Running
     </span>
   ) : error !== undefined ? (
@@ -276,9 +281,11 @@ export function PlaygroundResultPanel({
 
           {!collapsed && hasGrid && result ? (
             <>
-              <div className="relative ml-auto flex items-center">
-                <Search className="pointer-events-none absolute left-2 size-3 text-muted-dim" />
-                <Input
+              <InputGroup className="ml-auto h-6 w-32 bg-surface-alt/50 sm:w-44">
+                <InputGroupAddon>
+                  <Search />
+                </InputGroupAddon>
+                <InputGroupInput
                   value={searchTerm}
                   onChange={(event) => {
                     setSearchTerm(event.target.value);
@@ -287,19 +294,20 @@ export function PlaygroundResultPanel({
                   }}
                   placeholder="Filter rows"
                   aria-label="Filter result rows"
-                  className="h-6 w-32 bg-surface-alt/50 pr-6 pl-7 text-[11px] sm:w-44"
+                  className="h-6 text-[11px]"
                 />
                 {searchTerm !== "" ? (
-                  <button
-                    type="button"
-                    aria-label="Clear filter"
-                    onClick={() => setSearchTerm("")}
-                    className="absolute right-1.5 flex size-4 items-center justify-center text-muted-dim transition-colors hover:text-foreground"
-                  >
-                    <X className="size-3" />
-                  </button>
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      size="icon-xs"
+                      aria-label="Clear filter"
+                      onClick={() => setSearchTerm("")}
+                    >
+                      <X />
+                    </InputGroupButton>
+                  </InputGroupAddon>
                 ) : null}
-              </div>
+              </InputGroup>
 
               <div className="flex items-center gap-0.5">
                 <Tooltip>
@@ -352,7 +360,7 @@ export function PlaygroundResultPanel({
 
       {collapsed ? null : isLoading ? (
         <div className="flex flex-1 items-center justify-center gap-2.5 text-[13px] text-muted">
-          <Loader2 className="size-4 animate-spin text-primary" />
+          <Spinner className="size-4 text-primary" />
           Executing query…
         </div>
       ) : error !== undefined ? (

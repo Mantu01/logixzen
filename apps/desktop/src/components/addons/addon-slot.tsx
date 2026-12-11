@@ -3,6 +3,7 @@
 import * as React from "react";
 import { AlertTriangle } from "lucide-react";
 import { Alert, AlertDescription } from "@logixzen/ui/components/ui/alert";
+import { Progress } from "@logixzen/ui/components/ui/progress";
 import type { AddonInstallProgress, AddonSlotContext, SlotName } from "@/shared/addons";
 import { formatBytes } from "@/shared/format";
 import { useAddonSlot } from "@/lib/addons/use-addon-slot";
@@ -25,23 +26,12 @@ export function AddonTransferProgress({
         <span className="uppercase">{progress.phase}</span>
         <span className="tabular-nums">{label}</span>
       </div>
-      <div
-        role="progressbar"
+      <Progress
         aria-label={`Add-on ${progress.phase}`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={knownPercent ? (progress.percent ?? 0) : undefined}
-        className="h-1.5 w-full overflow-hidden border border-border bg-surface"
-      >
-        <div
-          className={
-            knownPercent
-              ? "h-full bg-primary transition-[width] duration-150"
-              : "h-full w-full animate-pulse bg-primary/60"
-          }
-          style={knownPercent ? { width: `${progress.percent}%` } : undefined}
-        />
-      </div>
+        value={knownPercent ? (progress.percent ?? 0) : 100}
+        className="border border-border bg-surface"
+        indicatorClassName={knownPercent ? undefined : "animate-pulse bg-primary/60"}
+      />
     </div>
   );
 }

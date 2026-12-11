@@ -1,17 +1,22 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
+  ArrowRight,
   Award,
   Download,
+  Eye,
   Flame,
   Lock,
   Target,
+  TrendingDown,
   TrendingUp,
-  Trophy,
+  XCircle,
 } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,21 +39,25 @@ import { StatTile } from "@logixzen/ui/components/stat-tile";
 import { useProgressStore } from "@/stores/useProgressStore";
 import { usePackStore } from "@/stores/usePackStore";
 import { saveTextFile } from "@/lib/save-file";
-import { dateKey } from "@/lib/date-key";
+import { dateKey } from "@logixzen/shared/utils";
 import { cn, errorMessage } from "@logixzen/ui/lib/utils";
 
 export default function ProgressPage(): React.ReactElement {
   const solvedQuestions = useProgressStore((state) => state.solvedQuestions);
+  const revealedSolutions = useProgressStore((state) => state.revealedSolutions);
+  const attemptedQuestions = useProgressStore((state) => state.attemptedQuestions);
   const totalPoints = useProgressStore((state) => state.totalPoints);
   const streak = useProgressStore((state) => state.streak);
   const activity = useProgressStore((state) => state.activity);
   const badges = useProgressStore((state) => state.badges);
   const exportProgress = useProgressStore((state) => state.exportProgress);
   const resetProgress = useProgressStore((state) => state.resetProgress);
-  const questionTotal = usePackStore((state) => state.questions.length);
+  const questions = usePackStore((state) => state.questions);
+  const topics = usePackStore((state) => state.topics);
   const hydrated = usePackStore((state) => state.hydrated);
   const [exportError, setExportError] = useState<string | null>(null);
 
+  const questionTotal = questions.length;
   const solved = solvedQuestions.size;
   const completion =
     questionTotal === 0 ? 0 : Math.round((solved / questionTotal) * 100);
@@ -58,6 +67,134 @@ export default function ProgressPage(): React.ReactElement {
       best = Math.min(best, entry.bestTimeMs);
     return Number.isFinite(best) ? best : null;
   }, [solvedQuestions]);
+
+  const progressBreakdown = useMemo(() => {
+    const questionById = new Map(questions.map((q) => [q.id, q]));
+    const topicTitleById = new Map(topics.map((t) => [t.id, t.title]));
+
+    let assistedSolved = 0;
+    for (const entry of solvedQuestions.values()) {
+      if (entry.assisted) assistedSolved += 1;
+    }
+    const independentSolved = Math.max(0, solved - assistedSolved);
+
+    const revealedList: Array<{
+      id: string;
+      title: string;
+      topicId: string;
+      topicTitle: string;
+      difficulty: string;
+      penaltyPoints: number;
+      attempts: number;
+      timestamp: number;
+      hasQuestion: boolean;
+    }> = [];
+    let activePenalty = 0;
+    for (const [questionId, record] of revealedSolutions.entries()) {
+      if (solvedQuestions.has(questionId)) continue;
+      const question = questionById.get(questionId);
+      const attempt = attemptedQuestions.get(questionId);
+      activePenalty += record.penaltyPoints;
+      revealedList.push({
+        id: questionId,
+        title: question?.title ?? questionId,
+        topicId: question?.topicId ?? "",
+        topicTitle: question
+          ? (topicTitleById.get(question.topicId) ??
+            question.topicId.replace(/[-_]+/g, " "))
+          : "Pack item",
+        difficulty: question?.difficulty ?? "unknown",
+        penaltyPoints: record.penaltyPoints,
+        attempts: attempt?.attempts ?? 0,
+        timestamp: record.timestamp,
+        hasQuestion: Boolean(question),
+      });
+    }
+    revealedList.sort((a, b) => b.timestamp - a.timestamp);
+
+    const failedList: Array<{
+      id: string;
+      title: string;
+      topicId: string;
+      topicTitle: string;
+      difficulty: string;
+      points: number;
+      attempts: number;
+      timestamp: number;
+      hasQuestion: boolean;
+    }> = [];
+    for (const [questionId, attempt] of attemptedQuestions.entries()) {
+      if (solvedQuestions.has(questionId) || revealedSolutions.has(questionId))
+        continue;
+      const question = questionById.get(questionId);
+      failedList.push({
+        id: questionId,
+        title: question?.title ?? questionId,
+        topicId: question?.topicId ?? "",
+        topicTitle: question
+          ? (topicTitleById.get(question.topicId) ??
+            question.topicId.replace(/[-_]+/g, " "))
+          : "Pack item",
+        difficulty: question?.difficulty ?? "unknown",
+        points: question?.points ?? 0,
+        attempts: attempt.attempts,
+        timestamp: attempt.timestamp,
+        hasQuestion: Boolean(question),
+      });
+    }
+    failedList.sort((a, b) => b.timestamp - a.timestamp);
+
+    const unattemptedByTopic = new Map<
+      string,
+      { topicId: string; title: string; count: number }
+    >();
+    let unattemptedCount = 0;
+    for (const question of questions) {
+      if (
+        solvedQuestions.has(question.id) ||
+        revealedSolutions.has(question.id) ||
+        attemptedQuestions.has(question.id)
+      ) {
+        continue;
+      }
+      unattemptedCount += 1;
+      const existing = unattemptedByTopic.get(question.topicId);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        unattemptedByTopic.set(question.topicId, {
+          topicId: question.topicId,
+          title:
+            topicTitleById.get(question.topicId) ??
+            question.topicId.replace(/[-_]+/g, " "),
+          count: 1,
+        });
+      }
+    }
+
+    return {
+      independentSolved,
+      assistedSolved,
+      revealedList,
+      failedList,
+      activePenalty,
+      netScore: totalPoints - activePenalty,
+      unsolvedCount: Math.max(0, questionTotal - solved),
+      unattemptedCount,
+      unattemptedTopics: Array.from(unattemptedByTopic.values()).sort(
+        (a, b) => b.count - a.count,
+      ),
+    };
+  }, [
+    questions,
+    topics,
+    solvedQuestions,
+    revealedSolutions,
+    attemptedQuestions,
+    solved,
+    totalPoints,
+    questionTotal,
+  ]);
 
   const todayKey = dateKey();
   const yesterday = new Date();
@@ -73,7 +210,7 @@ export default function ProgressPage(): React.ReactElement {
   const activeDays = calendar.activeDays;
 
   if (!hydrated) {
-    return <LoadingSpinner />;
+    return <LoadingState />;
   }
 
   const exportFile = async (): Promise<void> => {
@@ -92,7 +229,7 @@ export default function ProgressPage(): React.ReactElement {
   return (
     <PageShell
       title="Progress"
-      subtitle={`${solved}/${questionTotal || "—"} solved · ${totalPoints} points`}
+      subtitle={`${solved}/${questionTotal || "—"} solved · ${progressBreakdown.netScore} net pts${progressBreakdown.activePenalty > 0 ? ` (−${progressBreakdown.activePenalty} penalty)` : ""}`}
       actions={
         <>
           <Button variant="ghost" size="sm" onClick={() => void exportFile()}>
@@ -143,31 +280,241 @@ export default function ProgressPage(): React.ReactElement {
             value={`${completion}%`}
             hint={
               questionTotal > 0
-                ? `${solved} of ${questionTotal} questions`
+                ? progressBreakdown.assistedSolved > 0
+                  ? `${progressBreakdown.independentSolved} clean · ${progressBreakdown.assistedSolved} assisted`
+                  : `${solved} of ${questionTotal} questions`
                 : "No pack installed"
             }
             icon={<Target className="size-3.5" />}
             accent
           />
           <StatTile
-            label="Solved"
-            value={String(solved)}
-            hint={`${totalPoints} points earned`}
+            label="Net score"
+            value={`${progressBreakdown.netScore} pts`}
+            hint={
+              progressBreakdown.activePenalty > 0
+                ? `${totalPoints} earned − ${progressBreakdown.activePenalty} penalty`
+                : `${totalPoints} earned · best ${formatSolveDuration(bestTime)}`
+            }
             icon={<TrendingUp className="size-3.5" />}
+            tone={progressBreakdown.netScore < 0 ? "error" : "default"}
+          />
+          <StatTile
+            label="Unsolved deficit"
+            value={
+              progressBreakdown.activePenalty > 0
+                ? `−${progressBreakdown.activePenalty} pts`
+                : String(progressBreakdown.unsolvedCount)
+            }
+            hint={
+              progressBreakdown.revealedList.length > 0 ||
+              progressBreakdown.failedList.length > 0
+                ? `${progressBreakdown.revealedList.length} solution viewed · ${progressBreakdown.failedList.length} failing`
+                : `${progressBreakdown.unattemptedCount} unattempted · 0 penalties`
+            }
+            icon={<TrendingDown className="size-3.5" />}
+            tone={
+              progressBreakdown.activePenalty > 0 ||
+              progressBreakdown.failedList.length > 0
+                ? "error"
+                : "default"
+            }
           />
           <StatTile
             label="Current streak"
             value={`${liveStreak}d`}
-            hint={`longest ${streak.longestStreak}d`}
+            hint={`longest ${streak.longestStreak}d · best ${formatSolveDuration(bestTime)}`}
             icon={<Flame className="size-3.5" />}
           />
-          <StatTile
-            label="Best time"
-            value={formatSolveDuration(bestTime)}
-            hint="fastest solve"
-            icon={<Trophy className="size-3.5" />}
-          />
         </div>
+
+        <section className="border border-border bg-surface">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle
+                className={cn(
+                  "size-3.5",
+                  progressBreakdown.activePenalty > 0 ||
+                    progressBreakdown.failedList.length > 0
+                    ? "text-error"
+                    : "text-muted-dim",
+                )}
+              />
+              <span className="section-label">
+                Unsolved Questions · Negative Impact
+              </span>
+            </div>
+            <span
+              className={cn(
+                "numeric font-mono text-[10.5px]",
+                progressBreakdown.activePenalty > 0
+                  ? "font-semibold text-error"
+                  : "text-muted-dim",
+              )}
+            >
+              {progressBreakdown.unsolvedCount} unsolved ·{" "}
+              {progressBreakdown.activePenalty > 0
+                ? `−${progressBreakdown.activePenalty} pts active penalty`
+                : "0 active penalty"}
+            </span>
+          </div>
+
+          {progressBreakdown.revealedList.length === 0 &&
+          progressBreakdown.failedList.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 text-[11.5px] text-muted-dim">
+              <span>
+                {progressBreakdown.unsolvedCount === 0
+                  ? "All installed questions are solved with zero negative penalties."
+                  : `${progressBreakdown.unattemptedCount} unattempted questions across ${progressBreakdown.unattemptedTopics.length} topic${progressBreakdown.unattemptedTopics.length === 1 ? "" : "s"}. Unlocking a solution before solving deducts points here.`}
+              </span>
+              {progressBreakdown.unsolvedCount > 0 ? (
+                <Link
+                  href="/learn"
+                  className="inline-flex items-center gap-1 font-mono text-[10.5px] text-primary hover:underline"
+                >
+                  Open practice
+                  <ArrowRight className="size-3" />
+                </Link>
+              ) : null}
+            </div>
+          ) : (
+            <div className="divide-y divide-border">
+              {progressBreakdown.revealedList.length > 0 ? (
+                <div>
+                  <div className="flex items-center justify-between border-b border-border bg-error/5 px-3 py-1.5">
+                    <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-error">
+                      <Eye className="size-3" />
+                      Solution viewed · Unsolved ({progressBreakdown.revealedList.length})
+                    </span>
+                    <span className="numeric font-mono text-[10px] font-semibold text-error">
+                      −{progressBreakdown.activePenalty} pts
+                    </span>
+                  </div>
+                  <div className="divide-y divide-border">
+                    {progressBreakdown.revealedList.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-3 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[12px] font-medium text-foreground">
+                            {item.title}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-dim">
+                            <span>{item.topicTitle}</span>
+                            <span className="uppercase">{item.difficulty}</span>
+                            {item.attempts > 0 ? (
+                              <span>
+                                {item.attempts} failed attempt
+                                {item.attempts === 1 ? "" : "s"}
+                              </span>
+                            ) : (
+                              <span>viewed before attempt</span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="numeric border border-error/40 bg-error/10 px-1.5 py-px font-mono text-[10px] font-semibold text-error">
+                            −{item.penaltyPoints} pts
+                          </span>
+                          {item.hasQuestion ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              className="h-6 px-2 text-[10.5px]"
+                            >
+                              <Link
+                                href={`/learn/practice?topic=${item.topicId}&q=${item.id}`}
+                              >
+                                Solve
+                              </Link>
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {progressBreakdown.failedList.length > 0 ? (
+                <div>
+                  <div className="flex items-center justify-between border-b border-border bg-warning/5 px-3 py-1.5">
+                    <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-warning">
+                      <XCircle className="size-3" />
+                      Attempted · Failing ({progressBreakdown.failedList.length})
+                    </span>
+                    <span className="font-mono text-[10px] text-muted-dim">
+                      Unsolved · 0 pts earned
+                    </span>
+                  </div>
+                  <div className="divide-y divide-border">
+                    {progressBreakdown.failedList.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-3 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[12px] font-medium text-foreground">
+                            {item.title}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-dim">
+                            <span>{item.topicTitle}</span>
+                            <span className="uppercase">{item.difficulty}</span>
+                            <span className="text-warning">
+                              {item.attempts} failed attempt
+                              {item.attempts === 1 ? "" : "s"}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="numeric border border-warning/40 bg-warning/10 px-1.5 py-px font-mono text-[10px] text-warning">
+                            unsolved · {item.points} pts locked
+                          </span>
+                          {item.hasQuestion ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              className="h-6 px-2 text-[10.5px]"
+                            >
+                              <Link
+                                href={`/learn/practice?topic=${item.topicId}&q=${item.id}`}
+                              >
+                                Retry
+                              </Link>
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          )}
+
+          {progressBreakdown.unattemptedTopics.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border bg-surface-alt/40 px-3 py-2 font-mono text-[10px] text-muted-dim">
+              <span>Unattempted ({progressBreakdown.unattemptedCount}):</span>
+              {progressBreakdown.unattemptedTopics.slice(0, 6).map((topic) => (
+                <Link
+                  key={topic.topicId}
+                  href={`/learn/topic?id=${topic.topicId}`}
+                  className="hover:text-foreground hover:underline"
+                >
+                  {topic.title} ({topic.count})
+                </Link>
+              ))}
+              {progressBreakdown.unattemptedTopics.length > 6 ? (
+                <span>
+                  +{progressBreakdown.unattemptedTopics.length - 6} more topics
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
 
         <section className="border border-border bg-surface">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">

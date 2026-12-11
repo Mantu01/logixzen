@@ -4,6 +4,8 @@ const ASSETS = [
   '/manifest.json',
   '/robots.txt',
   '/offline.html',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
 ]
 
 self.addEventListener('install', (event) => {

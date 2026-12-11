@@ -11,11 +11,13 @@ import {
   ChevronDown,
   ChevronUp,
   Database,
-  Loader2,
+  Eye,
+  Lock,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
   Table2,
+  Unlock,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
@@ -27,12 +29,20 @@ import {
 } from "react-resizable-panels";
 import { formatQuestionDescription } from "@logixzen/shared/content";
 import type { Question } from "@/lib/packs/types";
-import type { SqlResult, SqlRow, TableInfo } from "@/shared/desktop-api";
+import type { SqlResult, TableInfo } from "@/shared/desktop-api";
 import { dialectLabel, resolveAdaptedSetupSql, resolveQuestionSql } from "@/shared/dialect-sql";
-import { useIsDesktop } from "@/hooks/use-media-query";
+import { assertReadOnlySql } from "@/shared/sql";
+import { useIsDesktop } from "@logixzen/ui/hooks/use-mobile";
+import { MobilePaneTabs } from "@logixzen/ui/components/mobile-pane-tabs";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
+import { useTableSampleRows } from "@/hooks/use-table-sample-rows";
 import { PageShell } from "@logixzen/ui/components/page-header";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingState, Spinner } from "@logixzen/ui/components/ui/spinner";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@logixzen/ui/components/ui/tooltip";
 import {
   AnswerInputs,
   GradeReport,
@@ -55,7 +65,7 @@ import {
 import { BADGE_DEFINITIONS } from "@logixzen/shared/badges";
 import { Button } from "@logixzen/ui/components/ui/button";
 import { usePackStore } from "@/stores/usePackStore";
-import { useProgressStore } from "@/stores/useProgressStore";
+import { solutionPenaltyFor, useProgressStore } from "@/stores/useProgressStore";
 import { useSqlStore } from "@/sql/useSqlStore";
 import {
   findDatasetByReference,
@@ -70,7 +80,7 @@ import { cn } from "@logixzen/ui/lib/utils";
 const SqlCodeEditor = dynamic(
   () =>
     import("@/components/editor/SqlCodeEditor").then((m) => m.SqlCodeEditor),
-  { ssr: false, loading: () => <LoadingSpinner /> },
+  { ssr: false, loading: () => <LoadingState /> },
 );
 
 const PROMPT_COLLAPSED_KEY = "logixzen.promptPanel.collapsed";
@@ -81,7 +91,7 @@ interface QuestionDetailProps {
 }
 
 type DrawerTab = "output" | "tests";
-type PromptTab = "prompt" | "inspect";
+type PromptTab = "description" | "inspect" | "solution";
 
 export function QuestionDetailContent({
   topicId,
@@ -101,7 +111,7 @@ export function QuestionDetailContent({
   );
 
   if (!hydrated) {
-    return <LoadingSpinner />;
+    return <LoadingState />;
   }
 
   if (question === null) {
@@ -137,6 +147,7 @@ function QuestionWorkspace({
   const router = useRouter();
   const questions = usePackStore((state) => state.questions);
   const solvedMap = useProgressStore((state) => state.solvedQuestions);
+  const revealedMap = useProgressStore((state) => state.revealedSolutions);
   const progressHydrated = useProgressStore((state) => state.hydrated);
   const schema = useSqlStore((state) => state.schema);
   const dialect = useSqlStore((state) => state.activeDialect);
@@ -192,10 +203,9 @@ function QuestionWorkspace({
     toggle: togglePrompt,
     handleResize: handlePromptResize,
   } = usePanelCollapse(PROMPT_COLLAPSED_KEY, false);
-  const [promptTab, setPromptTab] = useState<PromptTab>("prompt");
+  const [promptTab, setPromptTab] = useState<PromptTab>("description");
   const [inspectTable, setInspectTable] = useState<string | null>(null);
   const [inspectSearch, setInspectSearch] = useState("");
-  const [sampleRowsByKey, setSampleRowsByKey] = useState<Record<string, SqlRow[]>>({});
   const [loadingDb, setLoadingDb] = useState(false);
   const [loadDbError, setLoadDbError] = useState<string | null>(null);
 
@@ -205,12 +215,14 @@ function QuestionWorkspace({
   const [gradeResult, setGradeResult] = useState<GradeResult | null>(null);
   const [runResults, setRunResults] = useState<SqlResult[]>([]);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("output");
-  const [mobilePane, setMobilePane] = useState<"prompt" | "workspace">("prompt");
+  const [mobilePane, setMobilePane] = useState<"description" | "workspace">(
+    "description",
+  );
   const [drawerCollapsed, setDrawerCollapsed] = useState(true);
   const drawerCollapsedRef = useRef(true);
   const drawerRef = usePanelRef();
   const [hintsRevealed, setHintsRevealed] = useState(0);
-  const [showSolution, setShowSolution] = useState(false);
+  const [unlockedSolution, setUnlockedSolution] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [attemptCount, setAttemptCount] = useState(0);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -233,74 +245,25 @@ function QuestionWorkspace({
     return displayTables[0]?.name ?? null;
   }, [promptTab, displayTables, inspectTable]);
 
-  const sampleCacheKey =
-    promptTab === "inspect" &&
-    engineInstalled &&
-    resolvedDataset !== null &&
-    activeInspectTable
-      ? `${resolvedDataset.id}:${dialect}:${activeInspectTable}`
-      : null;
-
-  useEffect(() => {
-    if (!sampleCacheKey || !activeInspectTable || !resolvedDataset) return;
-    const targetTable = displayTables.find((t) => t.name === activeInspectTable);
-    if (
-      !targetTable ||
-      targetTable.sampleRows.length > 0 ||
-      sampleCacheKey in sampleRowsByKey
-    ) {
-      return;
-    }
-    const bridge = window.logixzen?.database;
-    if (!bridge) return;
-    let cancelled = false;
-    const ident = quoteIdent(activeInspectTable, dialect);
-    const sampleSql =
-      dialect === "tsql"
-        ? `SELECT TOP 5 * FROM ${ident};`
-        : `SELECT * FROM ${ident} LIMIT 5;`;
-    const runPromise = isTargetDbLoaded
-      ? bridge.execute(sampleSql)
-      : bridge.isolatedRun(
-          resolveAdaptedSetupSql(
-            resolvedDataset.setupSql,
-            resolvedDataset.dialect,
-            dialect,
-          ),
-          sampleSql,
-        );
-    void runPromise
-      .then((res) => {
-        if (cancelled) return;
-        const rows = res.at(-1)?.rows ?? [];
-        setSampleRowsByKey((prev) =>
-          sampleCacheKey in prev ? prev : { ...prev, [sampleCacheKey]: rows },
-        );
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    sampleCacheKey,
-    activeInspectTable,
-    resolvedDataset,
-    displayTables,
-    dialect,
-    isTargetDbLoaded,
-    sampleRowsByKey,
-  ]);
-
-  const inspectorTables = useMemo(() => {
-    if (!sampleCacheKey || !activeInspectTable) return displayTables;
-    const cached = sampleRowsByKey[sampleCacheKey];
-    if (!cached) return displayTables;
-    return displayTables.map((table) =>
-      table.name === activeInspectTable && table.sampleRows.length === 0
-        ? { ...table, sampleRows: cached }
-        : table,
+  const adaptedSetupSql = useMemo(() => {
+    if (!resolvedDataset) return null;
+    return resolveAdaptedSetupSql(
+      resolvedDataset.setupSql,
+      resolvedDataset.dialect,
+      dialect,
     );
-  }, [displayTables, sampleCacheKey, activeInspectTable, sampleRowsByKey]);
+  }, [resolvedDataset, dialect]);
+
+  const inspectorTables = useTableSampleRows({
+    tables: displayTables,
+    targetTable: activeInspectTable,
+    cachePrefix:
+      resolvedDataset !== null ? `${resolvedDataset.id}:${dialect}` : null,
+    dialect,
+    enabled:
+      promptTab === "inspect" && engineInstalled && resolvedDataset !== null,
+    isolatedSetupSql: isTargetDbLoaded ? null : adaptedSetupSql,
+  });
 
   const handleLoadTargetDb = useCallback(async (): Promise<void> => {
     if (!resolvedDataset) return;
@@ -315,13 +278,14 @@ function QuestionWorkspace({
     }
   }, [resolvedDataset, activateDataset]);
 
-  const openInspector = useCallback((): void => {
-    if (isDesktop && promptCollapsed) togglePrompt();
-    if (!isDesktop) setMobilePane("prompt");
-    setPromptTab((prev) => (prev === "inspect" ? "prompt" : "inspect"));
-  }, [isDesktop, promptCollapsed, togglePrompt]);
-
   const alreadySolved = solvedMap.has(question.id);
+  const solvedRecord = solvedMap.get(question.id);
+  const revealedRecord = revealedMap.get(question.id);
+  const isSolvedOrPassed = alreadySolved || gradeResult?.passed === true;
+  const solutionUnlocked =
+    isSolvedOrPassed || unlockedSolution || revealedRecord !== undefined;
+  const solutionPenalty =
+    revealedRecord?.penaltyPoints ?? solutionPenaltyFor(question.points);
 
   const expandDrawer = useCallback((): void => {
     const panel = drawerRef.current;
@@ -361,17 +325,24 @@ function QuestionWorkspace({
     setAttemptCount((prev) => prev + 1);
     const result = await grade(answer);
     setGradeResult(result);
-    if (!result.passed) return;
+    if (!result.passed) {
+      useProgressStore.getState().recordAttempt(question.id);
+      return;
+    }
 
     const progress = useProgressStore.getState();
     const firstSolve = !progress.solvedQuestions.has(question.id);
+    const previousReveal = progress.revealedSolutions.get(question.id);
     const solveTimeMs =
       startedAtRef.current > 0
         ? Math.max(1, Date.now() - startedAtRef.current)
         : 0;
     progress.markSolved(question.id, solveTimeMs, hintsRevealed);
     if (firstSolve) {
-      progress.addPoints(result.pointsEarned);
+      const earned = previousReveal
+        ? Math.max(1, result.pointsEarned - previousReveal.penaltyPoints)
+        : result.pointsEarned;
+      progress.addPoints(earned);
     }
     const streak = progress.updateStreak();
 
@@ -427,6 +398,16 @@ function QuestionWorkspace({
     [],
   );
 
+  const resolvedSolutionSql = useMemo(() => {
+    if (question.type === "dml-check") {
+      return resolveQuestionSql(question.dmlStatement, question.dialects, dialect);
+    }
+    if ("solutionSql" in question && question.solutionSql) {
+      return resolveQuestionSql(question.solutionSql, question.dialects, dialect);
+    }
+    return undefined;
+  }, [question, dialect]);
+
   const promptContent =
     isDesktop && promptCollapsed ? (
       <div className="flex h-full w-full flex-col items-center bg-surface py-2">
@@ -435,14 +416,18 @@ function QuestionWorkspace({
           variant="ghost"
           size="icon-xs"
           onClick={togglePrompt}
-          title="Expand prompt panel"
-          aria-label="Expand prompt panel"
+          title="Expand description panel"
+          aria-label="Expand description panel"
           className="text-muted-dim hover:text-foreground"
         >
           <PanelLeftOpen className="size-3.5" />
         </Button>
         <span className="mt-3 select-none font-mono text-[10px] uppercase tracking-[0.2em] text-muted-dim [writing-mode:vertical-rl]">
-          {promptTab === "inspect" ? "Inspect" : "Prompt"}
+          {promptTab === "inspect"
+            ? "Inspect"
+            : promptTab === "solution"
+              ? "Solution"
+              : "Description"}
         </span>
       </div>
     ) : (
@@ -451,15 +436,15 @@ function QuestionWorkspace({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setPromptTab("prompt")}
+              onClick={() => setPromptTab("description")}
               className={cn(
                 "h-6 border px-2 font-mono text-[10.5px] uppercase tracking-wider transition-colors",
-                promptTab === "prompt"
+                promptTab === "description"
                   ? "border-primary/40 bg-accent text-accent-foreground"
                   : "border-transparent text-muted-dim hover:text-foreground",
               )}
             >
-              Prompt
+              Description
             </button>
             {isSqlQuestion ? (
               <button
@@ -476,6 +461,23 @@ function QuestionWorkspace({
                 <span>Inspect</span>
               </button>
             ) : null}
+            <button
+              type="button"
+              onClick={() => setPromptTab("solution")}
+              className={cn(
+                "flex h-6 items-center gap-1 border px-2 font-mono text-[10.5px] uppercase tracking-wider transition-colors",
+                promptTab === "solution"
+                  ? "border-primary/40 bg-accent text-accent-foreground"
+                  : "border-transparent text-muted-dim hover:text-foreground",
+              )}
+            >
+              {solutionUnlocked ? (
+                <Unlock className="size-3 text-info" />
+              ) : (
+                <Lock className="size-3 text-warning" />
+              )}
+              <span>Solution</span>
+            </button>
           </div>
           {isDesktop ? (
             <Button
@@ -483,8 +485,8 @@ function QuestionWorkspace({
               variant="ghost"
               size="icon-xs"
               onClick={togglePrompt}
-              title="Collapse prompt panel"
-              aria-label="Collapse prompt panel"
+              title="Collapse description panel"
+              aria-label="Collapse description panel"
               className="text-muted-dim hover:text-foreground"
             >
               <PanelLeftClose className="size-3.5" />
@@ -529,7 +531,7 @@ function QuestionWorkspace({
                     disabled={loadingDb}
                   >
                     {loadingDb ? (
-                      <Loader2 className="size-3 animate-spin" />
+                      <Spinner className="size-3" />
                     ) : (
                       <Database className="size-3" />
                     )}
@@ -543,6 +545,40 @@ function QuestionWorkspace({
               }
             />
           )
+        ) : promptTab === "solution" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">
+            <SolutionPanel
+              question={{
+                explanation: question.explanation,
+                solutionSql: resolvedSolutionSql,
+              }}
+              open={solutionUnlocked}
+              locked={!solutionUnlocked}
+              unlockLabel="Unlock Solution"
+              lockNotice={`Unlocking the solution before solving marks this question as unsolved with solution viewed in Progress (−${solutionPenalty} pts penalty) until you pass.`}
+              onOpen={() => {
+                useProgressStore
+                  .getState()
+                  .revealSolution(question.id, question.points);
+                setUnlockedSolution(true);
+              }}
+              statusBanner={
+                !isSolvedOrPassed ? (
+                  <div className="flex items-start gap-2 border border-error/40 bg-error/10 px-3 py-2 text-[11.5px] text-error">
+                    <Eye className="mt-0.5 size-3.5 shrink-0" />
+                    <span>
+                      Solution viewed while unsolved · −{solutionPenalty} pts counted as negative impact in Progress until solved.
+                    </span>
+                  </div>
+                ) : solvedRecord?.assisted ? (
+                  <div className="border border-border bg-surface-alt px-3 py-1.5 font-mono text-[10.5px] text-muted-dim">
+                    Solved with solution unlocked.
+                  </div>
+                ) : undefined
+              }
+              renderMarkdown={(text) => <Markdown text={text} />}
+            />
+          </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
             <div className="flex flex-col gap-4">
@@ -613,31 +649,6 @@ function QuestionWorkspace({
                 revealed={hintsRevealed}
                 onReveal={() => setHintsRevealed((value) => value + 1)}
               />
-
-              {gradeResult?.passed === true || showSolution ? (
-                <SolutionPanel
-                  question={{
-                    explanation: question.explanation,
-                    solutionSql:
-                      question.type === "dml-check"
-                        ? resolveQuestionSql(
-                            question.dmlStatement,
-                            question.dialects,
-                            dialect,
-                          )
-                        : "solutionSql" in question && question.solutionSql
-                          ? resolveQuestionSql(
-                              question.solutionSql,
-                              question.dialects,
-                              dialect,
-                            )
-                          : undefined,
-                  }}
-                  open={showSolution}
-                  onOpen={() => setShowSolution(true)}
-                  renderMarkdown={(text) => <Markdown text={text} />}
-                />
-              ) : null}
             </div>
           </div>
         )}
@@ -655,73 +666,6 @@ function QuestionWorkspace({
     <Group orientation="vertical" id="practice-workspace-vertical">
       <Panel id="answer" minSize="25%">
         <div className="flex h-full min-h-0 flex-col bg-background">
-          <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3">
-            <div className="flex items-center gap-2">
-              <span className="section-label">
-                {isSqlQuestion ? "Query editor" : "Answer"}
-              </span>
-              {isSqlQuestion ? (
-                <span className="hidden border border-border bg-surface-alt px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-primary sm:inline">
-                  {dialectLabel(dialect)} · {activeEngineName}
-                </span>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-1.5">
-              {isSqlQuestion ? (
-                <Button
-                  type="button"
-                  variant={promptTab === "inspect" && !promptCollapsed ? "secondary" : "outline"}
-                  size="sm"
-                  className="h-7 border-border text-[11px]"
-                  onClick={openInspector}
-                >
-                  <Table2 data-icon="inline-start" />
-                  Inspect
-                </Button>
-              ) : null}
-              <AddonAssistantControl
-                open={assistantOpen}
-                onToggle={() => setAssistantOpen((prev) => !prev)}
-              />
-              {isSqlQuestion ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 border-border text-[11px]"
-                  onClick={() => void run()}
-                  disabled={isGrading || dbMissing || answer.trim().length === 0}
-                >
-                  {isGrading ? (
-                    <Loader2
-                      data-icon="inline-start"
-                      className="animate-spin"
-                    />
-                  ) : (
-                    <Play data-icon="inline-start" />
-                  )}
-                  Run
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                className="h-7 text-[11px]"
-                onClick={() => void submit()}
-                disabled={isGrading || dbMissing || answer.trim().length === 0}
-              >
-                {isGrading ? (
-                  <Loader2
-                    data-icon="inline-start"
-                    className="animate-spin"
-                  />
-                ) : (
-                  <CheckCheck data-icon="inline-start" />
-                )}
-                Submit
-              </Button>
-            </div>
-          </div>
 
           {dbMissing ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/40 bg-warning/10 px-3 py-1.5 text-[11.5px]">
@@ -756,7 +700,7 @@ function QuestionWorkspace({
                 disabled={loadingDb}
               >
                 {loadingDb ? (
-                  <Loader2 className="size-3 animate-spin" />
+                  <Spinner className="size-3" />
                 ) : (
                   <Database className="size-3" />
                 )}
@@ -925,42 +869,93 @@ function QuestionWorkspace({
       ]}
       actions={
         <div className="flex items-center gap-1.5">
-          <Link
-            href="/engines"
-            className="flex h-7 items-center gap-1.5 border border-border bg-surface-alt px-2.5 text-[10.5px] text-muted transition-colors hover:border-primary/50 hover:text-foreground"
-          >
-            <span className="size-1.5 bg-primary" />
-            <span className="font-mono font-semibold uppercase text-foreground">
-              {dialectLabel(dialect)}
-            </span>
-          </Link>
           {alreadySolved ? (
-            <span className="flex h-7 items-center gap-1 border border-success/40 bg-success/10 px-2 text-[10px] font-medium uppercase tracking-wider text-success">
+            <span className="hidden h-7 items-center gap-1 border border-success/40 bg-success/10 px-2 text-[10px] font-medium uppercase tracking-wider text-success sm:flex">
               <CheckCircle2 className="size-3" /> Solved
             </span>
           ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 border-border text-[11px]"
-            onClick={() => navigate(-1)}
-            disabled={index <= 0}
-          >
-            <ArrowLeft data-icon="inline-start" />
-            Prev
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 border-border text-[11px]"
-            onClick={() => navigate(1)}
-            disabled={index >= topicQuestions.length - 1}
-          >
-            Next
-            <ArrowRight data-icon="inline-end" />
-          </Button>
+          {isSqlQuestion ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Run query"
+                  className="size-7 border-border px-0"
+                  onClick={() => void run()}
+                  disabled={
+                    isGrading || dbMissing || answer.trim().length === 0
+                  }
+                >
+                  {isGrading ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <Play className="size-3.5" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Run query</TooltipContent>
+            </Tooltip>
+          ) : null}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                aria-label="Submit answer"
+                className="size-7 px-0"
+                onClick={() => void submit()}
+                disabled={isGrading || dbMissing || answer.trim().length === 0}
+              >
+                {isGrading ? (
+                  <Spinner className="size-3.5" />
+                ) : (
+                  <CheckCheck className="size-3.5" />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Submit answer</TooltipContent>
+          </Tooltip>
+          <AddonAssistantControl
+            open={assistantOpen}
+            onToggle={() => setAssistantOpen((prev) => !prev)}
+          />
+          <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label="Previous question"
+                className="h-7 border-border px-2 text-[11px]"
+                onClick={() => navigate(-1)}
+                disabled={index <= 0}
+              >
+                <ArrowLeft data-icon="inline-start" />
+                <span className="hidden sm:inline">Prev</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Previous question</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label="Next question"
+                className="h-7 border-border px-2 text-[11px]"
+                onClick={() => navigate(1)}
+                disabled={index >= topicQuestions.length - 1}
+              >
+                <span className="hidden sm:inline">Next</span>
+                <ArrowRight data-icon="inline-end" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Next question</TooltipContent>
+          </Tooltip>
         </div>
       }
       bodyClassName="overflow-hidden"
@@ -968,32 +963,22 @@ function QuestionWorkspace({
       <div className="flex h-full min-h-0 flex-col">
         {isSqlQuestion ? <NoEngineBanner /> : null}
         {!isDesktop ? (
-          <div className="flex shrink-0 border-b border-border bg-surface-alt">
-            {(["prompt", "workspace"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setMobilePane(tab)}
-                className={cn(
-                  "flex-1 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors",
-                  mobilePane === tab
-                    ? "border-b-2 border-b-primary bg-surface font-semibold text-foreground"
-                    : "text-muted-dim hover:text-foreground",
-                )}
-              >
-                {tab === "prompt"
-                  ? "Prompt"
-                  : isSqlQuestion
-                    ? "Editor & Results"
-                    : "Answer & Tests"}
-              </button>
-            ))}
-          </div>
+          <MobilePaneTabs
+            value={mobilePane}
+            onValueChange={setMobilePane}
+            items={[
+              { value: "description", label: "Description" },
+              {
+                value: "workspace",
+                label: isSqlQuestion ? "Editor & Results" : "Answer & Tests",
+              },
+            ]}
+          />
         ) : null}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {!isDesktop ? (
             <div className="min-h-0 min-w-0 flex-1">
-              {mobilePane === "prompt" ? promptContent : workspaceContent}
+              {mobilePane === "description" ? promptContent : workspaceContent}
             </div>
           ) : (
             <Group
@@ -1026,8 +1011,82 @@ function QuestionWorkspace({
               onClose: () => setAssistantOpen(false),
               dialect,
               engineName: activeEngineName,
-              databaseName: activeDatasetId ?? question.datasetId,
-              getSchemaSummary: () => schema,
+              databaseName: resolvedDataset?.name ?? question.datasetId,
+              getSchemaSummary: () => displayTables,
+              sampleTableRows: async (tableName, limit) => {
+                const target = displayTables.find(
+                  (t) => t.name.toLowerCase() === tableName.toLowerCase(),
+                );
+                if (!target) {
+                  return { columns: [], rows: [] };
+                }
+                const bridge = window.logixzen?.database;
+                if (!bridge || !engineInstalled) {
+                  const rows = target.sampleRows.slice(
+                    0,
+                    Math.max(1, Math.floor(limit)),
+                  );
+                  return {
+                    columns: target.columns.map((c) => c.name),
+                    rows,
+                  };
+                }
+                const n = Math.max(1, Math.floor(limit));
+                const ident = quoteIdent(target.name, dialect);
+                const query =
+                  dialect === "tsql"
+                    ? `SELECT TOP ${n} * FROM ${ident};`
+                    : `SELECT * FROM ${ident} LIMIT ${n};`;
+                const results = isTargetDbLoaded
+                  ? await bridge.execute(query)
+                  : adaptedSetupSql
+                    ? await bridge.isolatedRun(adaptedSetupSql, query)
+                    : [];
+                const ok = results.find((r) => !r.error && r.isSelect);
+                if (!ok) {
+                  const err = results.find((r) => r.error)?.error;
+                  if (err) throw new Error(err);
+                  return { columns: [], rows: [] };
+                }
+                return { columns: ok.columns, rows: ok.rows };
+              },
+              runReadQuery: async (rawSql) => {
+                const bridge = window.logixzen?.database;
+                if (!bridge || !engineInstalled) {
+                  throw new Error("No active SQL engine connected.");
+                }
+                assertReadOnlySql(rawSql, dialect);
+                const results = isTargetDbLoaded
+                  ? await bridge.execute(rawSql)
+                  : adaptedSetupSql
+                    ? await bridge.isolatedRun(adaptedSetupSql, rawSql)
+                    : (() => {
+                        throw new Error(
+                          `Dataset "${question.datasetId}" is not loaded or installed.`,
+                        );
+                      })();
+                const failed = results.find((r) => r.error !== undefined);
+                if (failed?.error) {
+                  throw new Error(failed.error);
+                }
+                const target =
+                  results
+                    .filter((r) => r.isSelect || r.columns.length > 0)
+                    .at(-1) ?? results.at(-1);
+                const rows = target?.rows ?? [];
+                const columns =
+                  target?.columns && target.columns.length > 0
+                    ? target.columns
+                    : rows[0]
+                      ? Object.keys(rows[0])
+                      : [];
+                return {
+                  columns,
+                  rows,
+                  rowCount: rows.length,
+                  executionTimeMs: target?.executionTimeMs ?? 0,
+                };
+              },
               applySql: (nextSql, mode = "replace") => {
                 setAnswer((prev) =>
                   mode === "insert" && prev.trim()

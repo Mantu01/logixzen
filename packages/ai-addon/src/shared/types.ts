@@ -93,6 +93,7 @@ export interface AgentToolCall {
   id: string;
   name: string;
   argumentsJson: string;
+  thoughtSignature?: string;
 }
 
 export interface AgentMessage {
@@ -132,6 +133,7 @@ export type ChatTurnResponse =
       text: string;
       thinking?: string;
       thinkingSignature?: string;
+      truncated?: boolean;
     }
   | {
       type: "tool_calls";
@@ -139,6 +141,7 @@ export type ChatTurnResponse =
       calls: AgentToolCall[];
       thinking?: string;
       thinkingSignature?: string;
+      truncated?: boolean;
     }
   | {
       type: "aborted";

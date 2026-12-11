@@ -61,7 +61,13 @@ export interface AssistantPageContext {
   applySql?: (sql: string, mode?: "replace" | "insert" | "new-tab") => void;
   runSqlInWorkspace?: (sql: string) => void;
   getSchemaSummary: () => TableSnapshot[];
-  getProgressSummary?: () => { solved: number; points: number; streak: number };
+  getProgressSummary?: () => {
+    solved: number;
+    points: number;
+    streak: number;
+    revealedUnsolved?: number;
+    netPoints?: number;
+  };
   sampleTableRows?: (
     table: string,
     limit: number,
@@ -114,9 +120,23 @@ export interface AgentTurnSessionResult {
   text: string;
   thinking: string;
   thinkingSignature?: string;
+  truncated?: boolean;
   toolSteps: AgentToolStep[];
   processSteps: AiProcessStep[];
   messages: AgentMessage[];
+}
+
+const MAX_AGENT_ROUNDS = 20;
+const MAX_TOOL_ROWS = 50;
+const MAX_TOOL_OUTPUT_CHARS = 16000;
+
+function serializeToolOutput(payload: unknown): string {
+  const json = JSON.stringify(payload);
+  if (json.length <= MAX_TOOL_OUTPUT_CHARS) return json;
+  return JSON.stringify({
+    truncated: true,
+    preview: json.slice(0, MAX_TOOL_OUTPUT_CHARS),
+  });
 }
 
 const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
@@ -250,12 +270,26 @@ export async function executeClientTool(
   context: AssistantPageContext,
 ): Promise<{ summaryLabel: string; output: string; ok: boolean }> {
   let args: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = JSON.parse(rawArgsJson || "{}");
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-      args = parsed as Record<string, unknown>;
+  if (rawArgsJson.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(rawArgsJson);
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        args = parsed as Record<string, unknown>;
+      } else {
+        return {
+          ok: false,
+          summaryLabel: `${name}(invalid args)`,
+          output: JSON.stringify({ error: "Tool arguments must be a JSON object." }),
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        summaryLabel: `${name}(bad json)`,
+        output: JSON.stringify({ error: "Malformed JSON arguments in tool call." }),
+      };
     }
-  } catch {}
+  }
 
   switch (name) {
     case "get_active_context": {
@@ -387,14 +421,17 @@ export async function executeClientTool(
         };
       }
       try {
-        const res = await context.sampleTableRows(tableMatch.name, limit);
+        const res = await context.sampleTableRows(
+          tableMatch.name,
+          Math.min(limit, MAX_TOOL_ROWS),
+        );
         return {
           ok: true,
           summaryLabel: `sample_rows(${tableMatch.name}:${res.rows.length})`,
-          output: JSON.stringify({
+          output: serializeToolOutput({
             table: tableMatch.name,
             columns: res.columns,
-            rows: res.rows,
+            rows: res.rows.slice(0, MAX_TOOL_ROWS),
           }),
         };
       } catch (error) {
@@ -428,10 +465,17 @@ export async function executeClientTool(
       }
       try {
         const res = await context.runReadQuery(sql);
+        const clipped = res.rows.length > MAX_TOOL_ROWS;
         return {
           ok: true,
           summaryLabel: `run_read_query(${res.rowCount} rows · ${res.executionTimeMs}ms)`,
-          output: JSON.stringify(res),
+          output: serializeToolOutput({
+            columns: res.columns,
+            rows: clipped ? res.rows.slice(0, MAX_TOOL_ROWS) : res.rows,
+            rowCount: res.rowCount,
+            executionTimeMs: res.executionTimeMs,
+            ...(clipped ? { truncated: true, shownRows: MAX_TOOL_ROWS } : {}),
+          }),
         };
       } catch (error) {
         return {
@@ -476,7 +520,7 @@ export async function executeClientTool(
         return {
           ok: true,
           summaryLabel: `explain_query(${res.rowCount} steps)`,
-          output: JSON.stringify(res),
+          output: serializeToolOutput(res),
         };
       } catch (error) {
         return {
@@ -529,7 +573,7 @@ export async function executeClientTool(
       return {
         ok: true,
         summaryLabel: `search_notes(${matches.length})`,
-        output: JSON.stringify(matches),
+        output: serializeToolOutput(matches),
       };
     }
 
@@ -644,6 +688,7 @@ export async function runAgentSession(params: {
   streamId?: string;
   deepThinking?: boolean;
   callMainTurn: (request: ChatTurnRequest) => Promise<ChatTurnResponse>;
+  onRoundStart?: (round: number) => void;
   onToolBadge?: (label: string) => void;
   onToolStep?: (step: AgentToolStep) => void;
   onProcessStep?: (steps: AiProcessStep[]) => void;
@@ -657,6 +702,7 @@ export async function runAgentSession(params: {
     streamId,
     deepThinking = false,
     callMainTurn,
+    onRoundStart,
     onToolBadge,
     onToolStep,
     onProcessStep,
@@ -675,7 +721,6 @@ export async function runAgentSession(params: {
   let latestThinkingSignature: string | undefined;
   let accumulatedText = "";
   let useTools = true;
-  let deepVerifyRequested = false;
   let turnRound = 0;
 
   const pushProcessStep = (step: AiProcessStep): void => {
@@ -707,7 +752,22 @@ export async function runAgentSession(params: {
   };
 
   while (true) {
+    if (turnRound >= MAX_AGENT_ROUNDS) {
+      return {
+        status: "aborted",
+        text:
+          accumulatedText ||
+          "Stopped after reaching the maximum tool execution steps.",
+        thinking: accumulatedThinking,
+        thinkingSignature: latestThinkingSignature,
+        truncated: true,
+        toolSteps,
+        processSteps,
+        messages: sanitizeHistoryMessages(working),
+      };
+    }
     turnRound += 1;
+    onRoundStart?.(turnRound);
     if (isCancelled()) {
       return {
         status: "aborted",
@@ -820,6 +880,7 @@ export async function runAgentSession(params: {
           text: accumulatedText,
           thinking: accumulatedThinking,
           thinkingSignature: latestThinkingSignature,
+          ...(fallbackResponse.truncated ? { truncated: true } : {}),
           toolSteps,
           processSteps,
           messages: sanitizeHistoryMessages(working),
@@ -830,37 +891,6 @@ export async function runAgentSession(params: {
 
     if (response.type === "final") {
       mergeThought(response.thinking, response.thinkingSignature);
-      const shouldVerifyDeep =
-        deepThinking &&
-        useTools &&
-        !deepVerifyRequested &&
-        toolSteps.length === 0 &&
-        context.getSchemaSummary().length > 0;
-      if (shouldVerifyDeep) {
-        deepVerifyRequested = true;
-        pushProcessStep({
-          id: `verify-${turnRound}`,
-          kind: "observation",
-          title: "Verification pass",
-          status: "done",
-          detail:
-            "Draft response produced without schema/data verification; requesting tool-grounded verification pass.",
-        });
-        working.push({
-          role: "assistant",
-          content: response.text,
-          ...(response.thinking ? { thinking: response.thinking } : {}),
-          ...(response.thinkingSignature
-            ? { thinkingSignature: response.thinkingSignature }
-            : {}),
-        });
-        working.push({
-          role: "user",
-          content:
-            "Verify your answer against the live schema, sample data, or read-only execution using tools before providing your final response.",
-        });
-        continue;
-      }
 
       if (deepThinking && toolSteps.length > 0) {
         pushProcessStep({
@@ -888,6 +918,7 @@ export async function runAgentSession(params: {
         text: accumulatedText,
         thinking: accumulatedThinking,
         thinkingSignature: latestThinkingSignature,
+        ...(response.truncated ? { truncated: true } : {}),
         toolSteps,
         processSteps,
         messages: sanitizeHistoryMessages(working),

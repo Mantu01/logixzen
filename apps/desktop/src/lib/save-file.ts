@@ -1,9 +1,6 @@
 import { exportToCsv, exportToJson } from "@logixzen/shared/utils";
 import type { SqlResult } from "@/shared/desktop-api";
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+import { errorMessage } from "@/shared/format";
 
 function fallbackDownload(defaultPath: string, content: string): boolean {
   if (typeof document === "undefined") return false;
@@ -44,7 +41,7 @@ export async function saveTextFile(
   return savedPath !== null;
 }
 
-export async function copyTextSafely(
+async function copyTextSafely(
   text: string,
   onError?: (message: string) => void,
 ): Promise<boolean> {
@@ -55,7 +52,7 @@ export async function copyTextSafely(
     await navigator.clipboard.writeText(text);
     return true;
   } catch (error) {
-    onError?.(errorText(error));
+    onError?.(errorMessage(error));
     return false;
   }
 }
@@ -68,7 +65,7 @@ export function exportResultHandlers(
 ) {
   const runSave = (fileName: string, content: string, filters: Array<{ name: string; extensions: string[] }>) => {
     void saveTextFile(fileName, content, filters).catch((error) => {
-      onError?.(`Failed to save ${fileName}: ${errorText(error)}`);
+      onError?.(`Failed to save ${fileName}: ${errorMessage(error)}`);
     });
   };
 

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type ReactElement } from "react";
-import { Check, Download, Loader2, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
+import { Check, Download, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import { DEFAULT_SYSTEM_PROMPT, createAiId, isLocalBaseUrl } from "@/lib/addons/ai-models";
 import {
   Accordion,
@@ -81,7 +82,7 @@ export function AiAssistantSettings(): ReactElement {
           </div>
           <Button type="button" size="sm" disabled={installing} onClick={() => void installOrEnable()}>
             {installing ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" />
             ) : (
               <Download data-icon="inline-start" />
             )}
@@ -264,7 +265,7 @@ export function AiAssistantSettings(): ReactElement {
                                     onClick={() => void testModel(provider, entry)}
                                   >
                                     {testingId === entry.id ? (
-                                      <Loader2 data-icon="inline-start" className="animate-spin" />
+                                      <Spinner data-icon="inline-start" />
                                     ) : null}
                                     {testingId === entry.id ? "Testing" : "Test"}
                                   </Button>
@@ -383,7 +384,7 @@ export function AiAssistantSettings(): ReactElement {
               onClick={() => void saveSystemPrompt(promptText)}
             >
               {busy ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <Spinner data-icon="inline-start" />
               ) : (
                 <Check data-icon="inline-start" />
               )}

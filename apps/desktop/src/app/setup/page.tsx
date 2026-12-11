@@ -10,12 +10,11 @@ import {
   Check,
   CheckCircle2,
   Database,
-  Loader2,
   ShieldAlert,
 } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { EnvironmentSummary } from "@/components/app-shell/environment-summary";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingState, Spinner } from "@logixzen/ui/components/ui/spinner";
 import { JobProgressBar, JobStageList } from "@/components/jobs/job-stages";
 import {
   EngineDetails,
@@ -42,7 +41,7 @@ import { cn } from "@logixzen/ui/lib/utils";
 
 export default function SetupPage(): React.ReactElement {
   return (
-    <Suspense fallback={<LoadingSpinner />}>
+    <Suspense fallback={<LoadingState />}>
       <SetupContent />
     </Suspense>
   );
@@ -173,7 +172,7 @@ function SetupContent(): React.ReactElement {
                 </header>
                 {loading ? (
                   <div className="flex items-center gap-2 px-3 py-6 text-[11.5px] text-muted-dim">
-                    <Loader2 className="size-3.5 animate-spin" />
+                    <Spinner className="size-3.5" />
                     Detecting compatible engines
                   </div>
                 ) : available.length === 0 ? (
@@ -281,7 +280,7 @@ function SetupContent(): React.ReactElement {
 
         {step === "review" && selected === null && loading ? (
           <div className="mt-3 flex items-center gap-2 border border-border bg-surface px-4 py-8 text-[12px] text-muted-dim">
-            <Loader2 className="size-4 animate-spin text-primary" />
+            <Spinner className="text-primary" />
             Loading engine details...
           </div>
         ) : null}
@@ -545,7 +544,7 @@ function SetupContent(): React.ReactElement {
                 <span className="font-semibold">{installedName} is ready</span>
               </div>
               <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-muted-dim">
-                <Loader2 className="size-3 animate-spin" />
+                <Spinner className="size-3" />
                 Redirecting to Engines...
               </span>
             </div>

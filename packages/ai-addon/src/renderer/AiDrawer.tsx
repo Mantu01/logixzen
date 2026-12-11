@@ -379,7 +379,7 @@ export function AiDrawer({
 }: {
   context: AssistantPageContext;
 }): React.ReactElement {
-  const { Button, Textarea, Markdown } = getAddonHost().ui;
+  const { Button, Textarea, Markdown, BrandMark } = getAddonHost().ui;
 
   const [config, setConfig] = useState<AiConfigView | null>(null);
   const [threads, setThreads] = useState<StoredThread[]>(() => [emptyThread()]);
@@ -407,6 +407,8 @@ export function AiDrawer({
 
   const cancelledRef = useRef(false);
   const activeStreamIdRef = useRef<string | null>(null);
+  const streamRoundRef = useRef(1);
+  const roundThinkingRef = useRef<Map<number, string>>(new Map());
   const liveThinkingRef = useRef("");
   const liveTextRef = useRef("");
   const threadEndRef = useRef<HTMLDivElement | null>(null);
@@ -488,9 +490,25 @@ export function AiDrawer({
   }, [modelMenuOpen]);
 
   useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+        setOpenMenuThreadId(null);
+        setRenamingThreadId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
     return onAiEvent<ChatStreamEvent>("chat.stream", (event) => {
       if (!event || event.streamId !== activeStreamIdRef.current) return;
       if (event.type === "thinking_delta") {
+        const round = streamRoundRef.current;
+        const prevRound = roundThinkingRef.current.get(round) ?? "";
+        roundThinkingRef.current.set(round, prevRound + event.delta);
         liveThinkingRef.current += event.delta;
         setLiveThinking(liveThinkingRef.current);
       } else if (event.type === "text_delta") {
@@ -574,6 +592,8 @@ export function AiDrawer({
     cancelledRef.current = false;
     const streamId = createId("stream");
     activeStreamIdRef.current = streamId;
+    streamRoundRef.current = 1;
+    roundThinkingRef.current.clear();
     liveThinkingRef.current = "";
     liveTextRef.current = "";
 
@@ -610,6 +630,17 @@ export function AiDrawer({
         deepThinking,
         callMainTurn: (request: ChatTurnRequest) =>
           invokeAi<ChatTurnResponse>("chat.turn", request),
+        onRoundStart: (round) => {
+          streamRoundRef.current = round;
+          if (
+            round > 1 &&
+            liveTextRef.current.length > 0 &&
+            !liveTextRef.current.endsWith("\n\n")
+          ) {
+            liveTextRef.current += "\n\n";
+            setLiveText(liveTextRef.current);
+          }
+        },
         onToolStep: (step) => {
           const existingIdx = collectedTools.findIndex((s) => s.id === step.id);
           if (existingIdx >= 0) collectedTools[existingIdx] = step;
@@ -626,7 +657,8 @@ export function AiDrawer({
       const responseThinking = outcome.thinking || liveThinkingRef.current;
       const finalSteps =
         outcome.processSteps.length > 0 ? outcome.processSteps : latestSteps;
-      const wasAborted = outcome.status === "aborted";
+      const wasAborted =
+        outcome.status === "aborted" || outcome.truncated === true;
 
       const assistantItem: ThreadItem = {
         id: createId("a"),
@@ -735,19 +767,22 @@ export function AiDrawer({
       : -1;
 
   const liveStreamingSteps = useMemo<AiProcessStep[]>(() => {
-    if (!liveThinking) return liveSteps;
-    const hasStreamingThought = liveSteps.some(
-      (s) => s.kind === "thinking" && s.detail === liveThinking,
-    );
-    if (hasStreamingThought) return liveSteps;
+    const round = streamRoundRef.current;
+    const roundThought = roundThinkingRef.current.get(round) ?? liveThinking;
+    if (!roundThought) return liveSteps;
+    const targetId = `thought-${round}`;
+    if (liveSteps.some((s) => s.id === targetId && s.status === "done")) {
+      return liveSteps;
+    }
+    const next = liveSteps.filter((s) => s.id !== targetId);
     return [
-      ...liveSteps,
+      ...next,
       {
-        id: "live-thought",
+        id: targetId,
         kind: "thinking",
-        title: "Reasoning",
+        title: round <= 1 ? "Reasoning" : `Reasoning (step ${round})`,
         status: "running",
-        detail: liveThinking,
+        detail: roundThought,
       },
     ];
   }, [liveSteps, liveThinking]);
@@ -793,20 +828,20 @@ export function AiDrawer({
         </div>
       </header>
 
-      {sidebarOpen ? (
-        <div
-          className="ai-sidebar-backdrop"
-          onClick={() => {
-            setSidebarOpen(false);
-            setOpenMenuThreadId(null);
-            setRenamingThreadId(null);
-          }}
+      <div
+        className={`ai-sidebar-backdrop ${sidebarOpen ? "is-open" : ""}`}
+        aria-hidden={!sidebarOpen}
+        onClick={() => {
+          setSidebarOpen(false);
+          setOpenMenuThreadId(null);
+          setRenamingThreadId(null);
+        }}
+      >
+        <aside
+          className="ai-sidebar"
+          onClick={(event) => event.stopPropagation()}
+          aria-label="Assistant navigation"
         >
-          <aside
-            className="ai-sidebar"
-            onClick={(event) => event.stopPropagation()}
-            aria-label="Assistant navigation"
-          >
             <div className="ai-sidebar-head">
               <span>History</span>
               <button
@@ -926,8 +961,7 @@ export function AiDrawer({
               })}
             </div>
           </aside>
-        </div>
-      ) : null}
+      </div>
 
       {config !== null && !ready ? (
         <div className="ai-notice">
@@ -953,20 +987,6 @@ export function AiDrawer({
         </div>
       ) : null}
 
-      <div className="ai-prompts">
-        {prompts.map((prompt) => (
-          <button
-            key={prompt.label}
-            type="button"
-            className="ai-prompt"
-            disabled={running || !ready}
-            onClick={() => void runTurn(prompt.prompt)}
-          >
-            {prompt.label}
-          </button>
-        ))}
-      </div>
-
       <div className="ai-scroll">
         {config === null || !threadsLoaded ? (
           <div className="ai-pending">
@@ -975,12 +995,46 @@ export function AiDrawer({
           </div>
         ) : activeThread.items.length === 0 && !running ? (
           <div className="ai-empty">
-            <p className="ai-empty-title">SQL Assistant</p>
+            <div className="ai-empty-mark" aria-hidden="true">
+              {BrandMark ? (
+                <BrandMark size={28} />
+              ) : (
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+                  <rect
+                    x="2"
+                    y="2"
+                    width="24"
+                    height="24"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
+                  <path
+                    d="M8 9h12M8 14h8M8 19h10"
+                    stroke="var(--primary)"
+                    strokeWidth="1.8"
+                    strokeLinecap="square"
+                  />
+                </svg>
+              )}
+            </div>
             <p className="ai-empty-text">
-              {context.databaseName !== null
-                ? `Active DB: ${context.databaseName}. Inspects schema, query plans, sample rows, errors, and notes.`
-                : "Ask about SQL, errors, schema design, or study notes."}
+              Ask about schemas, SQL queries, execution plans, or explanations.
             </p>
+            {prompts.length > 0 ? (
+              <div className="ai-empty-prompts">
+                {prompts.map((prompt) => (
+                  <button
+                    key={prompt.label}
+                    type="button"
+                    className="ai-prompt"
+                    disabled={running || !ready}
+                    onClick={() => void runTurn(prompt.prompt)}
+                  >
+                    {prompt.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : (
           <div className="ai-thread">
@@ -1063,123 +1117,126 @@ export function AiDrawer({
           void runTurn(input);
         }}
       >
-        <Textarea
-          value={input}
-          rows={2}
-          placeholder={
-            config === null
-              ? "Loading models…"
-              : ready
-                ? lastPausedIndex >= 0
-                  ? "Type a follow-up or click Continue…"
-                  : "Ask about SQL, schemas, plans, or errors…"
-                : "Configure an AI provider first"
-          }
-          disabled={!ready}
-          onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) =>
-            setInput(event.target.value)
-          }
-          onKeyDown={(event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              if (!running) void runTurn(input);
-            } else if (event.key === "Escape" && running) {
-              event.preventDefault();
-              stopGeneration();
+        <div className="ai-composer-box">
+          <Textarea
+            className="ai-composer-input"
+            value={input}
+            rows={2}
+            placeholder={
+              config === null
+                ? "Loading models…"
+                : ready
+                  ? lastPausedIndex >= 0
+                    ? "Type a follow-up or click Continue…"
+                    : "Ask about SQL, schemas, plans, or errors…"
+                  : "Configure an AI provider first"
             }
-          }}
-        />
-        <div className="ai-composer-bar">
-          <div className="ai-composer-left">
-            {modelOptions.length > 0 && context.onSelectModel ? (
-              <div className="ai-model-dropdown" ref={modelDropdownRef}>
-                <button
+            disabled={!ready}
+            onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) =>
+              setInput(event.target.value)
+            }
+            onKeyDown={(event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                if (!running) void runTurn(input);
+              } else if (event.key === "Escape" && running) {
+                event.preventDefault();
+                stopGeneration();
+              }
+            }}
+          />
+          <div className="ai-composer-bar">
+            <div className="ai-composer-left">
+              {modelOptions.length > 0 && context.onSelectModel ? (
+                <div className="ai-model-dropdown" ref={modelDropdownRef}>
+                  <button
+                    type="button"
+                    aria-label="Active model"
+                    aria-expanded={modelMenuOpen}
+                    className="ai-model-trigger"
+                    disabled={running}
+                    onClick={() => setModelMenuOpen((prev) => !prev)}
+                  >
+                    <span className="ai-model-trigger-name">
+                      {activeModel?.name ?? "Select model"}
+                    </span>
+                    <ChevronIcon down={modelMenuOpen} />
+                  </button>
+                  {modelMenuOpen ? (
+                    <div className="ai-model-menu" role="listbox">
+                      {modelOptions.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          role="option"
+                          aria-selected={m.id === activeModel?.id}
+                          className={`ai-model-option ${
+                            m.id === activeModel?.id ? "is-selected" : ""
+                          }`}
+                          onClick={() => {
+                            context.onSelectModel?.(m.id);
+                            setModelMenuOpen(false);
+                          }}
+                        >
+                          <span className="ai-model-option-name">{m.name}</span>
+                          {m.providerName ? (
+                            <span className="ai-model-option-provider">
+                              {m.providerName}
+                            </span>
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <span className="ai-model-label">
+                  {activeModel === null ? "No model" : activeModel.name}
+                </span>
+              )}
+
+              <button
+                type="button"
+                aria-pressed={deepThinking}
+                disabled={running}
+                onClick={toggleDeepThinking}
+                className={`ai-deep-btn ${deepThinking ? "is-active" : ""}`}
+                title="Enable deep verification and multi-step reasoning"
+              >
+                Deep thinking
+              </button>
+            </div>
+
+            <div className="ai-composer-buttons">
+              {lastPausedIndex >= 0 && input.trim().length === 0 ? (
+                <Button
                   type="button"
-                  aria-label="Active model"
-                  aria-expanded={modelMenuOpen}
-                  className="ai-model-trigger"
-                  disabled={running}
-                  onClick={() => setModelMenuOpen((prev) => !prev)}
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void runTurn("Continue")}
                 >
-                  <span className="ai-model-trigger-name">
-                    {activeModel?.name ?? "Select model"}
-                  </span>
-                  <ChevronIcon down={modelMenuOpen} />
-                </button>
-                {modelMenuOpen ? (
-                  <div className="ai-model-menu" role="listbox">
-                    {modelOptions.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        role="option"
-                        aria-selected={m.id === activeModel?.id}
-                        className={`ai-model-option ${
-                          m.id === activeModel?.id ? "is-selected" : ""
-                        }`}
-                        onClick={() => {
-                          context.onSelectModel?.(m.id);
-                          setModelMenuOpen(false);
-                        }}
-                      >
-                        <span className="ai-model-option-name">{m.name}</span>
-                        {m.providerName ? (
-                          <span className="ai-model-option-provider">
-                            {m.providerName}
-                          </span>
-                        ) : null}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : (
-              <span className="ai-model-label">
-                {activeModel === null ? "No model" : activeModel.name}
-              </span>
-            )}
-
-            <button
-              type="button"
-              aria-pressed={deepThinking}
-              disabled={running}
-              onClick={toggleDeepThinking}
-              className={`ai-deep-btn ${deepThinking ? "is-active" : ""}`}
-              title="Enable deep verification and multi-step reasoning"
-            >
-              Deep Think: {deepThinking ? "On" : "Off"}
-            </button>
-          </div>
-
-          <div className="ai-composer-buttons">
-            {lastPausedIndex >= 0 && input.trim().length === 0 ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => void runTurn("Continue")}
-              >
-                Continue
-              </Button>
-            ) : null}
-            {running ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={stopGeneration}
-              >
-                Stop
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                size="xs"
-                disabled={!ready || input.trim().length === 0}
-              >
-                Send
-              </Button>
-            )}
+                  Continue
+                </Button>
+              ) : null}
+              {running ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={stopGeneration}
+                >
+                  Stop
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  size="xs"
+                  disabled={!ready || input.trim().length === 0}
+                >
+                  Send
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </form>

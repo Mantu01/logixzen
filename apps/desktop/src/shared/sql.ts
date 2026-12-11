@@ -35,7 +35,7 @@ const QUOTE_PAIRS: Record<string, string> = {
   "'": "'",
 };
 
-function unquoteIdentifier(name: string): string {
+export function unquoteIdentifier(name: string): string {
   const value = name.trim();
   if (value.length >= 2) {
     const first = value.charAt(0);
@@ -474,4 +474,29 @@ export function extractStatementPreviews(
   return statements
     .map((stmt) => stmt.replace(/\s+/g, " ").trim())
     .filter((stmt) => stmt.length > 0 && stripLeadingComments(stmt).trim().length > 0);
+}
+
+export function assertReadOnlySql(rawSql: string, dialect: EngineDialect): void {
+  const split = splitScript(rawSql, dialect);
+  if (split.error) {
+    throw new Error(split.error);
+  }
+  if (split.statements.length === 0) {
+    throw new Error("SQL query is empty.");
+  }
+  for (const stmt of split.statements) {
+    const head = stripLeadingComments(stmt).trim().toUpperCase();
+    const cleaned = stripSqlStringsAndComments(stmt, dialect);
+    const allowedStart =
+      /^(SELECT|WITH|VALUES|SHOW|PRAGMA|EXPLAIN|DESCRIBE|DESC)\b/.test(head);
+    const hasMutation =
+      /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|MERGE|GRANT|REVOKE|ATTACH|DETACH|VACUUM|COPY|INTO\s+OUTFILE)\b/i.test(
+        cleaned,
+      );
+    if (!allowedStart || hasMutation) {
+      throw new Error(
+        "Only read-only SELECT, WITH, PRAGMA, SHOW, and EXPLAIN queries are allowed from assistant tools.",
+      );
+    }
+  }
 }

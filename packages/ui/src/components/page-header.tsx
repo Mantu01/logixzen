@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { Button } from "./ui/button";
+import { SidebarTrigger, useOptionalSidebar } from "./ui/sidebar";
 import {
   Tooltip,
   TooltipContent,
@@ -47,6 +48,7 @@ export function PageShell({
   toolbar,
 }: PageShellProps): React.ReactElement {
   const router = useRouter();
+  const sidebar = useOptionalSidebar();
   const resolvedBackLabel =
     backLabel ??
     breadcrumbs?.find((crumb) => crumb.href === backHref)?.label ??
@@ -68,6 +70,7 @@ export function PageShell({
     <div className={cn("flex h-full min-h-0 w-full flex-col", className)}>
       <header className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-3 py-1.5 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
+          {sidebar ? <SidebarTrigger className="-ml-1 shrink-0 md:hidden" /> : null}
           {showBack || backHref ? (
             <Tooltip>
               <TooltipTrigger asChild>

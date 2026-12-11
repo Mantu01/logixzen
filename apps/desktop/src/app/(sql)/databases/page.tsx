@@ -24,9 +24,10 @@ import {
   TableWorkspaceToolbar,
   type StudioView,
 } from "@/components/databases/table-workspace-toolbar";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { MobilePaneTabs } from "@logixzen/ui/components/mobile-pane-tabs";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
 import { useTableBrowser } from "@/features/databases/useTableBrowser";
-import { useIsDesktop } from "@/hooks/use-media-query";
+import { useIsDesktop } from "@logixzen/ui/hooks/use-mobile";
 import { usePanelCollapse } from "@/hooks/use-panel-collapse";
 import { filterDatasetsForEngine } from "@/lib/dataset-from-sql";
 import { quoteIdent } from "@/lib/studio-sql";
@@ -55,7 +56,11 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@logixzen/ui/components/ui/empty";
-import { Input } from "@logixzen/ui/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@logixzen/ui/components/ui/input-group";
 import {
   Select,
   SelectContent,
@@ -64,7 +69,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@logixzen/ui/components/ui/select";
-import { cn } from "@logixzen/ui/lib/utils";
 import {
   Group,
   Panel as ResizablePanel,
@@ -171,7 +175,7 @@ export default function DatabasesPage(): React.ReactElement {
 
   const mainContent =
     !hydrated || connectionStatus === "connecting" || isLoading ? (
-      <LoadingSpinner label="Loading databases" />
+      <LoadingState label="Loading databases" />
     ) : !engineInstalled ? (
       <EmptyStatePanel
         icon={<Server />}
@@ -258,16 +262,18 @@ export default function DatabasesPage(): React.ReactElement {
                   </SelectGroup>
                 </SelectContent>
               </Select>
-              <div className="relative min-w-48 flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-muted-dim" />
-                <Input
+              <InputGroup className="h-7 min-w-48 flex-1 bg-surface-alt">
+                <InputGroupAddon>
+                  <Search />
+                </InputGroupAddon>
+                <InputGroupInput
                   value={browser.searchInput}
                   onChange={(event) => browser.setSearchInput(event.target.value)}
                   placeholder={`Filter rows in ${resolvedTable.name}...`}
                   aria-label={`Filter rows in ${resolvedTable.name}`}
-                  className="h-7 bg-surface-alt pl-7 font-mono text-[11.5px]"
+                  className="h-7 font-mono text-[11.5px]"
                 />
-              </div>
+              </InputGroup>
               <Button type="submit" size="xs" variant="outline">
                 Filter
               </Button>
@@ -439,32 +445,20 @@ export default function DatabasesPage(): React.ReactElement {
     >
       <div className="flex h-full min-h-0 flex-col">
         {!isDesktop ? (
-          <div className="flex shrink-0 border-b border-border bg-surface">
-          <button
-            type="button"
-            onClick={() => setMobilePane("browser")}
-            className={cn(
-              "h-8 flex-1 text-[11.5px] font-medium transition-colors",
-              mobilePane === "browser"
-                ? "border-b-2 border-primary text-foreground"
-                : "text-muted-dim hover:text-foreground",
-            )}
-          >
-            {resolvedTable ? resolvedTable.name : "Browse"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobilePane("sidebar")}
-            className={cn(
-              "h-8 flex-1 border-l border-border text-[11.5px] font-medium transition-colors",
-              mobilePane === "sidebar"
-                ? "border-b-2 border-primary text-foreground"
-                : "text-muted-dim hover:text-foreground",
-            )}
-          >
-            Databases ({activeTables.length})
-          </button>
-        </div>
+          <MobilePaneTabs
+            value={mobilePane}
+            onValueChange={setMobilePane}
+            items={[
+              {
+                value: "browser",
+                label: resolvedTable ? resolvedTable.name : "Browse",
+              },
+              {
+                value: "sidebar",
+                label: `Databases (${activeTables.length})`,
+              },
+            ]}
+          />
         ) : null}
 
         <div className="min-h-0 min-w-0 flex-1">

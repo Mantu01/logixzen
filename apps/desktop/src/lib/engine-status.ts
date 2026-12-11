@@ -17,7 +17,7 @@ const METHOD_LABELS: Record<InstallMethod, string> = {
   "native-macos": "macOS service",
 };
 
-export type EngineStatusTone = "neutral" | "success" | "warning" | "info";
+type EngineStatusTone = "neutral" | "success" | "warning" | "info";
 
 export function statusLabel(status: LifecycleStatus): string {
   return STATUS_LABELS[status];

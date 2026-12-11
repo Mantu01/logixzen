@@ -7,6 +7,7 @@ interface HostUiPrimitives {
   Button: ReactType.ComponentType<Record<string, unknown>>;
   Textarea: ReactType.ComponentType<Record<string, unknown>>;
   Markdown: ReactType.ComponentType<{ text: string; className?: string }>;
+  BrandMark?: ReactType.ComponentType<{ className?: string; size?: number }>;
 }
 
 export interface AddonHostGlobal {

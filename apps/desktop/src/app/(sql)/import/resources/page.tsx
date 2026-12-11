@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Download, Loader2 } from "lucide-react";
+import { Check, Download } from "lucide-react";
 import { PageShell } from "@logixzen/ui/components/page-header";
 import { Button } from "@logixzen/ui/components/ui/button";
+import { Spinner } from "@logixzen/ui/components/ui/spinner";
 import { InstallReport } from "@/components/packs/install-report";
 import { usePackStore } from "@/stores/usePackStore";
 import { useSqlStore } from "@/sql/useSqlStore";
@@ -178,9 +179,9 @@ function ResourceCard({
           onClick={() => void run()}
         >
           {busy ? (
-            <Loader2 className="size-3.5 animate-spin" />
+            <Spinner data-icon="inline-start" className="size-3.5" />
           ) : (
-            <Download className="size-3.5" />
+            <Download data-icon="inline-start" className="size-3.5" />
           )}
           {busy
             ? "Installing…"

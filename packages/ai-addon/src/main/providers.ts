@@ -303,12 +303,16 @@ function toGeminiContents(messages: AgentMessage[]): unknown[] {
       }
       for (const call of msg.toolCalls ?? []) {
         callNames.set(call.id, call.name);
-        parts.push({
+        const part: Record<string, unknown> = {
           functionCall: {
             name: call.name,
             args: sanitizeJsonInput(call.argumentsJson),
           },
-        });
+        };
+        if (call.thoughtSignature) {
+          part.thoughtSignature = call.thoughtSignature;
+        }
+        parts.push(part);
       }
       pushPart("model", parts);
       continue;
@@ -633,6 +637,7 @@ export async function runChatTurn(
     const contentType = res.response.headers.get("content-type") ?? "";
     if (!streamId || contentType.includes("application/json")) {
       const data = (await res.response.json()) as {
+        stop_reason?: string;
         content?: Array<{
           type: string;
           text?: string;
@@ -658,10 +663,11 @@ export async function runChatTurn(
       const calls: AgentToolCall[] = blocks
         .filter((b) => b.type === "tool_use" && typeof b.name === "string")
         .map((b, index) => ({
-          id: b.id ?? `call_${index}`,
+          id: b.id ?? `call_${Date.now().toString(36)}_${index}`,
           name: b.name!,
           argumentsJson: JSON.stringify(b.input ?? {}),
         }));
+      const truncated = data.stop_reason === "max_tokens";
       if (thinking) emit({ streamId, type: "thinking_delta", delta: thinking });
       if (text) emit({ streamId, type: "text_delta", delta: text });
       return calls.length > 0
@@ -671,18 +677,21 @@ export async function runChatTurn(
             calls,
             ...(thinking ? { thinking } : {}),
             ...(thinkingSignature ? { thinkingSignature } : {}),
+            ...(truncated ? { truncated: true } : {}),
           }
         : {
             type: "final",
             text: text.trim() || "(Empty response)",
             ...(thinking ? { thinking } : {}),
             ...(thinkingSignature ? { thinkingSignature } : {}),
+            ...(truncated ? { truncated: true } : {}),
           };
     }
 
     let text = "";
     let thinking = "";
     let thinkingSignature = "";
+    let stopReason = "";
     const activeBlocks = new Map<
       number,
       { type: string; id?: string; name?: string; args?: string }
@@ -702,7 +711,7 @@ export async function runChatTurn(
         const block = (ev.content_block ?? {}) as Record<string, unknown>;
         const bType = String(block.type ?? "");
         if (bType === "tool_use") {
-          const id = String(block.id ?? `call_${index}`);
+          const id = String(block.id ?? `call_${Date.now().toString(36)}_${index}`);
           const name = String(block.name ?? "");
           activeBlocks.set(index, { type: "tool_use", id, name, args: "" });
           emit({ streamId, type: "tool_call_delta", id, name });
@@ -740,12 +749,17 @@ export async function runChatTurn(
         const entry = activeBlocks.get(index);
         if (entry?.type === "tool_use" && entry.name) {
           calls.push({
-            id: entry.id ?? `call_${index}`,
+            id: entry.id ?? `call_${Date.now().toString(36)}_${index}`,
             name: entry.name,
             argumentsJson: entry.args?.trim() || "{}",
           });
         }
         activeBlocks.delete(index);
+      } else if (evType === "message_delta") {
+        const delta = (ev.delta ?? {}) as { stop_reason?: string };
+        if (typeof delta.stop_reason === "string") {
+          stopReason = delta.stop_reason;
+        }
       } else if (evType === "error") {
         const err = (ev.error as { message?: string } | undefined)?.message;
         if (err) throw new Error(err);
@@ -761,6 +775,7 @@ export async function runChatTurn(
         ...(thinkingSignature ? { thinkingSignature } : {}),
       };
     }
+    const truncated = stopReason === "max_tokens";
     return calls.length > 0
       ? {
           type: "tool_calls",
@@ -768,12 +783,14 @@ export async function runChatTurn(
           calls,
           ...(thinking ? { thinking } : {}),
           ...(thinkingSignature ? { thinkingSignature } : {}),
+          ...(truncated ? { truncated: true } : {}),
         }
       : {
           type: "final",
           text: text.trim() || "(Empty response)",
           ...(thinking ? { thinking } : {}),
           ...(thinkingSignature ? { thinkingSignature } : {}),
+          ...(truncated ? { truncated: true } : {}),
         };
   }
 
@@ -785,9 +802,9 @@ export async function runChatTurn(
         ...(request.maxTokens !== undefined && request.maxTokens > 0
           ? { maxOutputTokens: request.maxTokens }
           : {}),
-        thinkingConfig: request.deepThinking
-          ? { includeThoughts: true, thinkingBudget: 8192 }
-          : { includeThoughts: true },
+        ...(request.deepThinking
+          ? { thinkingConfig: { includeThoughts: true, thinkingBudget: 8192 } }
+          : {}),
       },
       ...(includeTools ? { tools: toGeminiTools(request.tools) } : {}),
     };
@@ -810,6 +827,7 @@ export async function runChatTurn(
 
     let text = "";
     let thinking = "";
+    let finishReason = "";
     const calls: AgentToolCall[] = [];
     let callCounter = 0;
 
@@ -817,6 +835,7 @@ export async function runChatTurn(
       parts: Array<{
         text?: string;
         thought?: boolean;
+        thoughtSignature?: string;
         functionCall?: { name?: string; args?: unknown };
       }>,
     ) => {
@@ -832,11 +851,12 @@ export async function runChatTurn(
         }
         if (part.functionCall?.name) {
           callCounter += 1;
-          const id = `gemini_call_${callCounter}`;
+          const id = `gemini_call_${Date.now().toString(36)}_${callCounter}`;
           calls.push({
             id,
             name: part.functionCall.name,
             argumentsJson: JSON.stringify(part.functionCall.args ?? {}),
+            ...(part.thoughtSignature ? { thoughtSignature: part.thoughtSignature } : {}),
           });
           emit({ streamId, type: "tool_call_delta", id, name: part.functionCall.name });
         }
@@ -846,30 +866,46 @@ export async function runChatTurn(
     const contentType = res.response.headers.get("content-type") ?? "";
     if (!streamId || contentType.includes("application/json")) {
       const data = (await res.response.json()) as {
-        candidates?: Array<{ content?: { parts?: unknown[] } }>;
+        candidates?: Array<{ finishReason?: string; content?: { parts?: unknown[] } }>;
       };
       for (const cand of data.candidates ?? []) {
+        if (typeof cand.finishReason === "string") {
+          finishReason = cand.finishReason;
+        }
         processParts(
           (cand.content?.parts ?? []) as Parameters<typeof processParts>[0],
         );
       }
+      const truncated = finishReason === "MAX_TOKENS";
       return calls.length > 0
-        ? { type: "tool_calls", text: text.trim(), calls, ...(thinking ? { thinking } : {}) }
+        ? {
+            type: "tool_calls",
+            text: text.trim(),
+            calls,
+            ...(thinking ? { thinking } : {}),
+            ...(truncated ? { truncated: true } : {}),
+          }
         : {
             type: "final",
             text: text.trim() || "(Empty response)",
             ...(thinking ? { thinking } : {}),
+            ...(truncated ? { truncated: true } : {}),
           };
     }
 
     const aborted = await consumeSseStream(res.response, options?.signal, (payload) => {
-      let chunk: { candidates?: Array<{ content?: { parts?: unknown[] } }> };
+      let chunk: {
+        candidates?: Array<{ finishReason?: string; content?: { parts?: unknown[] } }>;
+      };
       try {
         chunk = JSON.parse(payload) as typeof chunk;
       } catch {
         return;
       }
       for (const cand of chunk.candidates ?? []) {
+        if (typeof cand.finishReason === "string") {
+          finishReason = cand.finishReason;
+        }
         processParts(
           (cand.content?.parts ?? []) as Parameters<typeof processParts>[0],
         );
@@ -879,12 +915,20 @@ export async function runChatTurn(
     if (aborted) {
       return { type: "aborted", text, calls, ...(thinking ? { thinking } : {}) };
     }
+    const truncated = finishReason === "MAX_TOKENS";
     return calls.length > 0
-      ? { type: "tool_calls", text: text.trim(), calls, ...(thinking ? { thinking } : {}) }
+      ? {
+          type: "tool_calls",
+          text: text.trim(),
+          calls,
+          ...(thinking ? { thinking } : {}),
+          ...(truncated ? { truncated: true } : {}),
+        }
       : {
           type: "final",
           text: text.trim() || "(Empty response)",
           ...(thinking ? { thinking } : {}),
+          ...(truncated ? { truncated: true } : {}),
         };
   }
 
@@ -919,6 +963,7 @@ export async function runChatTurn(
   if (!streamId || contentType.includes("application/json")) {
     const data = (await res.response.json()) as {
       choices?: Array<{
+        finish_reason?: string | null;
         message?: {
           content?: string | null;
           reasoning_content?: string | null;
@@ -930,7 +975,8 @@ export async function runChatTurn(
         };
       }>;
     };
-    const message = data.choices?.[0]?.message;
+    const choice = data.choices?.[0];
+    const message = choice?.message;
     const rawContent = message?.content ?? "";
     let thinking = (message?.reasoning_content ?? message?.reasoning ?? "").trim();
     const splitter = createThinkTagSplitter();
@@ -944,10 +990,11 @@ export async function runChatTurn(
     const calls: AgentToolCall[] = (message?.tool_calls ?? [])
       .filter((call) => typeof call.function?.name === "string")
       .map((call, index) => ({
-        id: call.id ?? `call_${index}`,
+        id: call.id ?? `call_${Date.now().toString(36)}_${index}`,
         name: call.function!.name!,
         argumentsJson: call.function?.arguments ?? "{}",
       }));
+    const truncated = choice?.finish_reason === "length";
     if (thinking) emit({ streamId, type: "thinking_delta", delta: thinking });
     if (text) emit({ streamId, type: "text_delta", delta: text });
     return calls.length > 0
@@ -956,16 +1003,19 @@ export async function runChatTurn(
           text: text.trim(),
           calls,
           ...(thinking ? { thinking } : {}),
+          ...(truncated ? { truncated: true } : {}),
         }
       : {
           type: "final",
           text: text.trim() || "(Empty response)",
           ...(thinking ? { thinking } : {}),
+          ...(truncated ? { truncated: true } : {}),
         };
   }
 
   let text = "";
   let thinking = "";
+  let finishReason = "";
   const splitter = createThinkTagSplitter();
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
 
@@ -984,6 +1034,7 @@ export async function runChatTurn(
     let chunk: {
       error?: { message?: string };
       choices?: Array<{
+        finish_reason?: string | null;
         delta?: {
           content?: string | null;
           reasoning_content?: string | null;
@@ -1005,7 +1056,11 @@ export async function runChatTurn(
     if (chunk.error?.message) {
       throw new Error(chunk.error.message);
     }
-    const delta = chunk.choices?.[0]?.delta;
+    const choice = chunk.choices?.[0];
+    if (typeof choice?.finish_reason === "string") {
+      finishReason = choice.finish_reason;
+    }
+    const delta = choice?.delta;
     if (!delta) return;
 
     const reasonChunk =
@@ -1022,7 +1077,7 @@ export async function runChatTurn(
     for (const tc of delta.tool_calls ?? []) {
       const idx = tc.index ?? 0;
       const existing = toolAcc.get(idx) ?? {
-        id: tc.id ?? `call_${idx}`,
+        id: tc.id ?? `call_${Date.now().toString(36)}_${idx}`,
         name: "",
         args: "",
       };
@@ -1060,16 +1115,19 @@ export async function runChatTurn(
       ...(thinking ? { thinking } : {}),
     };
   }
+  const truncated = finishReason === "length";
   return calls.length > 0
     ? {
         type: "tool_calls",
         text: text.trim(),
         calls,
         ...(thinking ? { thinking } : {}),
+        ...(truncated ? { truncated: true } : {}),
       }
     : {
         type: "final",
         text: text.trim() || "(Empty response)",
         ...(thinking ? { thinking } : {}),
+        ...(truncated ? { truncated: true } : {}),
       };
 }

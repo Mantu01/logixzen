@@ -12,6 +12,11 @@ import {
   Table2,
 } from "lucide-react";
 import { cn } from "../lib/utils";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "./ui/input-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 export interface SchemaColumnItem {
@@ -144,15 +149,19 @@ export function SchemaPanel({
 
   const tablesSection = (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-2">
-        <Search className="size-3 shrink-0 text-muted-dim" />
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder={showColumns ? "Search tables and columns" : "Search tables"}
-          aria-label={showColumns ? "Search schema" : "Search tables"}
-          className="h-full flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-muted-dim"
-        />
+      <div className="shrink-0 border-b border-border p-1.5">
+        <InputGroup className="h-7 border-0 bg-transparent">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={showColumns ? "Search tables and columns" : "Search tables"}
+            aria-label={showColumns ? "Search schema" : "Search tables"}
+            className="h-7 text-[11.5px]"
+          />
+        </InputGroup>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-1">

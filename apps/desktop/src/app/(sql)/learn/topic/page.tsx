@@ -3,11 +3,11 @@
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { QuestionListContent } from "@/features/learn/QuestionListContent";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
 
 export default function TopicPage(): React.ReactElement {
   return (
-    <Suspense fallback={<LoadingSpinner />}>
+    <Suspense fallback={<LoadingState />}>
       <TopicInner />
     </Suspense>
   );

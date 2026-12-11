@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { AboutSection } from "@logixzen/ui/components/about-section";
 import { PageShell } from "@logixzen/ui/components/page-header";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { LoadingState } from "@logixzen/ui/components/ui/spinner";
 import { Badge } from "@logixzen/ui/components/ui/badge";
 import {
   Card,
@@ -311,7 +311,7 @@ function SettingsContent(): React.ReactElement {
 
 export default function SettingsPage(): React.ReactElement {
   return (
-    <Suspense fallback={<LoadingSpinner />}>
+    <Suspense fallback={<LoadingState />}>
       <SettingsContent />
     </Suspense>
   );
